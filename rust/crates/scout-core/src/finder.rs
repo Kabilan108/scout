@@ -39,7 +39,7 @@ fn walk_batched(
     if limit == 0 {
         return true;
     }
-    let mut folders = VecDeque::from([(PathBuf::new(), Trail::default())]);
+    let mut folders = VecDeque::from([(PathBuf::new(), None)]);
     let mut pending = Vec::new();
     let mut count = 0;
     let mut flushed = Instant::now();
@@ -47,7 +47,7 @@ fn walk_batched(
         if cancel.is_cancelled() {
             return false;
         }
-        let Ok((mut folder, trail)) = above.open(&root.join(&relative)) else { continue };
+        let Ok((mut folder, trail)) = Trail::open(above.as_ref(), root, &relative) else { continue };
         while let Some(Ok(entry)) = folder.read() {
             if cancel.is_cancelled() {
                 return false;
@@ -69,7 +69,7 @@ fn walk_batched(
                 if skips(&root.join(&path)) {
                     continue;
                 }
-                folders.push_back((path.clone(), trail.clone()));
+                folders.push_back((path.clone(), Some(trail.clone())));
             }
             pending.push(Found { path, is_dir: kind.is_dir() });
             count += 1;

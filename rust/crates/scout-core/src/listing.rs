@@ -8,11 +8,12 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::ops::Range;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use icu_properties::props::GeneralCategory;
-use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags};
+use rustix::fd::OwnedFd;
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, ResolveFlags};
 
 use crate::Cancel;
 use crate::entry::{FileEntry, extension};
@@ -139,26 +140,45 @@ fn open_folder(path: &Path) -> rustix::io::Result<Dir> {
     Dir::new(rustix::fs::openat(CWD, path, OPEN_FOLDER, Mode::empty())?)
 }
 
-/// The folders open on the way down a tree, by device and inode. Empty above the top.
-#[derive(Clone, Default)]
-pub(crate) struct Trail(Option<Rc<(u64, u64, Trail)>>);
+/// The folders open on the way down a tree.
+#[derive(Clone)]
+pub(crate) struct Trail(Rc<TrailStep>);
+
+struct TrailStep {
+    top: Rc<OwnedFd>,
+    /// Device and inode.
+    folder: (u64, u64),
+    above: Option<Trail>,
+}
 
 impl Trail {
-    /// Opens a folder of the tree. Only the top one may be a symlink: a link further down took the
-    /// place of a folder since that was listed. A mount can put a folder inside itself; that is an
-    /// error too.
-    pub(crate) fn open(&self, path: &Path) -> rustix::io::Result<(Dir, Self)> {
-        let no_follow = if self.0.is_some() { OFlags::NOFOLLOW } else { OFlags::empty() };
-        let folder = rustix::fs::openat(CWD, path, OPEN_FOLDER | no_follow, Mode::empty())?;
+    /// Opens a folder of the tree at `top`, given by its path from there. `above` is the trail of
+    /// the folder it was found in, `None` for the top itself, which alone may be a symlink: one
+    /// further down took a folder's place since that was listed. A mount can put a folder inside
+    /// itself; that is an error too.
+    pub(crate) fn open(above: Option<&Self>, top: &Path, relative: &Path) -> rustix::io::Result<(Dir, Self)> {
+        let (folder, top) = match above {
+            None => {
+                let folder = rustix::fs::openat(CWD, top, OPEN_FOLDER, Mode::empty())?;
+                let top = Rc::new(rustix::io::fcntl_dupfd_cloexec(&folder, 0)?);
+                (folder, top)
+            }
+            Some(above) => {
+                let inside = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS;
+                let top = Rc::clone(&above.0.top);
+                (rustix::fs::openat2(&*top, relative, OPEN_FOLDER, Mode::empty(), inside)?, top)
+            }
+        };
         let stat = rustix::fs::fstat(&folder)?;
-        let mut above = self;
-        while let Some(step) = &above.0 {
-            if (step.0, step.1) == (stat.st_dev, stat.st_ino) {
+        let id = (stat.st_dev, stat.st_ino);
+        let mut step = above;
+        while let Some(Self(passed)) = step {
+            if passed.folder == id {
                 return Err(rustix::io::Errno::LOOP);
             }
-            above = &step.2;
+            step = passed.above.as_ref();
         }
-        Ok((Dir::new(folder)?, Self(Some(Rc::new((stat.st_dev, stat.st_ino, self.clone()))))))
+        Ok((Dir::new(folder)?, Self(Rc::new(TrailStep { top, folder: id, above: above.cloned() }))))
     }
 }
 
@@ -213,12 +233,12 @@ pub fn count_tree(path: &Path, cancel: &Cancel, progress: &dyn Fn(u64)) -> u64 {
     }
     let mut total: u64 = 0;
     let mut seen = 0;
-    let mut folders = vec![(path.to_owned(), Trail::default())];
-    while let Some((path, above)) = folders.pop() {
+    let mut folders = vec![(PathBuf::new(), None)];
+    while let Some((relative, above)) = folders.pop() {
         if cancel.is_cancelled() {
             return total;
         }
-        let Ok((mut folder, trail)) = above.open(&path) else { continue };
+        let Ok((mut folder, trail)) = Trail::open(above.as_ref(), path, &relative) else { continue };
         while let Some(Ok(found)) = folder.read() {
             if cancel.is_cancelled() {
                 return total;
@@ -235,7 +255,7 @@ pub fn count_tree(path: &Path, cancel: &Cancel, progress: &dyn Fn(u64)) -> u64 {
                 total = total.saturating_add(size_of(&stat));
             }
             if kind.is_dir() {
-                folders.push((path.join(OsStr::from_bytes(name.to_bytes())), trail.clone()));
+                folders.push((relative.join(OsStr::from_bytes(name.to_bytes())), Some(trail.clone())));
             }
             seen += 1;
             if seen % REPORT_EVERY == 0 {
@@ -369,13 +389,26 @@ mod tests {
         let (top, link) = (dir.path().join("top"), dir.path().join("link"));
         fs::create_dir_all(top.join("sub")).unwrap();
         symlink("top", &link).unwrap();
-        let (_, trail) = Trail::default().open(&link).unwrap();
-        let (_, below) = trail.open(&top.join("sub")).unwrap();
+        let open = |above, relative: &str| Trail::open(above, &link, Path::new(relative));
+        let (_, trail) = open(None, "").unwrap();
+        let (_, below) = open(Some(&trail), "sub").unwrap();
         // The same folder again, as a mount of `top` inside `sub` would give.
-        assert!(below.open(&top).is_err());
-        assert!(below.open(&top.join("sub")).is_err());
-        assert!(trail.open(&top.join("sub")).is_ok());
+        assert!(open(Some(&below), ".").is_err());
+        assert!(open(Some(&below), "sub").is_err());
+        assert!(open(Some(&trail), "sub").is_ok());
         symlink(dir.path(), top.join("out")).unwrap();
-        assert!(trail.open(&top.join("out")).is_err());
+        assert!(open(Some(&trail), "out").is_err());
+
+        // A folder on the way becomes a link.
+        fs::create_dir_all(top.join("a/b")).unwrap();
+        fs::create_dir_all(dir.path().join("elsewhere/b")).unwrap();
+        let (_, a) = open(Some(&trail), "a").unwrap();
+        assert!(open(Some(&a), "a/b").is_ok());
+        fs::rename(top.join("a"), top.join("moved")).unwrap();
+        for target in ["../elsewhere", "moved"] {
+            symlink(target, top.join("a")).unwrap();
+            assert!(open(Some(&a), "a/b").is_err(), "{target}");
+            fs::remove_file(top.join("a")).unwrap();
+        }
     }
 }
