@@ -1,0 +1,4289 @@
+[
+    {
+        "path": "file1.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "file10.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "file2.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "File3.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "file02.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "file002.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "a",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "A",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "b",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": ".hidden",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": ".Hidden2",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "README.md",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "readme",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "archive.tar.gz",
+        "positions": [
+        ],
+        "query": "",
+        "score": -1
+    },
+    {
+        "path": "photo.JPG",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "photo.jpg",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "no extension",
+        "positions": [
+        ],
+        "query": "",
+        "score": -1
+    },
+    {
+        "path": "x.",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "ä.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "z.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "Ä2.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "é1",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "e1",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "日本.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "1",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "01",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "10",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "2",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "a-b",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "a_b",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "a b",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "a.b",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "99999999999999999999",
+        "positions": [
+        ],
+        "query": "",
+        "score": -1
+    },
+    {
+        "path": "99999999999999999998",
+        "positions": [
+        ],
+        "query": "",
+        "score": -1
+    },
+    {
+        "path": "file.c",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "file.cpp",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "src",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "Src",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "node_modules",
+        "positions": [
+        ],
+        "query": "",
+        "score": -1
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "positions": [
+        ],
+        "query": "",
+        "score": 23
+    },
+    {
+        "path": "src/main.cpp",
+        "positions": [
+        ],
+        "query": "",
+        "score": 23
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "positions": [
+        ],
+        "query": "",
+        "score": 23
+    },
+    {
+        "path": "docs/Main Window.md",
+        "positions": [
+        ],
+        "query": "",
+        "score": 23
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "positions": [
+        ],
+        "query": "",
+        "score": 23
+    },
+    {
+        "path": "a/b/c/main",
+        "positions": [
+        ],
+        "query": "",
+        "score": 24
+    },
+    {
+        "path": "main/",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "build/main/",
+        "positions": [
+        ],
+        "query": "",
+        "score": 24
+    },
+    {
+        "path": "domain.txt",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "xmxaxixn",
+        "positions": [
+        ],
+        "query": "",
+        "score": 0
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "positions": [
+        ],
+        "query": "",
+        "score": 22
+    },
+    {
+        "path": "file1.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "positions": [
+            4,
+            5,
+            6,
+            7
+        ],
+        "query": "main",
+        "score": 137
+    },
+    {
+        "path": "src/main.cpp",
+        "positions": [
+            4,
+            5,
+            6,
+            7
+        ],
+        "query": "main",
+        "score": 137
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "positions": [
+            5,
+            6,
+            7,
+            8
+        ],
+        "query": "main",
+        "score": 137
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "positions": [
+            6,
+            7,
+            8,
+            9
+        ],
+        "query": "main",
+        "score": 138
+    },
+    {
+        "path": "main/",
+        "positions": [
+            0,
+            1,
+            2,
+            3
+        ],
+        "query": "main",
+        "score": 114
+    },
+    {
+        "path": "build/main/",
+        "positions": [
+            6,
+            7,
+            8,
+            9
+        ],
+        "query": "main",
+        "score": 138
+    },
+    {
+        "path": "domain.txt",
+        "positions": [
+            2,
+            3,
+            4,
+            5
+        ],
+        "query": "main",
+        "score": 82
+    },
+    {
+        "path": "xmxaxixn",
+        "positions": [
+            1,
+            3,
+            5,
+            7
+        ],
+        "query": "main",
+        "score": 55
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "main",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "positions": [
+            5,
+            6,
+            7,
+            8
+        ],
+        "query": "Main",
+        "score": 137
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "Main",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "positions": [
+            4,
+            8
+        ],
+        "query": "mw",
+        "score": 70
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "positions": [
+            5,
+            10
+        ],
+        "query": "mw",
+        "score": 77
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "mw",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "positions": [
+            0,
+            4,
+            15
+        ],
+        "query": "smc",
+        "score": 68
+    },
+    {
+        "path": "src/main.cpp",
+        "positions": [
+            0,
+            4,
+            9
+        ],
+        "query": "smc",
+        "score": 74
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "smc",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "positions": [
+            4,
+            7,
+            10
+        ],
+        "query": "fbb",
+        "score": 97
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "fbb",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "positions": [
+            0,
+            4
+        ],
+        "query": "f1",
+        "score": 54
+    },
+    {
+        "path": "file10.txt",
+        "positions": [
+            0,
+            4
+        ],
+        "query": "f1",
+        "score": 54
+    },
+    {
+        "path": "file2.txt",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "f1",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "rep",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "positions": [
+            21,
+            22,
+            23
+        ],
+        "query": "rep",
+        "score": 102
+    },
+    {
+        "path": "file1.txt",
+        "positions": [
+            6,
+            7,
+            8
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "file10.txt",
+        "positions": [
+            7,
+            8,
+            9
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "file2.txt",
+        "positions": [
+            6,
+            7,
+            8
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "File3.txt",
+        "positions": [
+            6,
+            7,
+            8
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "file02.txt",
+        "positions": [
+            7,
+            8,
+            9
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "file002.txt",
+        "positions": [
+            8,
+            9,
+            10
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "a",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "positions": [
+            2,
+            3,
+            4
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "z.txt",
+        "positions": [
+            2,
+            3,
+            4
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "Ä2.txt",
+        "positions": [
+            3,
+            4,
+            5
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "é1",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "positions": [
+            3,
+            4,
+            5
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "1",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "positions": [
+            7,
+            8,
+            9
+        ],
+        "query": "txt",
+        "score": 80
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "txt",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "positions": [
+            0
+        ],
+        "query": "日",
+        "score": 36
+    },
+    {
+        "path": "1",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "日",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "positions": [
+            0
+        ],
+        "query": "é",
+        "score": 36
+    },
+    {
+        "path": "e1",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "é",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "positions": [
+            0,
+            1,
+            2,
+            4,
+            5,
+            6,
+            7
+        ],
+        "query": "srcmain",
+        "score": 188
+    },
+    {
+        "path": "src/main.cpp",
+        "positions": [
+            0,
+            1,
+            2,
+            4,
+            5,
+            6,
+            7
+        ],
+        "query": "srcmain",
+        "score": 188
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "srcmain",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "zzz",
+        "score": null
+    },
+    {
+        "path": "file1.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "2026",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "positions": [
+            10,
+            11,
+            12,
+            13
+        ],
+        "query": "2026",
+        "score": 136
+    },
+    {
+        "path": "file1.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "positions": [
+            2
+        ],
+        "query": " ",
+        "score": 15
+    },
+    {
+        "path": "x.",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "positions": [
+            1
+        ],
+        "query": " ",
+        "score": 16
+    },
+    {
+        "path": "a.b",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "positions": [
+            9
+        ],
+        "query": " ",
+        "score": 39
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": " ",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "positions": [
+            20
+        ],
+        "query": " ",
+        "score": 38
+    },
+    {
+        "path": "file1.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "file10.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "file2.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "File3.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "file02.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "file002.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "a",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "A",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "b",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": ".hidden",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": ".Hidden2",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "README.md",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "readme",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "archive.tar.gz",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "photo.JPG",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "photo.jpg",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "no extension",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "x.",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "ä.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "z.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "Ä2.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "é1",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "e1",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "日本.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "1",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "01",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "10",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "2",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "a-b",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "a_b",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "a b",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "a.b",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "99999999999999999999",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "99999999999999999998",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "file.c",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "file.cpp",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "src",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "Src",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "node_modules",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "src/mainwindow.cpp",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "src/main.cpp",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "tests/test_scout.cpp",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "docs/Main Window.md",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "src/fooBarBaz.rs",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "a/b/c/main",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "main/",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "build/main/",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "domain.txt",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "xmxaxixn",
+        "query": "main cpp",
+        "score": null
+    },
+    {
+        "path": "Downloads/2026-12-24 report.pdf",
+        "query": "main cpp",
+        "score": null
+    }
+]

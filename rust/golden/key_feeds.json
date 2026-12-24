@@ -1,0 +1,2863 @@
+[
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 5,
+                "display": "5",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "5"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 5,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 5,
+                "display": "5",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "5"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 5,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 1,
+                "display": "1",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "1"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 12,
+                "display": "12",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "2"
+            },
+            {
+                "ambiguous": false,
+                "command": "bottom",
+                "continuations": [
+                ],
+                "count": 12,
+                "display": "",
+                "keys": [
+                    "G"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "G"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 1,
+                "display": "1",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "1"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 12,
+                "display": "12",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "2"
+            },
+            {
+                "ambiguous": false,
+                "command": "bottom",
+                "continuations": [
+                ],
+                "count": 12,
+                "display": "",
+                "keys": [
+                    "G"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "G"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "0"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "0"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 1,
+                "display": "1",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "1"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 10,
+                "display": "10",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "0"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 10,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 1,
+                "display": "1",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "1"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 10,
+                "display": "10",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "0"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 10,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "top",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "g",
+                    "g"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "g"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "top",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "g",
+                    "g"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "g"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "z"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "z"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "<Esc>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "<Esc>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 3,
+                "display": "3",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "3"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 3,
+                "display": "3g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "top",
+                "continuations": [
+                ],
+                "count": 3,
+                "display": "",
+                "keys": [
+                    "g",
+                    "g"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "g"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 3,
+                "display": "3",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "3"
+            },
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 3,
+                "display": "3g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "top",
+                "continuations": [
+                ],
+                "count": 3,
+                "display": "",
+                "keys": [
+                    "g",
+                    "g"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "g"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "d",
+                        "label": "Copy this folder's path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Copy the file name as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Copy the full path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "y",
+                        "label": "Copy to the clipboard",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "y",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "y"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "d",
+                        "label": "Copy this folder's path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Copy the file name as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Copy the full path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "y",
+                        "label": "Copy to the clipboard",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "y",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "y"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "d",
+                        "label": "Copy this folder's path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Copy the file name as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Copy the full path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "y",
+                        "label": "Copy to the clipboard",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "y",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "y"
+            },
+            {
+                "ambiguous": false,
+                "command": "copy",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "y",
+                    "y"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "y"
+            }
+        ]
+    },
+    {
+        "flush": "copy",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "d",
+                        "label": "Copy this folder's path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Copy the file name as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Copy the full path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "y",
+                        "label": "Copy to the clipboard",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "y",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "y"
+            },
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "y",
+                        "label": "Longer",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "yy",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "y"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "d",
+                        "label": "Copy this folder's path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Copy the file name as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Copy the full path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "y",
+                        "label": "Copy to the clipboard",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "y",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "y"
+            },
+            {
+                "ambiguous": false,
+                "command": "copy",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "y",
+                    "y"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "y"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "d",
+                        "label": "Copy this folder's path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Copy the file name as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Copy the full path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "y",
+                        "label": "Copy to the clipboard",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "y",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "y"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "d",
+                        "label": "Copy this folder's path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Copy the file name as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Copy the full path as text",
+                        "prefix": false
+                    },
+                    {
+                        "key": "y",
+                        "label": "Copy to the clipboard",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "y",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "y"
+            },
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "y",
+                        "label": "Longer",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "yy",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "y"
+            },
+            {
+                "ambiguous": false,
+                "command": "cut",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "y",
+                    "y",
+                    "y"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "y"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            }
+        ]
+    },
+    {
+        "flush": "top",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "open",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "g",
+                    "x"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "x"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "open",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "g",
+                    "x"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "x"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "q"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "q"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "half-page-down",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "<C-d>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<C-d>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "half-page-down",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "<C-d>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<C-d>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 2,
+                "display": "2",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "2"
+            },
+            {
+                "ambiguous": false,
+                "command": "half-page-down",
+                "continuations": [
+                ],
+                "count": 2,
+                "display": "",
+                "keys": [
+                    "<C-d>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<C-d>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 2,
+                "display": "2",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "2"
+            },
+            {
+                "ambiguous": false,
+                "command": "half-page-down",
+                "continuations": [
+                ],
+                "count": 2,
+                "display": "",
+                "keys": [
+                    "<C-d>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<C-d>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "f",
+                        "label": "Filter this folder as you type",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Show or hide dotfiles",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Show or hide the preview column",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "z",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "z"
+            },
+            {
+                "ambiguous": false,
+                "command": "toggle-hidden",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "z",
+                    "h"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "h"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "f",
+                        "label": "Filter this folder as you type",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Show or hide dotfiles",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Show or hide the preview column",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "z",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "z"
+            },
+            {
+                "ambiguous": false,
+                "command": "toggle-hidden",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "z",
+                    "h"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "h"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "tab 3",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "<A-3>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<A-3>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "tab 3",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "<A-3>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<A-3>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 5,
+                "display": "5",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "5"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "<Esc>"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 5,
+                "display": "5",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "5"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "<Esc>"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "e",
+                        "label": "Sort by extension",
+                        "prefix": false
+                    },
+                    {
+                        "key": "m",
+                        "label": "Sort by modified time",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Sort by name",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "Reverse the sort",
+                        "prefix": false
+                    },
+                    {
+                        "key": "s",
+                        "label": "Sort by size",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "s",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "s"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "x"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "e",
+                        "label": "Sort by extension",
+                        "prefix": false
+                    },
+                    {
+                        "key": "m",
+                        "label": "Sort by modified time",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Sort by name",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "Reverse the sort",
+                        "prefix": false
+                    },
+                    {
+                        "key": "s",
+                        "label": "Sort by size",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "s",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "s"
+            },
+            {
+                "ambiguous": false,
+                "command": "sort name",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "s",
+                    "n"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "n"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "e",
+                        "label": "Sort by extension",
+                        "prefix": false
+                    },
+                    {
+                        "key": "m",
+                        "label": "Sort by modified time",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Sort by name",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "Reverse the sort",
+                        "prefix": false
+                    },
+                    {
+                        "key": "s",
+                        "label": "Sort by size",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "s",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "s"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "x"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "e",
+                        "label": "Sort by extension",
+                        "prefix": false
+                    },
+                    {
+                        "key": "m",
+                        "label": "Sort by modified time",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Sort by name",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "Reverse the sort",
+                        "prefix": false
+                    },
+                    {
+                        "key": "s",
+                        "label": "Sort by size",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "s",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "s"
+            },
+            {
+                "ambiguous": false,
+                "command": "sort name",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "s",
+                    "n"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "n"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 9,
+                "display": "9",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99,
+                "display": "99",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 999,
+                "display": "999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 9999,
+                "display": "9999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 9,
+                "display": "9",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99,
+                "display": "99",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 999,
+                "display": "999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 9999,
+                "display": "9999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "99999",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "9"
+            },
+            {
+                "ambiguous": false,
+                "command": "down",
+                "continuations": [
+                ],
+                "count": 99999,
+                "display": "",
+                "keys": [
+                    "j"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "j"
+            }
+        ]
+    }
+]

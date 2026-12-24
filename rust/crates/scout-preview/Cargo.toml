@@ -1,0 +1,16 @@
+[package]
+name = "scout-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+scout-core.workspace = true
+rune.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

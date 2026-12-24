@@ -1,0 +1,54 @@
+[
+    {
+        "line": "no such directory: ~/nope",
+        "redacted": "no such directory: ~/…"
+    },
+    {
+        "line": "opened /home/you/repos/scout",
+        "redacted": "opened ~/…"
+    },
+    {
+        "line": "'/home/you/my files/a.txt' failed",
+        "redacted": "'~/…' failed"
+    },
+    {
+        "line": "/home/you",
+        "redacted": "~"
+    },
+    {
+        "line": "/home/yourself/x",
+        "redacted": "/home/yourself/x"
+    },
+    {
+        "line": "file:///home/you/a%20b",
+        "redacted": "file://~/…"
+    },
+    {
+        "line": "/home/you/.config/scout/scout.conf: 2 errors",
+        "redacted": "~/.config/scout/scout.conf: 2 errors"
+    },
+    {
+        "line": "a, /home/you/x, /home/you/y",
+        "redacted": "a, ~/…"
+    },
+    {
+        "line": "%2Fhome%2Fyou%2Fx",
+        "redacted": "%2Fhome%2Fyou%2Fx"
+    },
+    {
+        "line": "args [/home/you/Down loads/x, --y]",
+        "redacted": "args [~/…, --y]"
+    },
+    {
+        "line": "/home/you/.config/scout/scout.conf.bak",
+        "redacted": "~/…"
+    },
+    {
+        "line": "~/a b/c: denied",
+        "redacted": "~/…: denied"
+    },
+    {
+        "line": "copy /home/you/a to /mnt/b",
+        "redacted": "copy ~/…"
+    }
+]
