@@ -1,7 +1,7 @@
-//! `action` and `menu` lines. Owner: C4. Qt source: actions.cpp. C3's config check calls these.
+//! `action` and `menu` lines. Owner: C3. Qt source: actions.cpp, and fillContextMenu in mainwindow.cpp for `menu_rows`.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Action {
@@ -16,19 +16,33 @@ pub struct Action {
 }
 
 /// Reads the words after `action`. With a problem, `name` is still set if it was usable.
-pub fn parse(_words: &[String]) -> (Action, Option<String>) {
-    todo!("C4")
+/// `~` stands for `home`.
+pub fn parse(_words: &[String], _home: &Path) -> (Action, Option<String>) {
+    todo!("C3")
 }
 pub fn builtin_items() -> &'static [&'static str] {
-    todo!("C4")
+    todo!("C3")
 }
 pub fn default_menu() -> Vec<String> {
-    todo!("C4")
+    todo!("C3")
 }
 pub fn check_menu(_items: &[String], _action_names: &BTreeSet<String>) -> Option<String> {
-    todo!("C4")
+    todo!("C3")
 }
-/// One black, white or grey tone, so the icon is redrawn in the theme's text color.
-pub fn is_single_grey(_rgba: &[u8]) -> bool {
-    todo!("C4")
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuRow {
+    Divider,
+    /// One of [`builtin_items`].
+    Builtin(String),
+    /// An action's name, and whether it can run on the selection.
+    Action {
+        name: String,
+        enabled: bool,
+    },
+}
+
+/// The menu to show: `actions` expanded, no stray dividers, no actions in a file chooser.
+pub fn menu_rows(_menu: &[String], _actions: &[Action], _folder_selected: bool, _in_chooser: bool) -> Vec<MenuRow> {
+    todo!("C3")
 }

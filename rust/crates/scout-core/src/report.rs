@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::keymap::KeyMap;
+use crate::config::ConfigReport;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Environment {
@@ -20,7 +20,8 @@ impl Environment {
     }
 }
 
-pub fn build(_environment: &Environment, _defaults: &KeyMap) -> String {
+/// `analyze` checks the text of the config. The Qt line becomes "Rune <revision>".
+pub fn build(_environment: &Environment, _analyze: impl FnOnce(&str) -> ConfigReport) -> String {
     todo!("C7")
 }
 /// Paths under `home` become `~/…`, except those in `keep`, which only get `home` shortened to `~`.

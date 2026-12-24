@@ -485,5 +485,141 @@
         ],
         "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 1: unmap g does nothing; g isn't bound\n  line 3: unmap <C-w> removes the default <C-w> (close-tab)\nerrors:\n  line 2: map g is a prefix of other bindings (g/, gb, gc, gd, gg, gh and 5 more), so it only runs after a pause\n1 error\n",
         "text": "unmap g\nmap g top\nunmap <C-w>\n"
+    },
+    {
+        "errors": [
+            "line 1: map needs keys before the command",
+            "line 2: map zx: no command"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": false,
+                "text": "map '' top"
+            },
+            {
+                "number": 2,
+                "run": false,
+                "text": "map zx ''"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "map zs sort"
+            },
+            {
+                "number": 4,
+                "run": true,
+                "text": "map zc cd"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nerrors:\n  line 1: map needs keys before the command\n  line 2: map zx: no command\n2 errors\n",
+        "text": "map '' top\nmap zx ''\nmap zs sort\nmap zc cd\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "menu open"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "menu copy"
+            }
+        ],
+        "notes": [
+            "line 2: menu replaces the one on line 1"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 2: menu replaces the one on line 1\nno errors\n",
+        "text": "menu open\nmenu copy\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "menu open share"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "action share S p"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nno errors\n",
+        "text": "menu open share\naction share S p\n"
+    },
+    {
+        "errors": [
+            "line 2: map a is a prefix of other bindings (ab), so it only runs after a pause"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map ab down"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "map a up"
+            }
+        ],
+        "notes": [
+            "line 2: map a overrides the default a (create)"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 2: map a overrides the default a (create)\nerrors:\n  line 2: map a is a prefix of other bindings (ab), so it only runs after a pause\n1 error\n",
+        "text": "map ab down\nmap a up\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map a down"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "map ab up"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "unmap a"
+            }
+        ],
+        "notes": [
+            "line 1: map a overrides the default a (create)"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 1: map a overrides the default a (create)\nno errors\n",
+        "text": "map a down\nmap ab up\nunmap a\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 2,
+                "run": true,
+                "text": "set font A # b"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nno errors\n",
+        "text": "  # indented comment\nset font A # b\n"
     }
 ]

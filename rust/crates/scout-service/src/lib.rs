@@ -31,7 +31,7 @@ pub struct Show {
 /// Called from the bus thread; implementations pass the work to the UI thread and return at once.
 pub trait Windows: Send + Sync + 'static {
     fn choose(&self, id: u64, request: ChooserRequest, reply: Reply);
-    /// The caller withdrew the request: close its window.
+    /// The caller withdrew the request: `cancel` its reply and close the window.
     fn withdraw(&self, id: u64);
     fn show(&self, show: Show);
     /// Nothing is open or running, so the service may retire.
@@ -40,8 +40,17 @@ pub trait Windows: Send + Sync + 'static {
     fn quit(&self, status: u8);
 }
 
-/// Starts the bus thread. Call once the UI loop runs. Fails when there is no bus or neither name can be had.
-pub fn start(_windows: impl Windows, _idle: std::time::Duration) -> Result<(), String> {
+/// Keeps the bus thread. `stop` answers what is pending, releases the names and joins it.
+pub struct ServiceHandle {}
+
+impl ServiceHandle {
+    pub fn stop(self) {
+        todo!("C6")
+    }
+}
+
+/// Starts the bus thread. `address` is `None` for the session bus. Call once the UI loop runs. Fails when there is no bus or neither name can be had.
+pub fn start(_windows: impl Windows, _address: Option<&str>, _idle: std::time::Duration) -> Result<ServiceHandle, String> {
     todo!("C6")
 }
 /// Groups a FileManager1 call into one window per folder.

@@ -1,4 +1,4 @@
-# Qt test	owner	Rust tests that cover it (crate::file::test, comma separated), or "n/a: reason"
+# Qt test	owner	Rust tests that cover it (scout-core:module::tests::name, comma separated), or "n/a: reason"
 fuzzyRanksBasenameAndBoundaries	C2	
 keymapSequencesAndCounts	C3	
 keyEventTokens	C3	
@@ -48,7 +48,7 @@ bulkRenameThroughEditor	U4
 bulkRenameRunsEditorInTerminal	U4	
 crossDeviceMoveKeepsLateArrivals	C1	
 undoLeavesReplacedFilesAlone	C1	
-bulkRenameKeepsCarriageReturnNames	U4	
+bulkRenameKeepsCarriageReturnNames	C1	
 crossDeviceMoveJudgesHardLinksByName	C1	
 chooserOpenSaveAndFolders	U6	
 portalOptionsAndResults	C6	
@@ -60,15 +60,15 @@ configCheckFindsErrorsAndOverrides	C3
 configErrorsReachStatusBarAndLog	APP	
 configChecksActionsAndMenus	C3	
 contextMenuFollowsTheConfig	U5	
-actionIconsKeepTheirColors	U5	
+actionIconsKeepTheirColors	C5	
 actionsRunOnTheSelection	U5	
 actionOutputIsCopied	U5	
 failedActionsShowACard	U2	
-actionsOutliveTheirWindow	U5	
+actionsOutliveTheirWindow	C4	
 logWritesLinesAndRotates	C7	
 statusErrorsTasksAndClosesAreLogged	APP	
 crashHandlerLogsSignalAndBacktrace	C7	
 debugReportRedactsHomePaths	C7	
 debugReportSectionsCrashTraceAndMissingLog	C7	
-debugReportFromCommandLineAndPalette	U1	
+debugReportFromCommandLineAndPalette	APP	
 showItemsGroupsByFolder	C6	

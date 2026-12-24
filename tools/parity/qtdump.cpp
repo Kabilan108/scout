@@ -26,6 +26,7 @@
 
 #include <cstdio>
 #include <memory>
+#include <sys/stat.h>
 
 namespace {
 
@@ -72,7 +73,7 @@ QJsonArray keySequences() {
     QJsonArray out;
     for (const char *seq : {"gg", "<C-d>", "<c-D>", "<Space>", " ", "<CR>", "<Enter>", "<Return>", "<Esc>", "<S-Tab>", "<C-S-Tab>", "<A-1>",
                             "<M-1>", "<C-A-x>", "<S-a>", "<lt>", "<", "<Foo>", "<F12>", "<F99>", "g<Down>", "<C-->", "<C-=>", "<C-+>",
-                            "<BS>", "<Del>", "<S-Del>", "é", "<C-é>", "<>", "<C->", "<PageDown>", "<pagedown>"}) {
+                            "<BS>", "<Del>", "<S-Del>", "é", "<C-é>", "<>", "<C->", "<PageDown>", "<pagedown>", "<Insert>", "<F1>", "<F24>", "<F0>", "<F25>", "<S-F2>", "<C-Space>"}) {
         const QString text = QString::fromUtf8(seq);
         const QStringList tokens = KeyMap::parseSequence(text);
         QJsonArray valid;
@@ -90,7 +91,7 @@ QJsonArray keyFeeds(const KeyMap &defaults) {
     ambiguous.bind("yyy", "cut", "Longer", true);
     QJsonArray out;
     for (const char *line : {"j", "5 j", "1 2 G", "0", "1 0 j", "g g", "g z", "g <Esc>", "3 g g", "y", "y y", "y y y", "g", "g x", "g q j",
-                             "<C-d>", "2 <C-d>", "z h", "<A-3>", "5 <Esc> j", "s x s n", "9 9 9 9 9 9 9 9 9 9 9 j"}) {
+                             "<C-d>", "2 <C-d>", "z h", "<A-3>", "5 <Esc> j", "s x s n", "<Space>", "3 <Space>", "g <Space>", "u v", "9 9 9 9 9 9 9 9 9 9 9 j"}) {
         for (const bool overlap : {false, true}) {
             KeyMap map = overlap ? ambiguous : defaults;
             QJsonArray steps;
@@ -124,7 +125,7 @@ QJsonArray options() {
     QStringList names = config::optionNames();
     names << "" << "nope";
     for (const QString &name : names)
-        for (const char *value : {"", "true", "TOGGLE", "maybe", "0", "name", "size reverse", "reverse", "reverse size", "ext", "auto", "Dark", "5.9",
+        for (const char *value : {"", "true", "TOGGLE", "maybe", "0", "1", "false", "on", "off", "yes", "no", "light", "modified reverse", "mtime", "extension", "reverse reverse", "nan", "inf", "-1", "10.5", " 11 ", "name", "size reverse", "reverse", "reverse size", "ext", "auto", "Dark", "5.9",
                                   "6", "32", "32.1", "11pt", "JetBrains Mono"})
             out << QJsonObject{{"name", name}, {"value", value}, {"problem", config::checkOption(name, QString::fromUtf8(value))}};
     return out;
@@ -140,7 +141,8 @@ QJsonArray configs(const CommandRegistry &commands, const KeyMap &defaults) {
           "action a A p\naction a B q\nmenu open | nope | actions\n", "menu\nmenu open open\nmenu open || cut\nmenu actions copy\n",
           "action a A p\naction b B p\nmenu open a\n", "map <C-t> terminal\nmap r rename\nmap cw set hidden toggle\nunmap gg\nmap gg bottom\n",
           "  set   hidden   true  \n\n\tset theme dark\n", "map gx sort size\nsort size\ncd ~/work\n", "run-action none\n",
-          "unmap g\nmap g top\nunmap <C-w>\n"}) {
+          "unmap g\nmap g top\nunmap <C-w>\n", "map '' top\nmap zx ''\nmap zs sort\nmap zc cd\n", "menu open\nmenu copy\n",
+          "menu open share\naction share S p\n", "map ab down\nmap a up\n", "map a down\nmap ab up\nunmap a\n", "  # indented comment\nset font A # b\n"}) {
         const QString source = QString::fromUtf8(text);
         const ConfigReport report = config::analyze(source, commands, defaults);
         QJsonArray lines;
@@ -229,6 +231,8 @@ QJsonObject naming() {
     for (const mode_t mode : {0100644, 0100755, 0040755, 0120777, 0104755, 0102755, 0041777, 0100000, 0104644, 0041776, 0020620, 0060660, 0010644, 0140755}) {
         FileEntry e;
         e.mode = mode;
+        e.isDir = S_ISDIR(mode);
+        e.isSymlink = S_ISLNK(mode);
         permissions << QJsonArray{int(mode), permissionString(e)};
     }
     return {{"compare", compare}, {"entries", input}, {"sorted", sorted}, {"sizes", sizes}, {"permissions", permissions}};
@@ -236,7 +240,7 @@ QJsonObject naming() {
 
 QJsonArray matching() {
     QJsonArray out;
-    for (const char *pattern : {"", "file", "File", "FILE", "*.txt", "*.TXT", "file?.txt", "[ab]", "[!a]*", "[", "a.b", "*", ".", "ä", "Ä", "e", "日", "file[0-9]*", "\\*"}) {
+    for (const char *pattern : {"", "file", "File", "FILE", "*.txt", "*.TXT", "file?.txt", "[ab]", "[!a]*", "[", "a.b", "*", ".", "ä", "Ä", "e", "日", "file[0-9]*", "\\*", "a.b*", "+", "(", "^a", "file{1,2}*", "*[", "[]a]*", "?"}) {
         const NameMatcher m(QString::fromUtf8(pattern));
         for (const QString &name : sampleNames()) {
             const auto [start, length] = m.span(name);
@@ -247,10 +251,10 @@ QJsonArray matching() {
 }
 
 QJsonArray fuzzyScores() {
-    const QStringList paths = sampleNames() + QStringList{"src/mainwindow.cpp", "src/main.cpp", "tests/test_scout.cpp", "docs/Main Window.md", "src/fooBarBaz.rs",
+    const QStringList paths = sampleNames() + QStringList{"src/mainwindow.cpp", "src/main.cpp", "tests/test_scout.cpp", "docs/Main Window.md", "src/fooBarBaz.rs", "a+b(c)/$x^y.txt", "😀 grin/main.txt", "x😀main",
                                                           "a/b/c/main", "main/", "build/main/", "domain.txt", "xmxaxixn", "Downloads/2026-12-24 report.pdf"};
     QJsonArray out;
-    for (const char *query : {"", "main", "Main", "mw", "smc", "fbb", "f1", "rep", "txt", "日", "é", "srcmain", "zzz", "2026", " ", "main cpp"})
+    for (const char *query : {"", "main", "Main", "mw", "smc", "fbb", "f1", "rep", "txt", "日", "é", "srcmain", "zzz", "2026", " ", "main cpp", "src/m", "c/main", "+b(", "$x^", "😀", "😀m"})
         for (const QString &path : paths) {
             fuzzy::Match m;
             const bool ok = fuzzy::match(QString::fromUtf8(query), path, &m);
@@ -302,7 +306,7 @@ QJsonArray mimeTypes() {
           "a.unknownext", "noext", "a.TXT", "a.ipynb", "a.tex", "a.bib", "a.sql", "a.java", "a.kt", "a.rb", "a.php", "a.swift", "a.vue"}) {
         const QMimeType type = db.mimeTypeForFile(QString::fromUtf8(name), QMimeDatabase::MatchExtension);
         out << QJsonObject{{"name", name}, {"mime", type.name()}, {"comment", type.comment()}, {"text", type.inherits("text/plain")},
-                           {"parents", strings(type.allAncestors())}};
+                           {"parents", strings(type.allAncestors())}, {"aliases", strings(type.aliases())}};
     }
     return out;
 }
@@ -324,12 +328,70 @@ QJsonArray clipboard() {
 
 QJsonArray redaction() {
     QJsonArray out;
+    const auto add = [&out](const QString &home, const QString &line) {
+        const QString config = home + QStringLiteral("/.config/scout/scout.conf");
+        out << QJsonObject{{"home", home}, {"keep", QJsonArray{config}}, {"line", line}, {"redacted", report::redactHome(line, home, {config})}};
+    };
     for (const char *line :
          {"no such directory: ~/nope", "opened /home/you/repos/scout", "'/home/you/my files/a.txt' failed", "/home/you", "/home/yourself/x", "file:///home/you/a%20b",
           "/home/you/.config/scout/scout.conf: 2 errors", "a, /home/you/x, /home/you/y", "%2Fhome%2Fyou%2Fx", "args [/home/you/Down loads/x, --y]",
-          "/home/you/.config/scout/scout.conf.bak", "~/a b/c: denied", "copy /home/you/a to /mnt/b"})
-        out << QJsonObject{{"line", line},
-                           {"redacted", report::redactHome(QString::fromUtf8(line), "/home/you", {"/home/you/.config/scout/scout.conf"})}};
+          "/home/you/.config/scout/scout.conf.bak", "~/a b/c: denied", "copy /home/you/a to /mnt/b", "/home/you/Clients (2026)/Acme/Payroll: denied",
+          "one /home/you/a/b\ntwo ~/c/d\nthree", "a~/b", "x/home/you/y", "~", "~root/x", "\"/home/you/a\", (/home/you/b)"})
+        add("/home/you", QString::fromUtf8(line));
+    for (const char *line : {"/home/you space/a", "file:///home/you%20space/a b", "/home/you/a"})
+        add("/home/you space", QString::fromUtf8(line));
+    for (const char *line : {"/home/you%/a", "file:///home/you%25/a"})
+        add("/home/you%", QString::fromUtf8(line));
+    for (const char *line : {"/etc/passwd", "~/x"})
+        add("/", QString::fromUtf8(line));
+    return out;
+}
+
+QJsonArray clipboardParsing() {
+    using Formats = QList<std::pair<QString, QByteArray>>;
+    const QString gnome = "x-special/gnome-copied-files", uris = "text/uri-list", kde = "application/x-kde-cutselection", plain = "text/plain";
+    QJsonArray out;
+    for (const Formats &formats : {
+             Formats{{gnome, "cut\nfile:///t/a%20b\nfile:///t/c"}}, Formats{{gnome, "copy\nfile:///t/a\n"}}, Formats{{gnome, "copy"}, {uris, "file:///t/z\r\n"}},
+             Formats{{gnome, "copy\nhttps://x.example/a"}, {uris, "file:///t/z\r\n"}}, Formats{{uris, "file:///t/a\r\nfile:///t/b%23\r\n"}},
+             Formats{{uris, "# comment\r\nfile:///t/a\r\n"}}, Formats{{uris, "file:///t/a\r\n"}, {kde, "1"}}, Formats{{uris, "file:///t/a\r\n"}, {kde, "0"}},
+             Formats{{uris, "https://x.example/a\r\nfile:///t/b\r\n"}}, Formats{{uris, "file://localhost/t/a\r\n"}}, Formats{{uris, "file://other/t/a\r\n"}},
+             Formats{{plain, "/"}}, Formats{{plain, "/\nfile:///"}}, Formats{{plain, "/\nhello"}}, Formats{{plain, "/no/such/path"}}, Formats{{plain, "  /  \n\n"}}, Formats{}}) {
+        QMimeData data;
+        QJsonObject in;
+        for (const auto &[format, bytes] : formats) {
+            data.setData(format, bytes);
+            in.insert(format, QString::fromUtf8(bytes));
+        }
+        const ClipboardFiles files = parseFileMimeData(&data);
+        out << QJsonObject{{"formats", in}, {"paths", strings(files.paths)}, {"cut", files.cut}};
+    }
+    return out;
+}
+
+QJsonArray fileFilters() {
+    QJsonArray out;
+    using Rules = QList<QPair<uint, QString>>;
+    for (const Rules &rules : {Rules{}, Rules{{0, "*.png"}}, Rules{{0, "*.PNG"}}, Rules{{0, "*.[pP][nN][gG]"}}, Rules{{0, "*"}}, Rules{{1, "image/*"}}, Rules{{1, "image/png"}},
+                               Rules{{1, "text/plain"}}, Rules{{1, "text/*"}}, Rules{{1, "application/zip"}}, Rules{{1, "*/*"}}, Rules{{0, "*.md"}, {1, "image/svg+xml"}}, Rules{{2, "*"}}})
+        for (const char *name : {"a.png", "a.PNG", "a.svg", "a.md", "a.rs", "a.docx", "a.jar", "noext", "folder"}) {
+            FileEntry e;
+            e.name = name;
+            e.path = QStringLiteral("/t/") + name;
+            e.isDir = e.name == QLatin1String("folder");
+            e.isRegular = !e.isDir;
+            QJsonArray in;
+            for (const auto &[kind, pattern] : rules)
+                in << QJsonArray{int(kind), pattern};
+            out << QJsonObject{{"rules", in}, {"name", name}, {"dir", e.isDir}, {"accepts", FileFilter{"F", rules}.accepts(e)}};
+        }
+    return out;
+}
+
+QJsonArray shortestKeys(const CommandRegistry &commands, const KeyMap &keys) {
+    QJsonArray out;
+    for (const CommandDef *def : commands.all())
+        out << QJsonArray{def->name, keys.keysFor(def->name)};
     return out;
 }
 
@@ -365,7 +427,8 @@ QJsonObject palettes() {
 QJsonArray skippedFolders() {
     QJsonArray out;
     for (const char *path : {"/t/node_modules", "/t/.git", "/t/target", "/t/.cache", "/t/src", "/proc", "/sys", "/dev", "/run", "/nix/store", "/t/proc", "/t/__pycache__",
-                             "/t/.direnv", "/t/build", "/t/.hg", "/t/.svn", "/t/.venv", "/t/venv"}) {
+                             "/t/.direnv", "/t/build", "/t/.hg", "/t/.svn", "/t/.venv", "/t/venv", "/tmp", "/t/tmp", "/t/.Trash-1000", "/home/you/.local/share/Trash", "/t/Trash", "/t/.jj", "/t/.cargo", "/t/.rustup", "/t/.npm", "/t/.mypy_cache",
+                             "/t/.ruff_cache", "/t/.pytest_cache", "/t/.zig-cache", "/t/zig-cache", "/t/dist", "/t/vendor", "/t/.tox", "/t/.gradle", "/t/.next"}) {
         const QString text = QString::fromUtf8(path);
         out << QJsonArray{text, FileWalker::skipDirectory(text.section(u'/', -1), text)};
     }
@@ -397,6 +460,9 @@ int main(int argc, char *argv[]) {
         {"desktop", desktop()},
         {"mime", mimeTypes()},
         {"clipboard", clipboard()},
+        {"clipboard_parsing", clipboardParsing()},
+        {"file_filters", fileFilters()},
+        {"shortest_keys", shortestKeys(window.commands(), window.defaultKeys())},
         {"redaction", redaction()},
         {"palettes", palettes()},
         {"skipped_folders", skippedFolders()},

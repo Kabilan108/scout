@@ -334,5 +334,75 @@
         "valid": [
             true
         ]
+    },
+    {
+        "display": "<Insert>",
+        "sequence": "<Insert>",
+        "tokens": [
+            "<Insert>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<F1>",
+        "sequence": "<F1>",
+        "tokens": [
+            "<F1>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<F24>",
+        "sequence": "<F24>",
+        "tokens": [
+            "<F24>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<F0>",
+        "sequence": "<F0>",
+        "tokens": [
+            "<F0>"
+        ],
+        "valid": [
+            false
+        ]
+    },
+    {
+        "display": "<F25>",
+        "sequence": "<F25>",
+        "tokens": [
+            "<F25>"
+        ],
+        "valid": [
+            false
+        ]
+    },
+    {
+        "display": "<S-F2>",
+        "sequence": "<S-F2>",
+        "tokens": [
+            "<S-F2>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<C-Space>",
+        "sequence": "<C-Space>",
+        "tokens": [
+            "<C-Space>"
+        ],
+        "valid": [
+            true
+        ]
     }
 ]

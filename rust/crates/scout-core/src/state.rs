@@ -32,3 +32,28 @@ impl StateFile {
         todo!("C3")
     }
 }
+
+impl Session {
+    /// Without folders that are gone, and with `active` still on the same tab. `None` when none is left.
+    /// Qt source: restoreSession in mainwindow.cpp.
+    pub fn resolve(self) -> Option<Self> {
+        todo!("C3")
+    }
+}
+
+/// The text size: configured, or what zoom left behind. Qt source: setFontSize, zoom, resetZoom in theme.cpp.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zoom {
+    pub configured: f64,
+    pub zoomed: Option<f64>,
+}
+
+impl Zoom {
+    pub fn points(&self) -> f64 {
+        self.zoomed.unwrap_or(self.configured)
+    }
+    /// Stays within 6 to 32.
+    pub fn by(&mut self, _points: f64) {
+        todo!("C3")
+    }
+}

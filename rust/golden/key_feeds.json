@@ -2539,6 +2539,402 @@
         "steps": [
             {
                 "ambiguous": false,
+                "command": "toggle-mark",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "<Space>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<Space>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "toggle-mark",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "<Space>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<Space>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 3,
+                "display": "3",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "3"
+            },
+            {
+                "ambiguous": false,
+                "command": "toggle-mark",
+                "continuations": [
+                ],
+                "count": 3,
+                "display": "",
+                "keys": [
+                    "<Space>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<Space>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 3,
+                "display": "3",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "3"
+            },
+            {
+                "ambiguous": false,
+                "command": "toggle-mark",
+                "continuations": [
+                ],
+                "count": 3,
+                "display": "",
+                "keys": [
+                    "<Space>"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "<Space>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "<Space>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": true,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "b",
+                        "label": "Trash (bin)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "c",
+                        "label": "~/.config",
+                        "prefix": false
+                    },
+                    {
+                        "key": "d",
+                        "label": "Downloads",
+                        "prefix": false
+                    },
+                    {
+                        "key": "g",
+                        "label": "Go to the first entry (or line N)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "h",
+                        "label": "Home",
+                        "prefix": false
+                    },
+                    {
+                        "key": "n",
+                        "label": "Open a tab here (or at a path)",
+                        "prefix": false
+                    },
+                    {
+                        "key": "p",
+                        "label": "Go to the previous tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "~/repos",
+                        "prefix": false
+                    },
+                    {
+                        "key": "t",
+                        "label": "Go to the next tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "x",
+                        "label": "Open with the default application",
+                        "prefix": false
+                    },
+                    {
+                        "key": "/",
+                        "label": "Root /",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "g",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "g"
+            },
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                ],
+                "kind": "none",
+                "pending": false,
+                "token": "<Space>"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "q",
+                        "label": "Reopen the last closed tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "Restore from trash",
+                        "prefix": false
+                    },
+                    {
+                        "key": "u",
+                        "label": "Undo the last trash, move, rename or copy",
+                        "prefix": false
+                    },
+                    {
+                        "key": "v",
+                        "label": "Clear all marks",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "u",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "u"
+            },
+            {
+                "ambiguous": false,
+                "command": "unmark-all",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "u",
+                    "v"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "v"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": true,
+        "steps": [
+            {
+                "ambiguous": false,
+                "command": "",
+                "continuations": [
+                    {
+                        "key": "q",
+                        "label": "Reopen the last closed tab",
+                        "prefix": false
+                    },
+                    {
+                        "key": "r",
+                        "label": "Restore from trash",
+                        "prefix": false
+                    },
+                    {
+                        "key": "u",
+                        "label": "Undo the last trash, move, rename or copy",
+                        "prefix": false
+                    },
+                    {
+                        "key": "v",
+                        "label": "Clear all marks",
+                        "prefix": false
+                    }
+                ],
+                "count": 0,
+                "display": "u",
+                "keys": [
+                ],
+                "kind": "pending",
+                "pending": true,
+                "token": "u"
+            },
+            {
+                "ambiguous": false,
+                "command": "unmark-all",
+                "continuations": [
+                ],
+                "count": 0,
+                "display": "",
+                "keys": [
+                    "u",
+                    "v"
+                ],
+                "kind": "command",
+                "pending": false,
+                "token": "v"
+            }
+        ]
+    },
+    {
+        "flush": "",
+        "flush_count": 0,
+        "overlap": false,
+        "steps": [
+            {
+                "ambiguous": false,
                 "command": "",
                 "continuations": [
                 ],

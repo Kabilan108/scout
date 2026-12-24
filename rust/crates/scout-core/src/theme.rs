@@ -28,6 +28,7 @@ pub struct Palette {
     pub cyan: Rgb,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextRole {
     pub name: &'static str,
     pub fg: Rgb,
@@ -41,8 +42,8 @@ impl Palette {
     pub fn latte() -> Self {
         todo!("C3")
     }
-    /// From the text of a Stylix palette.json. `None` if it isn't one.
-    pub fn from_base16(_json: &str) -> Option<Self> {
+    /// From the text of a Stylix palette.json, named by its "scheme" or else `name`. `None` if it isn't one.
+    pub fn from_base16(_json: &str, _name: &str) -> Option<Self> {
         todo!("C3")
     }
     pub fn search_tint(&self, _bg: Rgb) -> Rgb {

@@ -10,9 +10,7 @@ pub struct NameMatcher {
 
 impl NameMatcher {
     pub fn new(pattern: &str) -> Self {
-        Self {
-            pattern: pattern.into(),
-        }
+        Self { pattern: pattern.into() }
     }
     pub fn pattern(&self) -> &str {
         &self.pattern

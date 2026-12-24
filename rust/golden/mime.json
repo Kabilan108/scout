@@ -1,5 +1,7 @@
 [
     {
+        "aliases": [
+        ],
         "comment": "Plain text document",
         "mime": "text/plain",
         "name": "a.txt",
@@ -9,6 +11,9 @@
         "text": true
     },
     {
+        "aliases": [
+            "text/x-markdown"
+        ],
         "comment": "Markdown document",
         "mime": "text/markdown",
         "name": "a.md",
@@ -19,6 +24,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Rust source code",
         "mime": "text/rust",
         "name": "a.rs",
@@ -29,6 +36,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "C++ source code",
         "mime": "text/x-c++src",
         "name": "a.cpp",
@@ -40,6 +49,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "C header",
         "mime": "text/x-chdr",
         "name": "a.h",
@@ -54,6 +65,9 @@
         "text": true
     },
     {
+        "aliases": [
+            "text/x-c"
+        ],
         "comment": "C source code",
         "mime": "text/x-csrc",
         "name": "a.c",
@@ -67,6 +81,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Python script",
         "mime": "text/x-python",
         "name": "a.py",
@@ -79,6 +95,11 @@
         "text": true
     },
     {
+        "aliases": [
+            "application/javascript",
+            "application/x-javascript",
+            "text/jscript"
+        ],
         "comment": "JavaScript program",
         "mime": "text/javascript",
         "name": "a.js",
@@ -91,6 +112,10 @@
         "text": true
     },
     {
+        "aliases": [
+            "application/x-linguist",
+            "text/vnd.qt.linguist"
+        ],
         "comment": "Message catalog",
         "mime": "text/vnd.trolltech.linguist",
         "name": "a.ts",
@@ -102,6 +127,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Tiled tileset files",
         "mime": "application/x-tiled-tsx",
         "name": "a.tsx",
@@ -113,6 +140,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "JSON document",
         "mime": "application/json",
         "name": "a.json",
@@ -128,6 +157,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "TOML document",
         "mime": "application/toml",
         "name": "a.toml",
@@ -138,6 +169,11 @@
         "text": true
     },
     {
+        "aliases": [
+            "application/x-yaml",
+            "text/x-yaml",
+            "text/yaml"
+        ],
         "comment": "YAML document",
         "mime": "application/yaml",
         "name": "a.yaml",
@@ -148,6 +184,11 @@
         "text": true
     },
     {
+        "aliases": [
+            "application/x-yaml",
+            "text/x-yaml",
+            "text/yaml"
+        ],
         "comment": "YAML document",
         "mime": "application/yaml",
         "name": "a.yml",
@@ -158,6 +199,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Nix source code",
         "mime": "text/x-nix",
         "name": "a.nix",
@@ -168,6 +211,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Lua script",
         "mime": "text/x-lua",
         "name": "a.lua",
@@ -179,6 +224,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Go source code",
         "mime": "text/x-go",
         "name": "a.go",
@@ -189,6 +236,10 @@
         "text": true
     },
     {
+        "aliases": [
+            "application/x-shellscript",
+            "text/x-sh"
+        ],
         "comment": "Shell script",
         "mime": "text/x-shellscript",
         "name": "a.sh",
@@ -199,6 +250,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "HTML document",
         "mime": "text/html",
         "name": "a.html",
@@ -209,6 +262,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "CSS stylesheet",
         "mime": "text/css",
         "name": "a.css",
@@ -219,6 +274,9 @@
         "text": true
     },
     {
+        "aliases": [
+            "text/xml"
+        ],
         "comment": "XML document",
         "mime": "application/xml",
         "name": "a.xml",
@@ -229,6 +287,10 @@
         "text": true
     },
     {
+        "aliases": [
+            "text/x-comma-separated-values",
+            "text/x-csv"
+        ],
         "comment": "CSV document",
         "mime": "text/csv",
         "name": "a.csv",
@@ -239,6 +301,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Application log",
         "mime": "text/x-log",
         "name": "a.log",
@@ -249,6 +313,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": "a.conf",
@@ -257,6 +323,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": "a.ini",
@@ -265,6 +333,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "text/x-diff"
+        ],
         "comment": "Differences between files",
         "mime": "text/x-patch",
         "name": "a.patch",
@@ -275,6 +346,9 @@
         "text": true
     },
     {
+        "aliases": [
+            "text/x-diff"
+        ],
         "comment": "Differences between files",
         "mime": "text/x-patch",
         "name": "a.diff",
@@ -285,6 +359,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "PNG image",
         "mime": "image/png",
         "name": "a.png",
@@ -294,6 +370,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "image/pjpeg"
+        ],
         "comment": "JPEG image",
         "mime": "image/jpeg",
         "name": "a.JPG",
@@ -303,6 +382,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "image/pjpeg"
+        ],
         "comment": "JPEG image",
         "mime": "image/jpeg",
         "name": "a.jpeg",
@@ -312,6 +394,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "WebP image",
         "mime": "image/webp",
         "name": "a.webp",
@@ -321,6 +405,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "GIF image",
         "mime": "image/gif",
         "name": "a.gif",
@@ -330,6 +416,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "SVG image",
         "mime": "image/svg+xml",
         "name": "a.svg",
@@ -341,6 +429,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Compressed SVG image",
         "mime": "image/svg+xml-compressed",
         "name": "a.svgz",
@@ -351,6 +441,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "image/avif-sequence"
+        ],
         "comment": "AVIF image",
         "mime": "image/avif",
         "name": "a.avif",
@@ -360,6 +453,11 @@
         "text": false
     },
     {
+        "aliases": [
+            "image/heic",
+            "image/heic-sequence",
+            "image/heif-sequence"
+        ],
         "comment": "HEIF image",
         "mime": "image/heif",
         "name": "a.heic",
@@ -369,6 +467,11 @@
         "text": false
     },
     {
+        "aliases": [
+            "image/heic",
+            "image/heic-sequence",
+            "image/heif-sequence"
+        ],
         "comment": "HEIF image",
         "mime": "image/heif",
         "name": "a.heif",
@@ -378,6 +481,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "JPEG XL image",
         "mime": "image/jxl",
         "name": "a.jxl",
@@ -387,6 +492,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "TIFF image",
         "mime": "image/tiff",
         "name": "a.tiff",
@@ -396,6 +503,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "TIFF image",
         "mime": "image/tiff",
         "name": "a.tif",
@@ -405,6 +514,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "image/x-MS-bmp",
+            "image/x-bmp"
+        ],
         "comment": "Windows BMP image",
         "mime": "image/bmp",
         "name": "a.bmp",
@@ -414,6 +527,14 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/ico",
+            "image/ico",
+            "image/icon",
+            "image/x-ico",
+            "image/x-icon",
+            "text/ico"
+        ],
         "comment": "Windows icon",
         "mime": "image/vnd.microsoft.icon",
         "name": "a.ico",
@@ -423,6 +544,14 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/photoshop",
+            "application/x-photoshop",
+            "image/photoshop",
+            "image/psd",
+            "image/x-photoshop",
+            "image/x-psd"
+        ],
         "comment": "Photoshop image",
         "mime": "image/vnd.adobe.photoshop",
         "name": "a.psd",
@@ -432,6 +561,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "GIMP image",
         "mime": "image/x-xcf",
         "name": "a.xcf",
@@ -441,6 +572,12 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/acrobat",
+            "application/nappdf",
+            "application/x-pdf",
+            "image/pdf"
+        ],
         "comment": "PDF document",
         "mime": "application/pdf",
         "name": "a.pdf",
@@ -450,6 +587,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Electronic book document",
         "mime": "application/epub+zip",
         "name": "a.epub",
@@ -460,6 +599,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-zip",
+            "application/x-zip-compressed"
+        ],
         "comment": "Zip archive",
         "mime": "application/zip",
         "name": "a.zip",
@@ -469,6 +612,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-gtar"
+        ],
         "comment": "Tar archive",
         "mime": "application/x-tar",
         "name": "a.tar",
@@ -478,6 +624,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Tar archive (gzip-compressed)",
         "mime": "application/x-compressed-tar",
         "name": "a.tar.gz",
@@ -488,6 +636,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Tar archive (gzip-compressed)",
         "mime": "application/x-compressed-tar",
         "name": "a.tgz",
@@ -498,6 +648,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Tar archive (XZ-compressed)",
         "mime": "application/x-xz-compressed-tar",
         "name": "a.tar.xz",
@@ -508,6 +660,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Tar archive (Zstandard-compressed)",
         "mime": "application/x-zstd-compressed-tar",
         "name": "a.tar.zst",
@@ -518,6 +672,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "7-zip archive",
         "mime": "application/x-7z-compressed",
         "name": "a.7z",
@@ -527,6 +683,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-rar",
+            "application/x-rar-compressed"
+        ],
         "comment": "RAR archive",
         "mime": "application/vnd.rar",
         "name": "a.rar",
@@ -536,6 +696,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-gzip"
+        ],
         "comment": "Gzip archive",
         "mime": "application/gzip",
         "name": "a.gz",
@@ -545,6 +708,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Zstandard archive",
         "mime": "application/zstd",
         "name": "a.zst",
@@ -554,6 +719,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-cd-image",
+            "application/x-iso9660-image"
+        ],
         "comment": "Raw CD image",
         "mime": "application/vnd.efi.iso",
         "name": "a.iso",
@@ -564,6 +733,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-deb",
+            "application/x-debian-package"
+        ],
         "comment": "Debian package",
         "mime": "application/vnd.debian.binary-package",
         "name": "a.deb",
@@ -573,6 +746,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-redhat-package-manager"
+        ],
         "comment": "RPM package",
         "mime": "application/x-rpm",
         "name": "a.rpm",
@@ -582,6 +758,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-jar",
+            "application/x-java-archive"
+        ],
         "comment": "Java archive",
         "mime": "application/java-archive",
         "name": "a.jar",
@@ -592,6 +772,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "video/mp4v-es",
+            "video/x-m4v"
+        ],
         "comment": "MPEG-4 video",
         "mime": "video/mp4",
         "name": "a.mp4",
@@ -601,6 +785,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "video/x-matroska"
+        ],
         "comment": "Matroska video",
         "mime": "video/matroska",
         "name": "a.mkv",
@@ -611,6 +798,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "WebM video",
         "mime": "video/webm",
         "name": "a.webm",
@@ -620,6 +809,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "QuickTime video",
         "mime": "video/quicktime",
         "name": "a.mov",
@@ -629,6 +820,14 @@
         "text": false
     },
     {
+        "aliases": [
+            "video/avi",
+            "video/divx",
+            "video/msvideo",
+            "video/vnd.divx",
+            "video/x-avi",
+            "video/x-msvideo"
+        ],
         "comment": "AVI video",
         "mime": "video/vnd.avi",
         "name": "a.avi",
@@ -638,6 +837,12 @@
         "text": false
     },
     {
+        "aliases": [
+            "audio/mp3",
+            "audio/x-mp3",
+            "audio/x-mpeg",
+            "audio/x-mpg"
+        ],
         "comment": "MP3 audio",
         "mime": "audio/mpeg",
         "name": "a.mp3",
@@ -647,6 +852,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "audio/x-flac"
+        ],
         "comment": "FLAC audio",
         "mime": "audio/flac",
         "name": "a.flac",
@@ -656,6 +864,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "audio/x-ogg"
+        ],
         "comment": "Ogg audio",
         "mime": "audio/ogg",
         "name": "a.ogg",
@@ -666,6 +877,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "audio/x-ogg"
+        ],
         "comment": "Ogg audio",
         "mime": "audio/ogg",
         "name": "a.opus",
@@ -676,6 +890,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "audio/wav",
+            "audio/x-wav"
+        ],
         "comment": "WAV audio",
         "mime": "audio/vnd.wave",
         "name": "a.wav",
@@ -686,6 +904,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "audio/m4a",
+            "audio/x-m4a"
+        ],
         "comment": "MPEG-4 audio",
         "mime": "audio/mp4",
         "name": "a.m4a",
@@ -695,6 +917,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Word 2007 document",
         "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "name": "a.docx",
@@ -705,6 +929,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Excel 2007 spreadsheet",
         "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "name": "a.xlsx",
@@ -715,6 +941,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "ODT document",
         "mime": "application/vnd.oasis.opendocument.text",
         "name": "a.odt",
@@ -725,6 +953,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-font-ttf"
+        ],
         "comment": "TrueType font",
         "mime": "font/ttf",
         "name": "a.ttf",
@@ -734,6 +965,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "ODF template",
         "mime": "application/vnd.oasis.opendocument.formula-template",
         "name": "a.otf",
@@ -744,6 +977,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "WOFF2 font",
         "mime": "font/woff2",
         "name": "a.woff2",
@@ -753,6 +988,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": "a.sqlite",
@@ -761,6 +998,9 @@
         "text": false
     },
     {
+        "aliases": [
+            "application/x-gnome-app-info"
+        ],
         "comment": "Desktop entry",
         "mime": "application/x-desktop",
         "name": "a.desktop",
@@ -771,6 +1011,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "BitTorrent seed file",
         "mime": "application/x-bittorrent",
         "name": "a.torrent",
@@ -780,6 +1022,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Blender scene",
         "mime": "application/x-blender",
         "name": "a.blend",
@@ -789,6 +1033,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "glTF model",
         "mime": "model/gltf-binary",
         "name": "a.glb",
@@ -798,6 +1044,10 @@
         "text": false
     },
     {
+        "aliases": [
+            "model/x.stl-ascii",
+            "model/x.stl-binary"
+        ],
         "comment": "STL 3D model",
         "mime": "model/stl",
         "name": "a.stl",
@@ -807,6 +1057,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Makefile build file",
         "mime": "text/x-makefile",
         "name": "Makefile",
@@ -817,6 +1069,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "CMake source code",
         "mime": "text/x-cmake",
         "name": "CMakeLists.txt",
@@ -827,6 +1081,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Docker container build file",
         "mime": "text/x-dockerfile",
         "name": "Dockerfile",
@@ -837,6 +1093,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "README document",
         "mime": "text/x-readme",
         "name": "README",
@@ -847,6 +1105,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": "LICENSE",
@@ -855,6 +1115,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": ".gitignore",
@@ -863,6 +1125,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": ".bashrc",
@@ -871,6 +1135,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": "a.unknownext",
@@ -879,6 +1145,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": "noext",
@@ -887,6 +1155,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Plain text document",
         "mime": "text/plain",
         "name": "a.TXT",
@@ -896,6 +1166,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Jupyter notebook document",
         "mime": "application/x-ipynb+json",
         "name": "a.ipynb",
@@ -912,6 +1184,9 @@
         "text": true
     },
     {
+        "aliases": [
+            "application/x-tex"
+        ],
         "comment": "TeX document",
         "mime": "text/x-tex",
         "name": "a.tex",
@@ -922,6 +1197,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "BibTeX document",
         "mime": "text/x-bibtex",
         "name": "a.bib",
@@ -932,6 +1209,9 @@
         "text": true
     },
     {
+        "aliases": [
+            "text/x-sql"
+        ],
         "comment": "SQL code",
         "mime": "application/sql",
         "name": "a.sql",
@@ -942,6 +1222,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Java source code",
         "mime": "text/x-java",
         "name": "a.java",
@@ -952,6 +1234,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Kotlin source code",
         "mime": "text/x-kotlin",
         "name": "a.kt",
@@ -962,6 +1246,9 @@
         "text": true
     },
     {
+        "aliases": [
+            "text/x-ruby"
+        ],
         "comment": "Ruby script",
         "mime": "application/x-ruby",
         "name": "a.rb",
@@ -973,6 +1260,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "PHP script",
         "mime": "application/x-php",
         "name": "a.php",
@@ -983,6 +1272,8 @@
         "text": true
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": "a.swift",
@@ -991,6 +1282,8 @@
         "text": false
     },
     {
+        "aliases": [
+        ],
         "comment": "Unknown",
         "mime": "application/octet-stream",
         "name": "a.vue",

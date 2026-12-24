@@ -27,12 +27,7 @@ pub struct ViewOptions {
 
 impl Default for ViewOptions {
     fn default() -> Self {
-        Self {
-            sort: SortKey::Name,
-            reverse: false,
-            dirs_first: true,
-            show_hidden: false,
-        }
+        Self { sort: SortKey::Name, reverse: false, dirs_first: true, show_hidden: false }
     }
 }
 

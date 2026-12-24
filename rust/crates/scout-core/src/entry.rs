@@ -33,22 +33,50 @@ impl FileEntry {
     }
 }
 
-/// Device, inode and birth time. Inode numbers alone get reused right away.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct FileStamp {
-    pub dev: u64,
-    pub ino: u64,
-    pub born_ns: i64,
-}
-
-impl FileStamp {
-    /// Doesn't follow symlinks. `None` when nothing is there.
-    pub fn of(_path: &Path) -> Option<Self> {
-        todo!("C1")
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 6] = ["B", "K", "M", "G", "T", "P"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < 5 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    match unit {
+        0 => format!("{bytes} B"),
+        _ if value < 10.0 => format!("{value:.1} {}", UNITS[unit]),
+        _ => format!("{} {}", value.round(), UNITS[unit]),
     }
 }
 
-pub fn human_size(_bytes: u64) -> String {
+/// What the columns, the finder and the info card color and label a file as. Qt source: columnview.cpp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    Folder,
+    BrokenLink,
+    Image,
+    Video,
+    Audio,
+    Archive,
+    Document,
+    Code,
+    Executable,
+    Other,
+}
+
+impl EntryKind {
+    /// C2 adds or renames variants to match columnview.cpp's kinds, and says so in the report.
+    pub fn of(_entry: &FileEntry) -> Self {
+        todo!("C2")
+    }
+}
+
+/// Seconds since the epoch, following symlinks. `None` where the file system doesn't record it.
+pub fn birth_time(_path: &Path) -> Option<i64> {
+    todo!("C2")
+}
+
+/// User and group names, or the numbers for unknown ones.
+pub fn owner_group(_uid: u32, _gid: u32) -> (String, String) {
     todo!("C2")
 }
 

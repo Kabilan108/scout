@@ -4,6 +4,7 @@
 //! system. Text for the screen comes from [`display_name`].
 
 pub mod actions;
+pub mod bulk_rename;
 pub mod chooser;
 pub mod clipboard;
 pub mod commands;
@@ -45,4 +46,10 @@ impl Cancel {
 /// A file name for the screen: invalid UTF-8 shows as U+FFFD. Never turn the result back into a path.
 pub fn display_name(name: &OsStr) -> String {
     name.to_string_lossy().into_owned()
+}
+
+/// An OS error in the words the C library uses, without Rust's " (os error N)".
+pub fn os_message(error: &std::io::Error) -> String {
+    let text = error.to_string();
+    text.split(" (os error ").next().unwrap_or(&text).to_owned()
 }

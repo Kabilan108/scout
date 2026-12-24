@@ -7853,11 +7853,11 @@
         ],
         [
             16877,
-            "-rwxr-xr-x"
+            "drwxr-xr-x"
         ],
         [
             41471,
-            "-rwxrwxrwx"
+            "lrwxrwxrwx"
         ],
         [
             35309,
@@ -7869,7 +7869,7 @@
         ],
         [
             17407,
-            "-rwxrwxrwt"
+            "drwxrwxrwt"
         ],
         [
             32768,
@@ -7881,7 +7881,7 @@
         ],
         [
             17406,
-            "-rwxrwxrwT"
+            "drwxrwxrwT"
         ],
         [
             8592,

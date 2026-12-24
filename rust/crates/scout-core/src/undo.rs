@@ -1,9 +1,23 @@
 //! What `uu` takes back. Owner: C1. Qt source: UndoStep, pushUndo, undo and onTaskFinished in mainwindow.cpp.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::entry::FileStamp;
-use crate::fileops::{Job, Progress};
+use crate::fileops::{Job, Progress, TaskId};
+
+/// Device, inode and birth time. Inode numbers alone get reused right away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FileStamp {
+    pub dev: u64,
+    pub ino: u64,
+    pub born_ns: i64,
+}
+
+impl FileStamp {
+    /// Doesn't follow symlinks. `None` when nothing is there.
+    pub fn of(_path: &Path) -> Option<Self> {
+        todo!("C1")
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UndoKind {
@@ -16,7 +30,7 @@ pub enum UndoKind {
 pub struct UndoItem {
     pub original: PathBuf,
     pub current: PathBuf,
-    /// Of `current` when recorded. Undo leaves the item alone if it no longer matches.
+    /// Of `current` when recorded. Undo leaves the item alone if it no longer matches; `None` never matches.
     pub stamp: Option<FileStamp>,
 }
 
@@ -36,12 +50,18 @@ pub enum UndoAction {
     Rename(Vec<(PathBuf, PathBuf)>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipReason {
+    Gone,
+    Replaced,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Undone {
     pub description: String,
     pub action: Option<UndoAction>,
-    /// Items left alone, because something else is there now.
-    pub skipped: Vec<PathBuf>,
+    /// Items left alone.
+    pub skipped: Vec<(PathBuf, SkipReason)>,
 }
 
 #[derive(Debug, Default)]
@@ -51,11 +71,19 @@ pub struct UndoStack {
 }
 
 impl UndoStack {
-    /// Records a finished task, if it can be undone.
-    pub fn record_task(&mut self, _job: &Job, _progress: &Progress) {
+    /// Undone copies go to this trash instead of the user's. Tests use it.
+    pub fn with_trash(_trash: PathBuf) -> Self {
+        todo!("C1")
+    }
+    /// Records a finished task, if it can be undone and wasn't started by an undo.
+    pub fn record_task(&mut self, _id: TaskId, _job: &Job, _progress: &Progress) {
         todo!("C1")
     }
     pub fn record_renames(&mut self, _applied: &[(PathBuf, PathBuf)]) {
+        todo!("C1")
+    }
+    /// The app calls this with the task it started for [`UndoAction::Run`], so that undoing isn't itself undone.
+    pub fn mark_undo_task(&mut self, _id: TaskId) {
         todo!("C1")
     }
     pub fn len(&self) -> usize {

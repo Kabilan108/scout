@@ -33,7 +33,8 @@ pub enum KeyResult {
 }
 
 /// A key press, free of any toolkit. `key` is the text typed ("a", "G", "é") or a name: "Down", "CR",
-/// "Esc", "Tab", "BS", "Del", "Space", "PageUp", "F2".
+/// "Esc", "Tab", "BS", "Del", "Insert", "Space", "PageUp", "F2". With ctrl or alt, a letter is lowercase and
+/// `shift` tells the rest; without them it is the character typed and `shift` is ignored ("G", ":").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyPress<'a> {
     pub key: &'a str,
@@ -49,13 +50,7 @@ pub struct KeyMap {
 }
 
 impl KeyMap {
-    pub fn bind(
-        &mut self,
-        _sequence: &str,
-        _command: &str,
-        _description: &str,
-        _from_config: bool,
-    ) {
+    pub fn bind(&mut self, _sequence: &str, _command: &str, _description: &str, _from_config: bool) {
         todo!("C3")
     }
     /// Changes the description of every binding that runs `command`.
@@ -98,12 +93,35 @@ impl KeyMap {
     pub fn binding(&self, _sequence: &str) -> Option<&Binding> {
         todo!("C3")
     }
-    /// Every key bound to `command`, for the palette.
+    /// The shortest binding of `command`, displayed; empty without one. golden/shortest_keys.json
     pub fn keys_for(&self, _command: &str) -> String {
         todo!("C3")
     }
 }
 
+/// Bindings in the order the palette and key map list them. Qt source: bindingsByKeys in mainwindow.cpp.
+pub fn sorted_for_display(_keys: &KeyMap) -> Vec<&Binding> {
+    todo!("C3")
+}
+/// "Ctrl-Enter", "↓". Qt source: card::keyLabel in overlays.cpp.
+pub fn key_label(_keys: &[String]) -> String {
+    todo!("C3")
+}
+/// One group of the key map sheet, with runs such as Alt-1…Alt-9 joined. Qt source: showKeyMap in mainwindow.cpp.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SheetGroup {
+    pub title: String,
+    pub rows: Vec<SheetRow>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SheetRow {
+    pub key_labels: Vec<String>,
+    pub description: String,
+    pub from_config: bool,
+}
+pub fn sheet(_keys: &KeyMap) -> Vec<SheetGroup> {
+    todo!("C3")
+}
 pub fn parse_sequence(_sequence: &str) -> Vec<String> {
     todo!("C3")
 }

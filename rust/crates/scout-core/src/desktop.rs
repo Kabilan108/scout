@@ -29,7 +29,12 @@ impl DesktopApp {
 pub struct DesktopApps {}
 
 impl DesktopApps {
+    /// From the user's XDG folders.
     pub fn load() -> Self {
+        todo!("C4")
+    }
+    /// Folders in order of precedence. `desktops` is XDG_CURRENT_DESKTOP, split and lowercased.
+    pub fn load_from(_data: &[PathBuf], _config: &[PathBuf], _desktops: &[String]) -> Self {
         todo!("C4")
     }
     /// Apps that open every one of these types, the user's default first.
@@ -50,6 +55,10 @@ pub fn split_exec(_exec: &str) -> Vec<String> {
 pub fn terminal_program() -> Option<String> {
     todo!("C4")
 }
+/// `terminal` is $TERMINAL and `path` is $PATH.
+pub fn terminal_program_from(_terminal: Option<&str>, _path: Option<&std::ffi::OsStr>) -> Option<String> {
+    todo!("C4")
+}
 pub fn terminal_folder_args(_terminal: &str, _folder: &Path) -> Vec<std::ffi::OsString> {
     todo!("C4")
 }
@@ -59,5 +68,8 @@ pub fn terminal_exec_args(_terminal: &str) -> Vec<String> {
 }
 /// The folder `gd` opens: XDG_DOWNLOAD_DIR from user-dirs.dirs.
 pub fn downloads_folder() -> PathBuf {
+    todo!("C4")
+}
+pub fn downloads_folder_in(_home: &Path, _config: &Path) -> PathBuf {
     todo!("C4")
 }

@@ -6,4 +6,5 @@ bin=$(realpath "$1/qtdump")
 cd "$(dirname "$0")/../.."
 mkdir -p rust/golden
 env -i PATH=/nonexistent HOME=/home/you LC_ALL=C.UTF-8 TZ=UTC QT_QPA_PLATFORM=offscreen \
-    QT_PLUGIN_PATH="${QT_PLUGIN_PATH:-}" XDG_DATA_DIRS="${SCOUT_MIME_DIR:-/run/current-system/sw/share}" "$bin" rust/golden
+    QT_PLUGIN_PATH="${QT_PLUGIN_PATH:-}" XDG_CONFIG_HOME=/nonexistent XDG_DATA_HOME=/nonexistent \
+    XDG_DATA_DIRS="${SCOUT_MIME_DIR:?set it to shared-mime-info/share}" "$bin" rust/golden

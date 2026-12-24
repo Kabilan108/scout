@@ -20,6 +20,12 @@ pub fn default_path() -> PathBuf {
 pub fn open(_path: &Path, _max_bytes: u64) -> io::Result<()> {
     todo!("C7")
 }
+pub fn close() {
+    todo!("C7")
+}
+pub fn path() -> Option<PathBuf> {
+    todo!("C7")
+}
 pub fn write(_level: Level, _text: &str) {
     todo!("C7")
 }

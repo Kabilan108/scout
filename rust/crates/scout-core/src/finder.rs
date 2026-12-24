@@ -14,13 +14,7 @@ pub struct Found {
 }
 
 /// Blocks; run it on a worker. Hands over batches as it goes. Returns whether `limit` cut it short.
-pub fn walk(
-    _root: &Path,
-    _include_hidden: bool,
-    _limit: usize,
-    _cancel: &Cancel,
-    _batch: &dyn Fn(Vec<Found>),
-) -> bool {
+pub fn walk(_root: &Path, _include_hidden: bool, _limit: usize, _cancel: &Cancel, _batch: &dyn Fn(Vec<Found>)) -> bool {
     todo!("C2")
 }
 

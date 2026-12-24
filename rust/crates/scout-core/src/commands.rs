@@ -119,11 +119,7 @@ const DEFAULT_BINDINGS: &[(&str, &str, &str)] = &[
     ("<A-7>", "tab 7", "Go to tab 7"),
     ("<A-8>", "tab 8", "Go to tab 8"),
     ("<A-9>", "tab 9", "Go to tab 9"),
-    (
-        "<A-CR>",
-        "properties",
-        "Show or hide details and total size under the preview",
-    ),
+    ("<A-CR>", "properties", "Show or hide details and total size under the preview"),
     ("<A-Left>", "back", "Go back in history"),
     ("<A-Right>", "forward", "Go forward in history"),
     ("<BS>", "leave", "Go to the parent folder"),
@@ -145,22 +141,14 @@ const DEFAULT_BINDINGS: &[(&str, &str, &str)] = &[
     ("<C-t>", "new-tab", "Open a tab here (or at a path)"),
     ("<C-u>", "half-page-up", "Move half a page up"),
     ("<C-v>", "paste", "Paste here"),
-    (
-        "<C-w>",
-        "close-tab",
-        "Close this tab (the window, if it is the last)",
-    ),
+    ("<C-w>", "close-tab", "Close this tab (the window, if it is the last)"),
     ("<C-x>", "cut", "Cut to the clipboard"),
     ("<C-z>", "undo", "Undo the last trash, move, rename or copy"),
     ("<CR>", "open", "Open with the default application"),
     ("<Del>", "trash", "Move to the trash"),
     ("<Down>", "down", "Move the cursor down"),
     ("<End>", "bottom", "Go to the last entry (or line N)"),
-    (
-        "<F2>",
-        "rename",
-        "Rename the entry under the cursor (several marked: bulk rename)",
-    ),
+    ("<F2>", "rename", "Rename the entry under the cursor (several marked: bulk rename)"),
     ("<Home>", "top", "Go to the first entry (or line N)"),
     ("<Left>", "leave", "Go to the parent folder"),
     ("<PageDown>", "page-down", "Move a page down"),
@@ -172,40 +160,16 @@ const DEFAULT_BINDINGS: &[(&str, &str, &str)] = &[
     ("A", "create-folder", "Create a folder"),
     ("G", "bottom", "Go to the last entry (or line N)"),
     ("H", "back", "Go back in history"),
-    (
-        "J",
-        "preview-down",
-        "Scroll the preview down, or turn to the next PDF page",
-    ),
-    (
-        "K",
-        "preview-up",
-        "Scroll the preview up, or turn to the previous PDF page",
-    ),
+    ("J", "preview-down", "Scroll the preview down, or turn to the next PDF page"),
+    ("K", "preview-up", "Scroll the preview up, or turn to the previous PDF page"),
     ("L", "forward", "Go forward in history"),
     ("N", "search-prev", "Previous search match"),
     ("O", "open-with", "Choose an application to open with"),
-    (
-        "R",
-        "bulk-rename",
-        "Rename marked items (or the whole folder) in $EDITOR",
-    ),
+    ("R", "bulk-rename", "Rename marked items (or the whole folder) in $EDITOR"),
     ("T", "terminal", "Open a terminal in this folder"),
-    (
-        "V",
-        "visual",
-        "Visual mode: mark everything between here and the cursor as it moves",
-    ),
-    (
-        "a",
-        "create",
-        "Create a file, or a folder if it ends with /",
-    ),
-    (
-        "cw",
-        "rename",
-        "Rename the entry under the cursor (several marked: bulk rename)",
-    ),
+    ("V", "visual", "Visual mode: mark everything between here and the cursor as it moves"),
+    ("a", "create", "Create a file, or a folder if it ends with /"),
+    ("cw", "rename", "Rename the entry under the cursor (several marked: bulk rename)"),
     ("dD", "trash", "Move to the trash"),
     ("dX", "delete", "Delete permanently (asks first)"),
     ("dd", "cut", "Cut to the clipboard"),
@@ -228,16 +192,8 @@ const DEFAULT_BINDINGS: &[(&str, &str, &str)] = &[
     ("o", "open-with", "Choose an application to open with"),
     ("pl", "paste-link", "Paste as symbolic links"),
     ("pp", "paste", "Paste here"),
-    (
-        "q",
-        "close-tab",
-        "Close this tab (the window, if it is the last)",
-    ),
-    (
-        "r",
-        "rename",
-        "Rename the entry under the cursor (several marked: bulk rename)",
-    ),
+    ("q", "close-tab", "Close this tab (the window, if it is the last)"),
+    ("r", "rename", "Rename the entry under the cursor (several marked: bulk rename)"),
     ("se", "sort extension", "Sort by extension"),
     ("sm", "sort modified", "Sort by modified time"),
     ("sn", "sort name", "Sort by name"),
@@ -247,11 +203,7 @@ const DEFAULT_BINDINGS: &[(&str, &str, &str)] = &[
     ("ur", "restore", "Restore from trash"),
     ("uu", "undo", "Undo the last trash, move, rename or copy"),
     ("uv", "unmark-all", "Clear all marks"),
-    (
-        "v",
-        "visual",
-        "Visual mode: mark everything between here and the cursor as it moves",
-    ),
+    ("v", "visual", "Visual mode: mark everything between here and the cursor as it moves"),
     ("w", "tasks", "Show copy, move and delete progress"),
     ("yd", "copy-dir", "Copy this folder's path as text"),
     ("yn", "copy-name", "Copy the file name as text"),
@@ -267,15 +219,9 @@ const DEFAULT_BINDINGS: &[(&str, &str, &str)] = &[
 pub fn default_bindings(downloads: &Path) -> Vec<(String, String, String)> {
     let mut all: Vec<_> = DEFAULT_BINDINGS
         .iter()
-        .map(|(keys, command, description)| {
-            ((*keys).into(), (*command).into(), (*description).into())
-        })
+        .map(|(keys, command, description)| ((*keys).into(), (*command).into(), (*description).into()))
         .collect();
-    all.push((
-        "gd".into(),
-        format!("cd {}", quote(&downloads.to_string_lossy())),
-        "Downloads".into(),
-    ));
+    all.push(("gd".into(), format!("cd {}", quote(&downloads.to_string_lossy())), "Downloads".into()));
     all
 }
 
@@ -283,7 +229,7 @@ pub fn find(name: &str) -> Option<&'static CommandDef> {
     COMMANDS.iter().find(|c| c.name == name)
 }
 
-/// Splits a command line with shell-like quoting: 'single', "double", \escapes, # comments.
+/// Splits a command line with shell-like quoting: 'single', "double", \escapes. `#` is an ordinary character.
 pub fn split(_line: &str) -> Vec<String> {
     todo!("C3")
 }

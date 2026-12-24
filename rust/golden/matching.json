@@ -5185,5 +5185,2189 @@
         "name": "node_modules",
         "pattern": "\\*",
         "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file1.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file10.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file2.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "File3.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file02.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file002.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "A",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "b",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".hidden",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".Hidden2",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "README.md",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "readme",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "archive.tar.gz",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.JPG",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.jpg",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "no extension",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "x.",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "ä.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "z.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Ä2.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "é1",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "e1",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "日本.txt",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "1",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "01",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "10",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "2",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a-b",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a_b",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a b",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 3,
+        "name": "a.b",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999999",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999998",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.c",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.cpp",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "src",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Src",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "node_modules",
+        "pattern": "a.b*",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file1.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file10.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file2.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "File3.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file02.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file002.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "A",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "b",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": ".hidden",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": ".Hidden2",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "README.md",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "readme",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "archive.tar.gz",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "photo.JPG",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "photo.jpg",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "no extension",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "x.",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "ä.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "z.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "Ä2.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "é1",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "e1",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "日本.txt",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "1",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "01",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "10",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "2",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a-b",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a_b",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a b",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a.b",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "99999999999999999999",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "99999999999999999998",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file.c",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file.cpp",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "src",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "Src",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "node_modules",
+        "pattern": "+",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file1.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file10.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file2.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "File3.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file02.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file002.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "A",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "b",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": ".hidden",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": ".Hidden2",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "README.md",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "readme",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "archive.tar.gz",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "photo.JPG",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "photo.jpg",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "no extension",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "x.",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "ä.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "z.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "Ä2.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "é1",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "e1",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "日本.txt",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "1",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "01",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "10",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "2",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a-b",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a_b",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a b",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a.b",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "99999999999999999999",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "99999999999999999998",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file.c",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file.cpp",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "src",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "Src",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "node_modules",
+        "pattern": "(",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file1.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file10.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file2.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "File3.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file02.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file002.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "A",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "b",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": ".hidden",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": ".Hidden2",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "README.md",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "readme",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "archive.tar.gz",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "photo.JPG",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "photo.jpg",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "no extension",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "x.",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "ä.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "z.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "Ä2.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "é1",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "e1",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "日本.txt",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "1",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "01",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "10",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "2",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a-b",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a_b",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a b",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "a.b",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "99999999999999999999",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "99999999999999999998",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file.c",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "file.cpp",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "src",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "Src",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": false,
+        "length": 0,
+        "name": "node_modules",
+        "pattern": "^a",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file1.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file10.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file2.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "File3.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file02.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file002.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "A",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "b",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".hidden",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".Hidden2",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "README.md",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "readme",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "archive.tar.gz",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.JPG",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.jpg",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "no extension",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "x.",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "ä.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "z.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Ä2.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "é1",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "e1",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "日本.txt",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "1",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "01",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "10",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "2",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a-b",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a_b",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a b",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a.b",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999999",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999998",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.c",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.cpp",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "src",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Src",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "node_modules",
+        "pattern": "file{1,2}*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file1.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file10.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file2.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "File3.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file02.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file002.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "A",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "b",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".hidden",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".Hidden2",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "README.md",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "readme",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "archive.tar.gz",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.JPG",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.jpg",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "no extension",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "x.",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "ä.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "z.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Ä2.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "é1",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "e1",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "日本.txt",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "1",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "01",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "10",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "2",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a-b",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a_b",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a b",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a.b",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999999",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999998",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.c",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.cpp",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "src",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Src",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "node_modules",
+        "pattern": "*[",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file1.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file10.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file2.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "File3.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file02.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file002.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 1,
+        "name": "a",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 1,
+        "name": "A",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "b",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".hidden",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".Hidden2",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "README.md",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "readme",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 14,
+        "name": "archive.tar.gz",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.JPG",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.jpg",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "no extension",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "x.",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "ä.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "z.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Ä2.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "é1",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "e1",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "日本.txt",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "1",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "01",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "10",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "2",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 3,
+        "name": "a-b",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 3,
+        "name": "a_b",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 3,
+        "name": "a b",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 3,
+        "name": "a.b",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999999",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999998",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.c",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.cpp",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "src",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Src",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "node_modules",
+        "pattern": "[]a]*",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file1.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file10.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file2.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "File3.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file02.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file002.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 1,
+        "name": "a",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 1,
+        "name": "A",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 1,
+        "name": "b",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".hidden",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": ".Hidden2",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "README.md",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "readme",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "archive.tar.gz",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.JPG",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "photo.jpg",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "no extension",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "x.",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "ä.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "z.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Ä2.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "é1",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "e1",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "日本.txt",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 1,
+        "name": "1",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "01",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "10",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 1,
+        "name": "2",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a-b",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a_b",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a b",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "a.b",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999999",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "99999999999999999998",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.c",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "file.cpp",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "src",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "Src",
+        "pattern": "?",
+        "start": 0
+    },
+    {
+        "glob": true,
+        "length": 0,
+        "name": "node_modules",
+        "pattern": "?",
+        "start": 0
     }
 ]
