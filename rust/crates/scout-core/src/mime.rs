@@ -12,7 +12,7 @@ use std::io::Read;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, TryLockError};
 use std::time::{Duration, Instant};
 
 const OCTET_STREAM: &str = "application/octet-stream";
@@ -68,8 +68,8 @@ pub struct MimeDatabase {
 struct Layer {
     folder: PathBuf,
     cache: Cache,
-    /// Names without wildcards, sorted by their lowercase form and otherwise in the file's order.
-    literals: Vec<(String, Glob)>,
+    /// Sorted by their lowercase form, and otherwise in the file's order.
+    literals: Vec<Literal>,
     /// Patterns that aren't in the tree of suffixes.
     globs: Vec<Glob>,
     /// Types whose globs in the layers below don't count.
@@ -77,13 +77,27 @@ struct Layer {
     types: OnceLock<HashSet<String>>,
 }
 
+/// A name without wildcards, like Makefile.
+#[derive(Debug)]
+struct Literal {
+    lower: String,
+    text: String,
+    rule: NameRule,
+}
+
 #[derive(Debug)]
 struct Glob {
     pattern: Pattern,
-    /// In characters.
-    length: usize,
+    rule: NameRule,
+}
+
+/// What a matching name says.
+#[derive(Debug)]
+struct NameRule {
     mime: String,
     weight: usize,
+    /// Of the pattern, in characters.
+    length: usize,
     case_sensitive: bool,
 }
 
@@ -91,8 +105,10 @@ struct Glob {
 type Stamp = Vec<(PathBuf, i64, i64, u64, u64)>;
 
 /// The database in use. Lookups never wait for the disk once there is one: the thread that finds
-/// a check due reads the files, and the others go on with what is there.
+/// a check due reads the files, and the others go on with what is there, however long it takes.
 struct Current {
+    /// Held by the one thread that looks for a newer database, so none can put an older one back.
+    reloading: Mutex<()>,
     /// Milliseconds since the first load.
     checked: AtomicU64,
     state: RwLock<(Arc<MimeDatabase>, Stamp)>,
@@ -100,18 +116,29 @@ struct Current {
 
 impl Current {
     fn new(database: Arc<MimeDatabase>, stamp: Stamp) -> Self {
-        Self { checked: AtomicU64::new(0), state: RwLock::new((database, stamp)) }
+        Self { reloading: Mutex::new(()), checked: AtomicU64::new(0), state: RwLock::new((database, stamp)) }
     }
 
     /// `reload` gets the stamp in use and answers with a newer database, if there is one.
     fn get(&self, now: Duration, reload: impl Fn(&Stamp) -> Option<(Arc<MimeDatabase>, Stamp)>) -> Arc<MimeDatabase> {
         let now = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
-        let checked = self.checked.load(Ordering::Relaxed);
-        let due = u128::from(now.saturating_sub(checked)) >= BETWEEN_CHECKS.as_millis();
-        if due && self.checked.compare_exchange(checked, now, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
-            let stamp = self.state.read().unwrap_or_else(PoisonError::into_inner).1.clone();
-            if let Some(newer) = reload(&stamp) {
-                *self.state.write().unwrap_or_else(PoisonError::into_inner) = newer;
+        let due = || {
+            let since = now.saturating_sub(self.checked.load(Ordering::Acquire));
+            u128::from(since) >= BETWEEN_CHECKS.as_millis()
+        };
+        if due() {
+            let turn = match self.reloading.try_lock() {
+                Ok(turn) => Some(turn),
+                Err(TryLockError::Poisoned(turn)) => Some(turn.into_inner()),
+                Err(TryLockError::WouldBlock) => None,
+            };
+            // Another thread may have finished between the question and the lock.
+            if turn.is_some() && due() {
+                let stamp = self.state.read().unwrap_or_else(PoisonError::into_inner).1.clone();
+                if let Some(newer) = reload(&stamp) {
+                    *self.state.write().unwrap_or_else(PoisonError::into_inner) = newer;
+                }
+                self.checked.store(now, Ordering::Release);
             }
         }
         self.state.read().unwrap_or_else(PoisonError::into_inner).0.clone()
@@ -145,13 +172,9 @@ impl MimeDatabase {
         self.layers.iter().find_map(|l| l.cache.alias(name)).unwrap_or(name)
     }
 
+    /// In the order of the layers, and maybe more than once.
     fn parents_of<'a>(&'a self, name: &str) -> Vec<&'a str> {
-        let mut found: Vec<&str> = Vec::new();
-        for parent in self.layers.iter().flat_map(|l| l.cache.parents(name)) {
-            if !found.contains(&parent) {
-                found.push(parent);
-            }
-        }
+        let mut found: Vec<&str> = self.layers.iter().flat_map(|l| l.cache.parents(name)).collect();
         if found.is_empty() {
             let group = name.split('/').next().unwrap_or_default();
             if group == "text" && name != PLAIN_TEXT {
@@ -166,12 +189,12 @@ impl MimeDatabase {
     pub fn ancestors(&self, name: &str) -> Vec<String> {
         let name = self.resolve(name);
         let mut found: Vec<&str> = Vec::new();
+        let mut seen = HashSet::from([name]);
         let mut open = vec![name];
         while let Some(next) = open.pop() {
-            let mut new = self.parents_of(next);
-            new.retain(|&parent| parent != name && !found.contains(&parent));
-            found.extend(&new);
-            open.extend(new.iter().rev());
+            let first = found.len();
+            found.extend(self.parents_of(next).into_iter().filter(|&parent| seen.insert(parent)));
+            open.extend(found[first..].iter().rev());
         }
         found.into_iter().map(str::to_owned).collect()
     }
@@ -192,13 +215,9 @@ impl MimeDatabase {
     }
 
     pub fn aliases_of(&self, name: &str) -> Vec<String> {
-        let mut found: Vec<String> = Vec::new();
-        for alias in self.layers.iter().flat_map(|l| l.cache.aliases_of(name)) {
-            if !found.iter().any(|f| f == alias) {
-                found.push(alias.to_owned());
-            }
-        }
-        found
+        let mut seen = HashSet::new();
+        let aliases = self.layers.iter().flat_map(|l| l.cache.aliases_of(name));
+        aliases.filter(|&alias| seen.insert(alias)).map(str::to_owned).collect()
     }
 
     fn describe(&self, name: &str) -> MimeType {
@@ -248,10 +267,10 @@ impl MimeDatabase {
         for (i, layer) in self.layers.iter().enumerate() {
             let excluded = |mime: &str| self.layers[..i].iter().any(|above| above.without_globs.contains(mime));
             let suffix = |name: &str, exact, found: &mut _| layer.cache.match_suffix(name, exact, &excluded, found);
-            let _ = found.add_all(layer.literals_named(lower), name, lower, &excluded)
+            let _ = found.add_all(layer.literals_named(name, lower), &excluded)
                 || suffix(lower, false, &mut found)
                 || suffix(name, true, &mut found)
-                || found.add_all(&layer.globs, name, lower, &excluded);
+                || found.add_all(layer.globs_matching(name, lower), &excluded);
         }
         found
     }
@@ -342,19 +361,11 @@ impl<'a> GlobMatches<'a> {
         self.all.iter().filter(|(_, best)| *best).map(|(mime, _)| *mime)
     }
 
-    fn add_all(
-        &mut self,
-        globs: impl IntoIterator<Item = &'a Glob>,
-        name: &str,
-        lower: &str,
-        excluded: &dyn Fn(&str) -> bool,
-    ) -> bool {
+    fn add_all(&mut self, rules: impl Iterator<Item = &'a NameRule>, excluded: &dyn Fn(&str) -> bool) -> bool {
         let mut any = false;
-        for glob in globs {
-            if glob.pattern.matches(if glob.case_sensitive { name } else { lower }) && !excluded(&glob.mime) {
-                self.add(&glob.mime, glob.weight, glob.length);
-                any = true;
-            }
+        for rule in rules.filter(|rule| !excluded(&rule.mime)) {
+            self.add(&rule.mime, rule.weight, rule.length);
+            any = true;
         }
         any
     }
@@ -385,15 +396,31 @@ impl Layer {
             .filter_map(|line| line.strip_suffix(":__NOGLOBS__")?.split_once(':'))
             .map(|(_, mime)| mime.to_owned())
             .collect();
-        let mut literals: Vec<_> = cache.globs(LITERALS).map(|(text, glob)| (text.to_lowercase(), glob)).collect();
-        literals.sort_by(|a, b| a.0.cmp(&b.0));
-        let globs = cache.globs(GLOBS).map(|(_, glob)| glob).collect();
+        let mut left = MAX_PATTERNS;
+        let mut literals: Vec<_> = cache
+            .name_rules(LITERALS, &mut left)
+            .map(|(text, rule)| Literal { lower: text.to_lowercase(), text: text.to_owned(), rule })
+            .collect();
+        literals.sort_by(|a, b| a.lower.cmp(&b.lower));
+        let globs = cache
+            .name_rules(GLOBS, &mut left)
+            .map(|(text, rule)| {
+                let pattern = if rule.case_sensitive { Pattern::new(text) } else { Pattern::new(&text.to_lowercase()) };
+                Glob { pattern, rule }
+            })
+            .collect();
         Some(Self { folder, literals, globs, cache, without_globs, types: OnceLock::new() })
     }
 
-    fn literals_named(&self, lower: &str) -> impl Iterator<Item = &Glob> {
-        let first = self.literals.partition_point(|(name, _)| name.as_str() < lower);
-        self.literals[first..].iter().take_while(move |(name, _)| name == lower).map(|(_, glob)| glob)
+    fn literals_named(&self, name: &str, lower: &str) -> impl Iterator<Item = &NameRule> {
+        let first = self.literals.partition_point(|literal| literal.lower.as_str() < lower);
+        let alike = self.literals[first..].iter().take_while(move |literal| literal.lower == lower);
+        alike.filter(move |literal| !literal.rule.case_sensitive || literal.text == name).map(|literal| &literal.rule)
+    }
+
+    fn globs_matching(&self, name: &str, lower: &str) -> impl Iterator<Item = &NameRule> {
+        let matching = self.globs.iter().filter(move |g| g.pattern.matches(if g.rule.case_sensitive { name } else { lower }));
+        matching.map(|glob| &glob.rule)
     }
 
     fn types(&self) -> &HashSet<String> {
@@ -413,10 +440,14 @@ const GLOBS: usize = 20;
 const MAGIC: usize = 24;
 
 // Limits for damaged files, whose entries may lead back to themselves. shared-mime-info has suffixes
-// of 18 characters and rules 5 deep, and compares at most 6 million bytes.
+// of 18 characters, rules 5 deep and patterns of 1 kB in all, and compares at most 6 million bytes.
 const MAX_SUFFIX: usize = 255;
 const MAX_RULE_DEPTH: usize = 32;
 const MAX_COMPARED: usize = 64_000_000;
+/// Bytes in any one string.
+const MAX_TEXT: usize = 4096;
+/// Bytes in the names and patterns kept from one file, with their types.
+const MAX_PATTERNS: usize = 1_000_000;
 
 impl std::fmt::Debug for Cache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -435,10 +466,10 @@ impl Cache {
         usize::try_from(u32::from_be_bytes(*bytes)).ok()
     }
 
-    /// The string whose offset is stored at `at`.
+    /// The string whose offset is stored at `at`, unless it is absurdly long.
     fn text(&self, at: usize) -> Option<&str> {
         let bytes = self.0.get(self.number(at)?..)?;
-        let end = bytes.iter().position(|&b| b == 0)?;
+        let end = bytes.iter().take(MAX_TEXT).position(|&b| b == 0)?;
         std::str::from_utf8(&bytes[..end]).ok()
     }
 
@@ -485,14 +516,16 @@ impl Cache {
         self.number(at).map(|flags| (flags & 0xff, flags & 0x100 != 0))
     }
 
-    /// The patterns of a list, as written and ready to match.
-    fn globs(&self, list: usize) -> impl Iterator<Item = (&str, Glob)> {
-        self.entries(self.number(list), 12).filter_map(|entry| {
-            let text = self.text(entry)?;
+    /// The names or patterns of a list, until `left` bytes are used up.
+    fn name_rules(&self, list: usize, left: &mut usize) -> impl Iterator<Item = (&str, NameRule)> {
+        let rules = self.entries(self.number(list), 12).filter_map(|entry| {
+            let (text, mime) = (self.text(entry)?, self.text(entry + 4)?);
             let (weight, case_sensitive) = self.flags(entry + 8)?;
-            let pattern = if case_sensitive { Pattern::new(text) } else { Pattern::new(&text.to_lowercase()) };
-            let mime = self.text(entry + 4)?.to_owned();
-            Some((text, Glob { pattern, length: text.chars().count(), mime, weight, case_sensitive }))
+            Some((text, NameRule { mime: mime.to_owned(), weight, length: text.chars().count(), case_sensitive }))
+        });
+        rules.map_while(|(text, rule)| {
+            *left = left.checked_sub(text.len() + rule.mime.len())?;
+            Some((text, rule))
         })
     }
 
@@ -741,20 +774,29 @@ impl Pattern {
     fn new(text: &str) -> Self {
         let chars: Vec<char> = text.chars().collect();
         let mut parts = Vec::new();
+        // Once no "]" follows one "[", none follows any later one.
+        let mut may_close = true;
         let mut i = 0;
         while i < chars.len() {
-            // The set may start with a "]" of its own, after any negation too.
-            let negated = matches!(chars.get(i + 1), Some('!' | '^'));
-            let first = i + 1 + usize::from(negated);
-            let end = chars.iter().skip(first + 1).position(|&c| c == ']').map(|n| first + 1 + n);
-            parts.push(match (chars[i], end) {
-                ('*', _) => Part::Any,
-                ('?', _) => Part::One,
-                ('[', Some(end)) => {
-                    i = end;
-                    Part::In { negated, ranges: ranges(&chars[first..end]) }
+            parts.push(match chars[i] {
+                '*' => Part::Any,
+                '?' => Part::One,
+                '[' if may_close => {
+                    // The set may start with a "]" of its own, after any negation too.
+                    let negated = matches!(chars.get(i + 1), Some('!' | '^'));
+                    let first = i + 1 + usize::from(negated);
+                    match chars.iter().skip(first + 1).position(|&c| c == ']').map(|n| first + 1 + n) {
+                        Some(end) => {
+                            i = end;
+                            Part::In { negated, ranges: ranges(&chars[first..end]) }
+                        }
+                        None => {
+                            may_close = false;
+                            Part::Is('[')
+                        }
+                    }
                 }
-                (c, _) => Part::Is(c),
+                c => Part::Is(c),
             });
             i += 1;
         }
@@ -985,6 +1027,46 @@ mod tests {
     }
 
     #[test]
+    fn long_patterns_are_read_quickly() {
+        let start = Instant::now();
+        for text in ["[", "[!", "a", "[]"] {
+            assert!(!Pattern::new(&text.repeat(200_000)).matches("a"));
+        }
+        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn many_patterns_that_share_a_long_text_are_capped() {
+        let root = tempfile::tempdir().unwrap();
+        let load = |length: usize| {
+            let mut cache = Builder::new();
+            let (text, mime) = (cache.text(&"[".repeat(length)), cache.text("text/x-long"));
+            for list in [LITERALS, GLOBS] {
+                let entries = [text, mime, 50].repeat(20_000);
+                let at = cache.numbers(&[&[20_000], &entries[..]].concat());
+                cache.set(list, &[at]);
+            }
+            let mut db = database(root.path(), &cache.0, "text/x-long\n");
+            db.layers.remove(0)
+        };
+        let start = Instant::now();
+        let layer = load(MAX_TEXT - 1);
+        let kept = layer.literals.len() + layer.globs.len();
+        assert_eq!(kept, MAX_PATTERNS / (MAX_TEXT - 1 + "text/x-long".len()));
+        let layer = load(400_000);
+        assert_eq!((layer.literals.len(), layer.globs.len()), (0, 0));
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn everything_in_the_installed_database_fits_the_limits() {
+        let layer = Layer::load(installed().join("mime")).unwrap();
+        let count = |list: usize| layer.cache.number(layer.cache.number(list).unwrap()).unwrap();
+        assert_eq!((layer.literals.len(), layer.globs.len()), (count(LITERALS), count(GLOBS)));
+        assert!(!layer.globs.is_empty());
+    }
+
+    #[test]
     fn patterns_match_whole_names() {
         let rows = [
             ("", "", true),
@@ -1036,7 +1118,9 @@ mod tests {
         let db = database(root.path(), &cache.0, "");
         assert!(db.inherits("text/000000", "text/199999"));
         // Those after it, and the text/plain and application/octet-stream every text has.
-        assert_eq!(db.ancestors("text/195000").len(), 4999 + 2);
+        let start = Instant::now();
+        assert_eq!(db.ancestors("text/000000").len(), 199_999 + 2);
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
     }
 
     #[test]
@@ -1094,7 +1178,10 @@ mod tests {
                 })
             });
             started.recv().unwrap();
-            assert!(Arc::ptr_eq(&current.get(Duration::from_secs(6), never), &old));
+            // The second is late enough for a check of its own, which could overtake the first.
+            for seconds in [6, 60] {
+                assert!(Arc::ptr_eq(&current.get(Duration::from_secs(seconds), never), &old));
+            }
             go_on.send(()).unwrap();
             assert!(Arc::ptr_eq(&slow.join().unwrap(), new));
         });
