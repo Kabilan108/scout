@@ -5,7 +5,9 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
-use scout_core::chooser::{Choice, ChooserMode, ChooserRequest, ChooserResult, FileFilter, FilterRule};
+use scout_core::chooser::{
+    Choice, ChooserMode, ChooserRequest, ChooserResult, FileFilter, FilterRule, clean_path, plain_file_name,
+};
 use scout_core::clipboard::file_url;
 use zbus::zvariant::{OwnedValue, Value};
 
@@ -15,13 +17,14 @@ pub type WireFilter = (String, Vec<(u32, String)>);
 type WireChoice = (String, String, Vec<(String, String)>, String);
 
 /// Also returns the filters as they came, because the chosen one must go back unchanged.
+/// Fails on a file name that names no file: leaving it out would shift the others in the results.
 pub fn request_from(
     mode: ChooserMode,
     title: String,
     parent_window: String,
     options: &Options,
     home: &Path,
-) -> (ChooserRequest, Vec<WireFilter>) {
+) -> Result<(ChooserRequest, Vec<WireFilter>), String> {
     let open = mode == ChooserMode::Open;
     let mut filters: Vec<WireFilter> = get(options, "filters").unwrap_or_default();
     let mut current_filter = None;
@@ -50,10 +53,10 @@ pub fn request_from(
         current_name: get(options, "current_name").unwrap_or_default(),
         current_folder,
         current_file,
-        files: files.into_iter().map(file_name).collect(),
+        files: files.into_iter().map(file_name).collect::<Result<_, _>>()?,
         parent_window,
     };
-    (request, filters)
+    Ok((request, filters))
 }
 
 pub fn results_from(mode: ChooserMode, filters: &[WireFilter], result: ChooserResult) -> HashMap<&'static str, Value<'static>> {
@@ -84,23 +87,17 @@ fn get<T: TryFrom<OwnedValue>>(options: &Options, key: &str) -> Option<T> {
     options.get(key)?.try_clone().ok()?.try_into().ok()
 }
 
+/// `None` for a relative path too: relative to what, the caller can't say.
 fn path(options: &Options, key: &str) -> Option<PathBuf> {
-    let bytes = get::<Vec<u8>>(options, key).or_else(|| get::<String>(options, key).map(String::into_bytes))?;
-    let bytes = without_nul(bytes);
-    (!bytes.is_empty()).then(|| OsString::from_vec(bytes).into())
+    let mut bytes = get::<Vec<u8>>(options, key).or_else(|| get::<String>(options, key).map(String::into_bytes))?;
+    bytes.truncate(bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len()));
+    let path = PathBuf::from(OsString::from_vec(bytes));
+    path.is_absolute().then(|| clean_path(&path))
 }
 
-fn file_name(bytes: Vec<u8>) -> OsString {
-    let bytes = without_nul(bytes);
-    let start = bytes.iter().rposition(|&b| b == b'/').map_or(0, |slash| slash + 1);
-    OsString::from_vec(bytes[start..].to_vec())
-}
-
-fn without_nul(mut bytes: Vec<u8>) -> Vec<u8> {
-    while bytes.last() == Some(&0) {
-        bytes.pop();
-    }
-    bytes
+fn file_name(bytes: Vec<u8>) -> Result<OsString, String> {
+    let given = OsString::from_vec(bytes);
+    plain_file_name(&given).map(ToOwned::to_owned).ok_or_else(|| format!("not a file name: {given:?}"))
 }
 
 #[cfg(test)]
@@ -116,7 +113,7 @@ mod tests {
     }
 
     fn open(options: &Options) -> (ChooserRequest, Vec<WireFilter>) {
-        request_from(ChooserMode::Open, "Pick".into(), String::new(), options, Path::new("/home/me"))
+        request_from(ChooserMode::Open, "Pick".into(), String::new(), options, Path::new("/home/me")).unwrap()
     }
 
     #[test]
@@ -165,6 +162,37 @@ mod tests {
     }
 
     #[test]
+    fn only_clean_absolute_paths_count() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().to_str().unwrap();
+        std::fs::create_dir(folder.path().join("a")).unwrap();
+        let ask = |folder: &str, file: &str| {
+            let options = Options::from([
+                ("current_folder".into(), option(folder.as_bytes().to_vec())),
+                ("current_file".into(), option(file.as_bytes().to_vec())),
+            ]);
+            let (request, _) = open(&options);
+            (request.current_folder, request.current_file)
+        };
+        let (a, home) = (folder.path().join("a"), PathBuf::from("/home/me"));
+        assert_eq!(ask(&format!("{root}/./a/../a//\0junk"), ""), (a.clone(), None));
+        assert_eq!(ask(".", "notes.txt"), (home.clone(), None));
+        assert_eq!(ask("src", "../x"), (home, None));
+        assert_eq!(ask("src", &format!("{root}/b/../a/new.txt")), (a.clone(), Some(a.join("new.txt"))));
+        assert_eq!(ask("", "/new.txt"), ("/".into(), Some("/new.txt".into())));
+    }
+
+    #[test]
+    fn names_that_name_no_file_are_refused() {
+        for name in ["", "\0x", ".", "..", "a/", "a/..\0"] {
+            let files = vec![b"fine.txt\0".to_vec(), name.as_bytes().to_vec()];
+            let options = Options::from([("files".into(), option(files))]);
+            let request = request_from(ChooserMode::SaveFiles, String::new(), String::new(), &options, Path::new("/"));
+            assert!(request.is_err(), "{name:?}: {request:?}");
+        }
+    }
+
+    #[test]
     fn a_lone_current_filter_becomes_the_only_one() {
         let options = Options::from([("current_filter".into(), option(filter("Odd", 7, "image/*")))]);
         let (request, wire) = open(&options);
@@ -199,7 +227,7 @@ mod tests {
             ("files".into(), option(vec![b"a.txt\0".to_vec(), b"/x/\xff.md\0".to_vec()])),
         ]);
         let (request, _) =
-            request_from(ChooserMode::SaveFiles, String::new(), "wayland:abc".into(), &options, Path::new("/home/me"));
+            request_from(ChooserMode::SaveFiles, String::new(), "wayland:abc".into(), &options, Path::new("/home/me")).unwrap();
         assert_eq!(request.current_folder, odd);
         assert_eq!(request.current_file, Some(file));
         assert_eq!(request.files, [OsString::from("a.txt"), OsString::from_vec(b"\xff.md".to_vec())]);

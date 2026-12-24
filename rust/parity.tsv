@@ -51,7 +51,7 @@ undoLeavesReplacedFilesAlone	C1
 bulkRenameKeepsCarriageReturnNames	C1	
 crossDeviceMoveJudgesHardLinksByName	C1	
 chooserOpenSaveAndFolders	U6	
-portalOptionsAndResults	C6	scout-service:portal::tests::options_and_results, scout-core:chooser::tests::filters_match_qt
+portalOptionsAndResults	C6	scout-service:portal::tests::options_and_results, scout-core:chooser::tests::filters_match_qt, scout-service:options_and_results_on_the_wire, scout-service:cancelled_withdrawn_and_dropped_dialogs
 goKeysAndRemovedBindings	APP	
 zoomIsRememberedAndReset	APP	
 tabsRestoredOnlyWithoutAPath	U4	

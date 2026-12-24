@@ -5,6 +5,7 @@
 mod bus;
 mod portal;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
@@ -14,7 +15,7 @@ use scout_core::chooser::{ChooserRequest, ChooserResult, clean_path};
 use scout_core::clipboard::path_from_url;
 use scout_core::logging::Level;
 
-use bus::{Bus, Event};
+use bus::Event;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -64,66 +65,69 @@ pub struct Show {
 
 /// Called from the bus thread; implementations pass the work to the UI thread and return at once.
 pub trait Windows: Send + Sync + 'static {
+    /// The first call, unless the service is stopped before. `Ok` once at least one name is ours.
+    /// After an error the service has ended and nothing else is called: exit non-zero.
+    fn started(&self, outcome: Result<(), String>);
     fn choose(&self, id: u64, request: ChooserRequest, reply: Reply);
-    /// The caller withdrew the request, or the bus is gone: `cancel` its reply and close the window.
+    /// The caller withdrew the request, or the bus is gone: close the window. The call is already
+    /// answered, so whatever its reply says now goes nowhere.
     fn withdraw(&self, id: u64);
     fn show(&self, show: Show);
-    /// Nothing is open or running, so the service may retire. False from the moment `show` returns,
-    /// even if the UI thread has yet to open the window; otherwise the service could quit before it does.
+    /// Nothing is open or running, so the service may retire. Must answer at once from state shared
+    /// between the threads, such as a counter, and never wait for the UI thread: the bus thread
+    /// answers nobody meanwhile, and the UI thread may be waiting for it in `stop`. `choose` and
+    /// `show` make it false before they return, and it stays false until their window is gone.
     fn is_idle(&self) -> bool;
     /// The names are released and every call is answered: quit with this status. 1 when the bus went away.
     fn quit(&self, status: u8);
     fn log(&self, level: Level, text: &str);
 }
 
-/// Keeps the bus thread. `stop` answers what is pending, releases the names and joins it.
+/// Keeps the bus thread. Dropping it stops the service: open dialogs are answered "failed", the
+/// names are released and the thread is joined, which takes two seconds at worst. `quit` isn't
+/// called. Does nothing once the service has retired.
+#[must_use = "dropping it stops the service"]
 pub struct ServiceHandle {
     events: mpsc::Sender<Event>,
-    thread: JoinHandle<()>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl ServiceHandle {
-    /// Open dialogs are answered "failed". `quit` isn't called. Does nothing once the service has retired.
-    /// Never call it from inside a [`Windows`] method, which would wait for itself.
-    pub fn stop(self) {
+    pub fn stop(self) {}
+}
+
+impl Drop for ServiceHandle {
+    fn drop(&mut self) {
         // Fails only when the thread has already finished.
         self.events.send(Event::Stop).ok();
-        if let Err(panic) = self.thread.join() {
-            std::panic::resume_unwind(panic);
+        // From inside a `Windows` method the thread would wait for itself; it stops on its own.
+        if let Some(thread) = self.thread.take().filter(|t| t.thread().id() != std::thread::current().id()) {
+            // The panic hook has reported a panic already.
+            thread.join().ok();
         }
     }
 }
 
-const START_TIMEOUT: Duration = Duration::from_secs(25);
-
-/// Starts the bus thread. `address` is `None` for the session bus. Call once the UI loop runs. Fails when there is no bus or neither name can be had.
+/// Starts the bus thread and returns without waiting for D-Bus; `Windows::started` tells how it went.
+/// `address` is `None` for the session bus. Call once the UI loop runs. Fails when there can be no thread.
 pub fn start(windows: impl Windows, address: Option<&str>, idle: Duration) -> Result<ServiceHandle, String> {
     let (events, inbox) = mpsc::channel();
-    let (ready, started) = mpsc::channel();
     let (address, own_events) = (address.map(str::to_owned), events.clone());
     let thread = std::thread::Builder::new()
         .name("dbus".into())
-        .spawn(move || match Bus::connect(windows, address.as_deref(), idle, own_events) {
-            // Nobody listens any more when connecting took too long; the bus closes with this thread.
-            Ok(bus) if ready.send(Ok(())).is_err() => bus.abandon(),
-            Ok(bus) => bus.run(&inbox),
-            Err(e) => drop(ready.send(Err(e))),
-        })
+        .spawn(move || bus::serve(windows, address, idle, bus::START_TIMEOUT, own_events, &inbox))
         .map_err(|e| scout_core::os_message(&e))?;
-    match started.recv_timeout(START_TIMEOUT) {
-        Ok(Ok(())) => Ok(ServiceHandle { events, thread }),
-        Ok(Err(e)) => Err(e),
-        Err(_) => Err("the session bus does not answer".into()),
-    }
+    Ok(ServiceHandle { events, thread: Some(thread) })
 }
 
 /// Groups a FileManager1 call into one window per folder.
 pub fn windows_for(uris: &[String], folders: bool, properties: bool, token: &str) -> Vec<Show> {
     let mut windows: Vec<Show> = Vec::new();
+    let mut by_folder = HashMap::new();
     for path in uris.iter().filter_map(|uri| local_path(uri)) {
         let folder = if folders { &path } else { path.parent().unwrap_or(Path::new("/")) };
-        let at = windows.iter().position(|w| w.folder == folder).unwrap_or_else(|| {
-            windows.push(Show { folder: folder.into(), items: Vec::new(), properties, activation_token: token.into() });
+        let at = *by_folder.entry(folder.to_path_buf()).or_insert_with_key(|folder| {
+            windows.push(Show { folder: folder.clone(), items: Vec::new(), properties, activation_token: token.into() });
             windows.len() - 1
         });
         if !folders {

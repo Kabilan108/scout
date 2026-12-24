@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -30,9 +30,11 @@ const PEER: &str = "org.freedesktop.DBus.Peer";
 
 /// How long `stop` waits for the daemon to confirm that it has every answer.
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
+/// Connecting and owning the names together.
+pub const START_TIMEOUT: Duration = Duration::from_secs(25);
 
 pub enum Event {
+    Connected(zbus::Result<Connection>),
     Message(Message),
     Disconnected,
     Answer(u64, Answer),
@@ -78,32 +80,85 @@ pub struct Bus<W> {
     /// Serials of our calls to the daemon that it hasn't answered.
     waiting: HashSet<NonZeroU32>,
     quiet_since: Instant,
+    /// Something was sent since the daemon was last asked to confirm.
+    unconfirmed: bool,
     idle: Duration,
     stopping: bool,
 }
 
-impl<W: Windows> Bus<W> {
-    pub fn connect(windows: W, address: Option<&str>, idle: Duration, events: Sender<Event>) -> Result<Self, String> {
-        let connection = match address {
+/// The whole life of the bus thread.
+pub fn serve(
+    windows: impl Windows,
+    address: Option<String>,
+    idle: Duration,
+    limit: Duration,
+    events: Sender<Event>,
+    inbox: &Receiver<Event>,
+) {
+    let deadline = Instant::now() + limit;
+    if let Err(e) = connect(address, limit, events.clone()) {
+        return windows.started(Err(e));
+    }
+    let connection = match inbox.recv_timeout(limit) {
+        Ok(Event::Connected(Ok(connection))) => connection,
+        Ok(Event::Connected(Err(e))) => return windows.started(Err(format!("no session bus: {e}"))),
+        Ok(_) => return,
+        Err(_) => return windows.started(Err(NO_ANSWER.into())),
+    };
+    let mut bus = match Bus::new(connection, windows, events, idle) {
+        Ok(bus) => bus,
+        Err((windows, e)) => return windows.started(Err(e)),
+    };
+    let early = match bus.own_names(inbox, deadline) {
+        Ok(early) => early,
+        Err(e) => {
+            let windows = bus.disconnect();
+            return e.map_or((), |e| windows.started(Err(e)));
+        }
+    };
+    bus.windows.started(Ok(()));
+    for event in early {
+        bus.handle(event);
+    }
+    bus.run(inbox);
+}
+
+const NO_ANSWER: &str = "the session bus does not answer";
+
+/// On a thread of its own, because a daemon that accepts and then says nothing can't be given up on
+/// otherwise. A connection that comes too late is closed; it has asked for no name yet.
+fn connect(address: Option<String>, limit: Duration, events: Sender<Event>) -> Result<(), String> {
+    let work = move || {
+        let connection = match address.as_deref() {
             Some(address) => Builder::address(address),
             None => Builder::session(),
         }
-        .and_then(|builder| builder.method_timeout(ANSWER_TIMEOUT).build())
-        .map_err(|e| format!("no session bus: {e}"))?;
+        .and_then(|builder| builder.method_timeout(limit).build());
+        if let Err(SendError(Event::Connected(Ok(late)))) = events.send(Event::Connected(connection)) {
+            late.close().ok();
+        }
+    };
+    let thread = std::thread::Builder::new().name("dbus-connect".into()).spawn(work);
+    thread.map(drop).map_err(|e| scout_core::os_message(&e))
+}
+
+impl<W: Windows> Bus<W> {
+    fn new(connection: Connection, windows: W, events: Sender<Event>, idle: Duration) -> Result<Self, (W, String)> {
         let messages = MessageIterator::from(&connection);
         let inbox = events.clone();
-        let reader = std::thread::Builder::new()
-            .name("dbus-reader".into())
-            .spawn(move || {
-                for message in messages.map_while(Result::ok) {
-                    if inbox.send(Event::Message(message)).is_err() {
-                        return;
-                    }
+        let read = move || {
+            for message in messages.map_while(Result::ok) {
+                if inbox.send(Event::Message(message)).is_err() {
+                    return;
                 }
-                inbox.send(Event::Disconnected).ok();
-            })
-            .map_err(|e| scout_core::os_message(&e))?;
-        let mut bus = Bus {
+            }
+            inbox.send(Event::Disconnected).ok();
+        };
+        let reader = match std::thread::Builder::new().name("dbus-reader".into()).spawn(read) {
+            Ok(reader) => reader,
+            Err(e) => return Err((windows, scout_core::os_message(&e))),
+        };
+        Ok(Bus {
             connection,
             reader,
             windows,
@@ -115,25 +170,51 @@ impl<W: Windows> Bus<W> {
             phase: Phase::Serving,
             waiting: HashSet::new(),
             quiet_since: Instant::now(),
+            unconfirmed: false,
             idle,
             stopping: false,
-        };
-        bus.serves = [FILE_MANAGER, PORTAL].map(|name| bus.own(name));
-        if bus.names.is_empty() {
-            bus.disconnect();
-            return Err(format!("neither {FILE_MANAGER} nor {PORTAL} can be had"));
-        }
-        Ok(bus)
+        })
     }
 
-    /// Only the daemon is asked, and it answers while xdg-desktop-portal waits for us.
-    fn own(&mut self, name: &'static str) -> bool {
+    /// Only the daemon is asked, and it answers while xdg-desktop-portal waits for us. Returns what
+    /// arrived in the meantime. `Err(None)` when stopped; closing the connection gives the names back.
+    fn own_names(&mut self, inbox: &Receiver<Event>, deadline: Instant) -> Result<Vec<Event>, Option<String>> {
         let flags = RequestNameFlags::AllowReplacement | RequestNameFlags::DoNotQueue;
-        let reply = self
-            .connection
-            .call_method(Some(DAEMON), DAEMON_PATH, Some(DAEMON), "RequestName", &(name, flags))
-            .and_then(|reply| reply.body().deserialize::<RequestNameReply>());
-        match reply {
+        let names = [FILE_MANAGER, PORTAL];
+        let asked = names.map(|name| self.ask_daemon(DAEMON, "RequestName", &(name, flags)));
+        let mut early = Vec::new();
+        while !self.waiting.is_empty() {
+            match inbox.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(Event::Message(message)) => {
+                    let serial = message.header().reply_serial();
+                    match asked.iter().position(|asked| asked.is_some() && *asked == serial) {
+                        Some(i) => {
+                            self.waiting.retain(|waiting| Some(*waiting) != serial);
+                            self.serves[i] = self.owns(names[i], &message);
+                        }
+                        None => early.push(Event::Message(message)),
+                    }
+                }
+                Ok(Event::Stop) => return Err(None),
+                Ok(Event::Disconnected) => return Err(Some("lost the session bus".into())),
+                Ok(event) => early.push(event),
+                Err(_) => return Err(Some(NO_ANSWER.into())),
+            }
+        }
+        if self.names.is_empty() {
+            return Err(Some(format!("neither {FILE_MANAGER} nor {PORTAL} can be had")));
+        }
+        Ok(early)
+    }
+
+    fn owns(&mut self, name: &'static str, reply: &Message) -> bool {
+        let body = reply.body();
+        if reply.message_type() == Type::Error {
+            let text = body.deserialize::<String>().unwrap_or_default();
+            self.warn(&format!("scout --service: cannot own {name}: {text}"));
+            return false;
+        }
+        match body.deserialize::<RequestNameReply>() {
             Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {
                 self.names.push(name);
                 return true;
@@ -144,7 +225,7 @@ impl<W: Windows> Bus<W> {
         false
     }
 
-    pub fn run(mut self, events: &Receiver<Event>) {
+    fn run(mut self, events: &Receiver<Event>) {
         loop {
             let tick = match self.phase {
                 Phase::Serving => (self.idle / 10).clamp(Duration::from_millis(1), Duration::from_secs(60)),
@@ -156,7 +237,8 @@ impl<W: Windows> Bus<W> {
                     Ok(Event::Stop) => return self.stop(events),
                     Ok(event) => {
                         self.handle(event);
-                        if self.phase == Phase::Leaving && self.waiting.is_empty() {
+                        let confirmed = self.phase == Phase::Leaving && self.waiting.is_empty();
+                        if confirmed || self.phase == Phase::Disconnected {
                             break self.look();
                         }
                     }
@@ -175,13 +257,19 @@ impl<W: Windows> Bus<W> {
         (self.idle / 10).min(Duration::from_secs(5))
     }
 
+    /// Something happened, so the quiet starts again. While leaving, the daemon's confirmation no
+    /// longer covers everything and has to be asked for once more.
+    fn stay(&mut self) {
+        self.quiet_since = Instant::now();
+        if self.phase == Phase::Leaving {
+            self.phase = Phase::Lingering;
+        }
+    }
+
     /// Moves towards leaving when nothing is open. Returns the exit status once it's time.
     fn look(&mut self) -> Option<u8> {
         if !self.pending.is_empty() || !self.windows.is_idle() {
-            self.quiet_since = Instant::now();
-            if self.phase == Phase::Leaving {
-                self.phase = Phase::Lingering;
-            }
+            self.stay();
             return None;
         }
         let quiet = self.quiet_since.elapsed();
@@ -193,7 +281,7 @@ impl<W: Windows> Bus<W> {
             }
             Phase::Lingering if quiet >= self.linger() => {
                 self.phase = Phase::Leaving;
-                self.ask_daemon(PEER, "Ping", &());
+                self.ask_to_confirm();
             }
             Phase::Leaving if self.waiting.is_empty() => return Some(0),
             Phase::Disconnected => return Some(1),
@@ -222,7 +310,7 @@ impl<W: Windows> Bus<W> {
                     self.windows.withdraw(id);
                 }
             }
-            Event::Stop => {}
+            Event::Connected(_) | Event::Stop => {}
         }
     }
 
@@ -239,8 +327,14 @@ impl<W: Windows> Bus<W> {
         }
     }
 
+    /// Its answer proves that the daemon has everything sent before.
+    fn ask_to_confirm(&mut self) {
+        self.unconfirmed = false;
+        self.ask_daemon(PEER, "Ping", &());
+    }
+
     /// Sends without waiting; the answer comes with the other messages, in its place among them.
-    fn ask_daemon(&mut self, interface: &str, member: &str, body: &(impl serde::Serialize + DynamicType)) {
+    fn ask_daemon(&mut self, interface: &str, member: &str, body: &(impl serde::Serialize + DynamicType)) -> Option<NonZeroU32> {
         let message = Message::method_call(DAEMON_PATH, member)
             .and_then(|m| m.destination(DAEMON))
             .and_then(|m| m.interface(interface))
@@ -248,8 +342,12 @@ impl<W: Windows> Bus<W> {
         match message.and_then(|m| self.connection.send(&m).map(|()| m.primary_header().serial_num())) {
             Ok(serial) => {
                 self.waiting.insert(serial);
+                Some(serial)
             }
-            Err(e) => self.warn(&format!("scout --service: {member} failed: {e}")),
+            Err(e) => {
+                self.warn(&format!("scout --service: {member} failed: {e}"));
+                None
+            }
         }
     }
 
@@ -298,6 +396,7 @@ impl<W: Windows> Bus<W> {
             (Some(Object::Portal), "SaveFile") if is(CHOOSER) => self.choose(call, ChooserMode::Save),
             (Some(Object::Portal), "SaveFiles") if is(CHOOSER) => self.choose(call, ChooserMode::SaveFiles),
             (Some(Object::Request(id)), "Close") if is(REQUEST) => {
+                self.answer(id, Answer::Cancelled);
                 self.windows.withdraw(id);
                 self.reply(call, &());
             }
@@ -314,7 +413,7 @@ impl<W: Windows> Bus<W> {
         if self.stopping {
             return self.refuse(call, "Failed", "scout is quitting");
         }
-        self.quiet_since = Instant::now();
+        self.stay();
         for show in windows_for(&uris, member == "ShowFolders", member == "ShowItemProperties", &token) {
             let (folder, count) = (show.folder.display(), show.items.len());
             self.info(&format!("scout FileManager1: window for {folder} ({count} items)"));
@@ -330,9 +429,16 @@ impl<W: Windows> Bus<W> {
             Ok(arguments) => arguments,
             Err(e) => return self.refuse(call, "InvalidArgs", &e.to_string()),
         };
-        self.quiet_since = Instant::now();
+        self.stay();
+        let taken = [FILE_MANAGER_PATH, PORTAL_PATH].into_iter().chain(self.pending.values().map(|p| p.handle.as_str()));
+        if taken.into_iter().any(|taken| taken == handle.as_str()) {
+            return self.refuse(call, "InvalidArgs", &format!("the handle '{handle}' is in use"));
+        }
         let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let (request, filters) = portal::request_from(mode, title, parent, &options, &home);
+        let (request, filters) = match portal::request_from(mode, title, parent, &options, &home) {
+            Ok(request) => request,
+            Err(e) => return self.refuse(call, "InvalidArgs", &e),
+        };
         self.info(&described(&request));
         self.last_id += 1;
         let id = self.last_id;
@@ -348,7 +454,7 @@ impl<W: Windows> Bus<W> {
 
     fn answer(&mut self, id: u64, answer: Answer) {
         let Some(Pending { call, mode, filters, .. }) = self.pending.remove(&id) else { return };
-        self.quiet_since = Instant::now();
+        self.stay();
         let (response, results) = match answer {
             Answer::Accepted(result) => (0u32, portal::results_from(mode, &filters, result)),
             Answer::Cancelled => (1, HashMap::new()),
@@ -357,7 +463,16 @@ impl<W: Windows> Bus<W> {
         self.reply(&call, &(response, results));
     }
 
-    fn reply(&self, call: &Message, body: &(impl serde::Serialize + DynamicType)) {
+    /// Any reply needs confirming, but only dialogs and windows count against the idle time.
+    fn sending(&mut self) {
+        self.unconfirmed = true;
+        if self.phase == Phase::Leaving {
+            self.stay();
+        }
+    }
+
+    fn reply(&mut self, call: &Message, body: &(impl serde::Serialize + DynamicType)) {
+        self.sending();
         let header = call.header();
         if !header.primary().flags().contains(Flags::NoReplyExpected)
             && let Err(e) = self.connection.reply(&header, body)
@@ -366,7 +481,8 @@ impl<W: Windows> Bus<W> {
         }
     }
 
-    fn refuse(&self, call: &Message, error: &str, text: &str) {
+    fn refuse(&mut self, call: &Message, error: &str, text: &str) {
+        self.sending();
         let header = call.header();
         if !header.primary().flags().contains(Flags::NoReplyExpected)
             && let Err(e) = self.connection.reply_error(&header, format!("{DAEMON}.Error.{error}"), &text)
@@ -399,25 +515,29 @@ impl<W: Windows> Bus<W> {
         while let Some((&id, _)) = self.pending.first_key_value() {
             self.answer(id, Answer::Failed);
         }
-        if self.phase != Phase::Disconnected {
-            self.release_names();
-            self.ask_daemon(PEER, "Ping", &());
-        }
         let deadline = Instant::now() + STOP_TIMEOUT;
-        while !self.waiting.is_empty() {
-            match events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                Ok(event) => self.handle(event),
-                Err(_) => {
-                    self.warn("scout --service: the session bus did not confirm the last answers");
-                    break;
-                }
-            }
+        self.release_names();
+        let mut heard = self.drain(events, deadline);
+        self.unconfirmed = true;
+        while heard && self.unconfirmed && self.phase != Phase::Disconnected {
+            self.ask_to_confirm();
+            heard = self.drain(events, deadline);
+        }
+        if !heard {
+            self.warn("scout --service: the session bus did not confirm the last answers");
         }
         self.disconnect();
     }
 
-    pub fn abandon(self) {
-        self.disconnect();
+    /// Handles what comes until the daemon has answered everything asked. False when time ran out.
+    fn drain(&mut self, events: &Receiver<Event>, deadline: Instant) -> bool {
+        while !self.waiting.is_empty() {
+            match events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(event) => self.handle(event),
+                Err(_) => return false,
+            }
+        }
+        true
     }
 
     /// Ends the reader thread too.
@@ -449,3 +569,6 @@ fn described(request: &ChooserRequest) -> String {
     let multiple = if request.multiple { ", multiple" } else { "" };
     format!("scout portal: {kind} \"{title}\" in {folder} ({filters} filters{multiple})")
 }
+
+#[cfg(test)]
+mod tests;

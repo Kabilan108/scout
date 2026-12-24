@@ -1,7 +1,9 @@
 //! The service on a dbus-daemon of its own. Nothing here knows the session bus.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, ErrorKind};
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -9,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use scout_core::chooser::{ChooserMode, ChooserRequest, ChooserResult};
+use scout_core::chooser::{ChooserMode, ChooserRequest, ChooserResult, FilterRule};
 use scout_core::logging::Level;
 use scout_service::{Reply, ServiceHandle, Show, Windows, start};
 use zbus::blocking::{Connection, connection::Builder};
@@ -67,8 +69,10 @@ impl Daemon {
         Client(Builder::address(self.address.as_str()).unwrap().method_timeout(LIMIT).build().unwrap())
     }
 
-    fn start(&self, windows: Fake, idle: Duration) -> Result<ServiceHandle, String> {
-        start(windows, Some(&self.address), idle)
+    fn start(&self, windows: Fake, seen: &Seen, idle: Duration) -> ServiceHandle {
+        let service = start(windows, Some(&self.address), idle).unwrap();
+        assert_eq!(seen.started.recv_timeout(LIMIT), Ok(Ok(())));
+        service
     }
 }
 
@@ -128,6 +132,7 @@ impl Client {
 type Look = Box<dyn FnMut() -> bool + Send>;
 
 struct Fake {
+    started: Sender<Result<(), String>>,
     chosen: Sender<(u64, ChooserRequest, Reply)>,
     withdrawn: Sender<u64>,
     shown: Sender<Show>,
@@ -136,6 +141,7 @@ struct Fake {
 }
 
 struct Seen {
+    started: Receiver<Result<(), String>>,
     chosen: Receiver<(u64, ChooserRequest, Reply)>,
     withdrawn: Receiver<u64>,
     shown: Receiver<Show>,
@@ -143,16 +149,21 @@ struct Seen {
 }
 
 fn fake(look: impl FnMut() -> bool + Send + 'static) -> (Fake, Seen) {
+    let (started, started_seen) = channel();
     let (chosen, chosen_seen) = channel();
     let (withdrawn, withdrawn_seen) = channel();
     let (shown, shown_seen) = channel();
     let (quits, quits_seen) = channel();
     let look = Mutex::new(Box::new(look) as Look);
-    let seen = Seen { chosen: chosen_seen, withdrawn: withdrawn_seen, shown: shown_seen, quits: quits_seen };
-    (Fake { chosen, withdrawn, shown, quits, look }, seen)
+    let seen =
+        Seen { started: started_seen, chosen: chosen_seen, withdrawn: withdrawn_seen, shown: shown_seen, quits: quits_seen };
+    (Fake { started, chosen, withdrawn, shown, quits, look }, seen)
 }
 
 impl Windows for Fake {
+    fn started(&self, outcome: Result<(), String>) {
+        self.started.send(outcome).ok();
+    }
     fn choose(&self, id: u64, request: ChooserRequest, reply: Reply) {
         self.chosen.send((id, request, reply)).ok();
     }
@@ -201,7 +212,7 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 fn dialogs_answered_in_reverse_order() {
     let Some(daemon) = Daemon::new() else { return };
     let (windows, seen) = fake(|| true);
-    let service = daemon.start(windows, NEVER).unwrap();
+    let service = daemon.start(windows, &seen, NEVER);
     let client = daemon.client();
 
     let first = client.dialog(PORTAL, "OpenFile", "/request/1", "first");
@@ -237,7 +248,7 @@ fn dialogs_answered_in_reverse_order() {
 fn cancelled_withdrawn_and_dropped_dialogs() {
     let Some(daemon) = Daemon::new() else { return };
     let (windows, seen) = fake(|| true);
-    let service = daemon.start(windows, NEVER).unwrap();
+    let service = daemon.start(windows, &seen, NEVER);
     let client = daemon.client();
 
     let call = client.dialog(PORTAL, "OpenFile", "/request/1", "cancelled");
@@ -247,15 +258,100 @@ fn cancelled_withdrawn_and_dropped_dialogs() {
     let call = client.dialog(PORTAL, "OpenFile", "/request/2", "withdrawn");
     let (id, _, reply) = seen.dialog("withdrawn");
     client.close("/request/2").unwrap();
+    assert!(client.close("/request/2").is_err(), "a withdrawn request is gone at once");
     assert_eq!(seen.withdrawn.recv_timeout(LIMIT), Ok(id));
-    reply.cancel();
+    reply.accept(picked("/too/late"));
     assert_eq!(call.join().unwrap().unwrap(), (1, HashMap::new()));
-    assert!(client.close("/request/2").is_err(), "an answered request is gone");
 
     let call = client.dialog(PORTAL, "OpenFile", "/request/3", "dropped");
     drop(seen.dialog("dropped"));
     assert_eq!(call.join().unwrap().unwrap(), (2, HashMap::new()));
     assert!(seen.withdrawn.try_recv().is_err());
+    service.stop();
+}
+
+#[test]
+fn a_handle_in_use_is_refused() {
+    let Some(daemon) = Daemon::new() else { return };
+    let (windows, seen) = fake(|| true);
+    let service = daemon.start(windows, &seen, NEVER);
+    let client = daemon.client();
+    let call = client.dialog(PORTAL, "OpenFile", "/request/1", "first");
+    let (_, _, reply) = seen.dialog("first");
+    for handle in ["/request/1", PORTAL_PATH, FILE_MANAGER_PATH] {
+        let error = client.dialog(PORTAL, "OpenFile", handle, "second").join().unwrap().unwrap_err();
+        assert!(error.to_string().contains("InvalidArgs"), "{handle}: {error}");
+    }
+    assert!(seen.chosen.try_recv().is_err());
+    reply.cancel();
+    assert_eq!(call.join().unwrap().unwrap().0, 1);
+    let call = client.dialog(PORTAL, "OpenFile", "/request/1", "again");
+    seen.dialog("again").2.cancel();
+    assert_eq!(call.join().unwrap().unwrap().0, 1);
+    service.stop();
+}
+
+#[test]
+fn options_and_results_on_the_wire() {
+    type Filter = (&'static str, Vec<(u32, &'static str)>);
+    let Some(daemon) = Daemon::new() else { return };
+    let (windows, seen) = fake(|| true);
+    let service = daemon.start(windows, &seen, NEVER);
+    let client = daemon.client();
+    let call = |method: &'static str, options: HashMap<&'static str, Value<'static>>| {
+        let client = client.0.clone();
+        std::thread::spawn(move || {
+            let body = (ObjectPath::try_from("/request/1").unwrap(), "app", "", method, options);
+            let reply = client.call_method(Some(PORTAL), PORTAL_PATH, Some(CHOOSER), method, &body)?;
+            assert_eq!(reply.body().signature().to_string_no_parens(), "ua{sv}");
+            reply.body().deserialize::<Response>()
+        })
+    };
+
+    let filters: Vec<Filter> = vec![("Images", vec![(1, "image/*"), (0, "*.xcf")]), ("Text", vec![(0, "*.txt")])];
+    let options = HashMap::from([
+        ("multiple", Value::from(true)),
+        ("accept_label", Value::from("_Upload")),
+        ("filters", Value::from(filters.clone())),
+        ("current_filter", Value::from(filters[1].clone())),
+        (
+            "choices",
+            Value::from(vec![("encoding", "Encoding", vec![("utf8", "UTF-8")], "utf8"), ("ro", "Read only", vec![], "true")]),
+        ),
+    ]);
+    let opened = call("OpenFile", options);
+    let (_, request, reply) = seen.dialog("OpenFile");
+    assert!(request.multiple);
+    assert_eq!(request.accept_label, "_Upload");
+    assert_eq!(request.current_filter, Some(1));
+    let rules = [FilterRule::Mime("image/*".into()), FilterRule::Glob("*.xcf".into())];
+    assert_eq!((request.filters[0].name.as_str(), request.filters[0].rules.as_slice()), ("Images", &rules[..]));
+    assert_eq!(request.choices[0].options, [("utf8".into(), "UTF-8".into())]);
+    assert_eq!((request.choices[1].label.as_str(), request.choices[1].selected.as_str()), ("Read only", "true"));
+    let odd = PathBuf::from(OsString::from_vec(b"/a b/\xff".to_vec()));
+    let choices = vec![("encoding".into(), "utf8".into()), ("ro".into(), "false".into())];
+    reply.accept(ChooserResult { paths: vec!["/a".into(), odd], filter: Some(0), choices });
+    let response = opened.join().unwrap().unwrap();
+    assert_eq!((response.0, uris(&response)), (0, vec!["file:///a".into(), "file:///a%20b/%FF".into()]));
+    assert_eq!(*response.1["current_filter"], Value::from(filters[0].clone()));
+    assert_eq!(response.1["current_filter"].value_signature().to_string(), "(sa(us))");
+    assert_eq!(*response.1["choices"], Value::from(vec![("encoding", "utf8"), ("ro", "false")]));
+    assert_eq!(response.1["choices"].value_signature().to_string(), "a(ss)");
+
+    let files = |names: &[&[u8]]| HashMap::from([("files", Value::from(names.iter().map(|n| n.to_vec()).collect::<Vec<_>>()))]);
+    let saved = call("SaveFiles", files(&[b"a.txt\0", b"caf\xe9\0"]));
+    let (_, request, reply) = seen.dialog("SaveFiles");
+    assert_eq!(request.files, [OsString::from("a.txt"), OsString::from_vec(b"caf\xe9".to_vec())]);
+    reply.cancel();
+    assert_eq!(saved.join().unwrap().unwrap().0, 1);
+    let error = call("SaveFiles", files(&[b"a.txt\0", b"..\0"])).join().unwrap().unwrap_err();
+    assert!(error.to_string().contains("InvalidArgs"), "{error}");
+
+    let properties = Some("org.freedesktop.DBus.Properties");
+    for (path, interface) in [(PORTAL_PATH, CHOOSER), (FILE_MANAGER_PATH, FILE_MANAGER)] {
+        let reply = client.0.call_method(Some(PORTAL), path, properties, "GetAll", &interface).unwrap();
+        assert!(reply.body().deserialize::<HashMap<String, OwnedValue>>().unwrap().is_empty());
+    }
     service.stop();
 }
 
@@ -289,7 +385,7 @@ fn calls_that_arrive_while_retiring_are_answered() {
         true
     });
     let replies = zbus::blocking::MessageIterator::from(&client.0);
-    let service = daemon.start(windows, idle).unwrap();
+    let service = daemon.start(windows, &seen, idle);
 
     let (_, _, reply) = seen.dialog("before the names go");
     wait_until("the names are released", || client.owner(PORTAL).is_none() && client.owner(FILE_MANAGER).is_none());
@@ -320,7 +416,7 @@ fn it_stays_while_something_is_open_and_leaves_when_idle() {
         *looks > 30
     });
     // Thirty looks take three times the idle time.
-    let service = daemon.start(windows, Duration::from_millis(50)).unwrap();
+    let service = daemon.start(windows, &seen, Duration::from_millis(50));
     assert_eq!(seen.quits.recv_timeout(LIMIT), Ok(0));
     assert!(*busy_looks.lock().unwrap() > 30);
     let client = daemon.client();
@@ -335,7 +431,7 @@ fn names_owned_by_other_programs() {
 
     assert_eq!(other.take(FILE_MANAGER), RequestNameReply::PrimaryOwner);
     let (windows, seen) = fake(|| true);
-    let service = daemon.start(windows, NEVER).unwrap();
+    let service = daemon.start(windows, &seen, NEVER);
     let call = other.dialog(PORTAL, "OpenFile", "/request/1", "portal only");
     seen.dialog("portal only").2.cancel();
     assert_eq!(call.join().unwrap().unwrap().0, 1);
@@ -346,13 +442,15 @@ fn names_owned_by_other_programs() {
 
     assert_eq!(other.take(PORTAL), RequestNameReply::PrimaryOwner);
     let (windows, seen) = fake(|| true);
-    let error = daemon.start(windows, NEVER).err().expect("neither name is free");
+    let service = start(windows, Some(&daemon.address), NEVER).unwrap();
+    let error = seen.started.recv_timeout(LIMIT).unwrap().expect_err("neither name is free");
     assert!(error.contains(FILE_MANAGER) && error.contains(PORTAL), "{error}");
+    drop(service);
     assert!(seen.quits.try_recv().is_err());
 
     assert!(other.0.release_name(FILE_MANAGER).unwrap());
     let (windows, seen) = fake(|| true);
-    let service = daemon.start(windows, NEVER).unwrap();
+    let service = daemon.start(windows, &seen, NEVER);
     daemon.client().show("ShowFolders", &["/"]).unwrap();
     assert_eq!(seen.shown.recv_timeout(LIMIT).unwrap().folder, Path::new("/"));
     service.stop();
@@ -364,7 +462,8 @@ fn no_bus_at_all() {
     let nowhere = format!("unix:path={}", folder.path().join("none").display());
     for address in [nowhere.as_str(), "nonsense"] {
         let (windows, seen) = fake(|| true);
-        let error = start(windows, Some(address), NEVER).err().expect("there is no bus");
+        let _service = start(windows, Some(address), NEVER).unwrap();
+        let error = seen.started.recv_timeout(LIMIT).unwrap().expect_err("there is no bus");
         assert!(error.starts_with("no session bus"), "{error}");
         assert!(seen.quits.try_recv().is_err(), "the caller decides what a failed start means");
     }
@@ -374,7 +473,7 @@ fn no_bus_at_all() {
 fn stopping_answers_the_open_dialog() {
     let Some(daemon) = Daemon::new() else { return };
     let (windows, seen) = fake(|| true);
-    let service = daemon.start(windows, NEVER).unwrap();
+    let service = daemon.start(windows, &seen, NEVER);
     let client = daemon.client();
     let call = client.dialog(PORTAL, "OpenFile", "/request/1", "open");
     let (_, _, reply) = seen.dialog("open");
@@ -389,7 +488,7 @@ fn stopping_answers_the_open_dialog() {
 fn a_name_taken_by_another_program() {
     let Some(daemon) = Daemon::new() else { return };
     let (windows, seen) = fake(|| true);
-    let service = daemon.start(windows, NEVER).unwrap();
+    let service = daemon.start(windows, &seen, NEVER);
     let client = daemon.client();
     let owner = client.owner(PORTAL).unwrap();
     let call = client.dialog(PORTAL, "OpenFile", "/request/1", "open");
@@ -418,17 +517,14 @@ fn a_bus_that_dies() {
         looked.send(()).ok();
         !*still_busy.lock().unwrap()
     });
-    let service = daemon.start(windows, Duration::from_millis(20)).unwrap();
+    let service = daemon.start(windows, &seen, NEVER);
     let call = daemon.client().dialog(PORTAL, "OpenFile", "/request/1", "open");
     let (id, _, reply) = seen.dialog("open");
     daemon.process.kill().unwrap();
     assert!(call.join().unwrap().is_err());
     assert_eq!(seen.withdrawn.recv_timeout(LIMIT), Ok(id));
     reply.cancel();
-    while looks.try_recv().is_ok() {}
-    for _ in 0..5 {
-        looks.recv_timeout(LIMIT).unwrap();
-    }
+    looks.recv_timeout(LIMIT).expect("a look at once, long before the next one is due");
     assert!(seen.quits.try_recv().is_err(), "open windows outlive the bus");
     *busy.lock().unwrap() = false;
     assert_eq!(seen.quits.recv_timeout(LIMIT), Ok(1));
@@ -440,7 +536,7 @@ fn a_bus_that_dies() {
 fn show_in_folder_and_calls_it_does_not_know() {
     let Some(daemon) = Daemon::new() else { return };
     let (windows, seen) = fake(|| true);
-    let service = daemon.start(windows, NEVER).unwrap();
+    let service = daemon.start(windows, &seen, NEVER);
     let client = daemon.client();
 
     client.show("ShowItemProperties", &["file:///nowhere/a%20b", "file:///nowhere/c", "file:///other/d"]).unwrap();

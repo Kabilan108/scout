@@ -12,6 +12,7 @@ zbus.workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 tempfile.workspace = true
+zbus = { workspace = true, features = ["bus-impl"] }
 
 [lints]
 workspace = true

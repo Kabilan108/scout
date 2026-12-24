@@ -9,3 +9,6 @@ Each needs Tony's approval before the switch.
 - Saving several files: when no free name is left the dialog says so (Qt returned an empty path), and a "%1" in a name stays as it is.
 - Dialog filters don't know POSIX classes such as `[[:digit:]]`. No toolkit is known to send them.
 - The idle service gives up its names, keeps answering late calls, then exits. If the bus goes away it exits with 1 once its windows are closed; Qt waited out the idle time and exited with 0.
+- Saving where the target can't be checked (name too long, folder not searchable) shows the error. Qt took the name for free and accepted it.
+- Dialog requests are refused when a file to save is named "", "." or "..", or when their handle is already in use. Qt opened the dialog.
+- A dialog's starting folder or file counts only as an absolute path. Qt resolved relative ones against the service's own folder.

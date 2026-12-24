@@ -2,11 +2,13 @@
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
+use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
 use crate::entry::FileEntry;
 use crate::mime::{self, MimeType};
-use crate::{display_name, fileops};
+use crate::{display_name, fileops, os_message};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilterRule {
@@ -340,15 +342,41 @@ fn save(request: &ChooserRequest, now: Situation<'_>) -> Decision {
     }
     match path.parent() {
         Some(parent) if !parent.is_dir() => Decision::Problem(format!("no such folder: {}", tilde(parent, now.home))),
-        _ if path.symlink_metadata().is_ok() => Decision::ConfirmReplace(path),
-        _ => Decision::Accept(vec![path]),
+        _ => match is_free(&path) {
+            Ok(true) => Decision::Accept(vec![path]),
+            Ok(false) => Decision::ConfirmReplace(path),
+            Err(problem) => Decision::Problem(problem),
+        },
     }
+}
+
+/// Only "not found" means free. After any other error the file may well be there.
+fn is_free(path: &Path) -> Result<bool, String> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(e) => {
+            let name = display_name(path.file_name().unwrap_or(path.as_os_str()));
+            Err(format!("cannot save {name}: {}", os_message(&e)))
+        }
+    }
+}
+
+/// The name a caller wants a file saved under: up to the first NUL, without any folders.
+/// `None` when what's left names no file.
+pub fn plain_file_name(name: &OsStr) -> Option<&OsStr> {
+    let bytes = name.as_bytes().split(|&b| b == 0).next()?;
+    let last = bytes.rsplit(|&b| b == b'/').next()?;
+    (!matches!(last, b"" | b"." | b"..")).then(|| OsStr::from_bytes(last))
 }
 
 fn save_files(names: &[OsString], folder: &Path) -> Decision {
     let mut taken = HashSet::new();
     let mut paths = Vec::new();
-    for name in names {
+    for given in names {
+        let Some(name) = plain_file_name(given).map(OsStr::to_owned) else {
+            return Decision::Problem(format!("not a file name: “{}”", display_name(given)));
+        };
         let numbered = (2..1000).map(|i| {
             let mut other = name.clone();
             other.push(format!(" ({i})"));
@@ -360,8 +388,11 @@ fn save_files(names: &[OsString], folder: &Path) -> Decision {
             .filter_map(|name| fileops::unique_destination(folder, &name))
             .find(|path| !taken.contains(path));
         let Some(path) = free else {
-            return Decision::Problem(format!("no free name for {}", display_name(name)));
+            return Decision::Problem(format!("no free name for {}", display_name(&name)));
         };
+        if let Err(problem) = is_free(&path) {
+            return Decision::Problem(problem);
+        }
         taken.insert(path.clone());
         paths.push(path);
     }
@@ -564,6 +595,35 @@ mod tests {
         let request = ChooserRequest { mode: ChooserMode::SaveFiles, files, ..ChooserRequest::default() };
         let names = ["new.txt", "notes (2).md", "new.txt (2)", "new.txt (3)"];
         assert_eq!(accept(&request, tree.now(folder)), Decision::Accept(names.map(|n| folder.join(n)).to_vec()));
+    }
+
+    #[test]
+    fn saved_names_stay_in_the_folder() {
+        let tree = Tree::new();
+        let folder = tree.0.path();
+        let save = |name: &str| {
+            let files = vec!["fine.txt".into(), name.into()];
+            accept(&ChooserRequest { mode: ChooserMode::SaveFiles, files, ..ChooserRequest::default() }, tree.now(folder))
+        };
+        for name in ["", ".", "..", "a/..", "a/", "\0a", "../..\0a"] {
+            assert!(matches!(save(name), Decision::Problem(_)), "{name:?}: {:?}", save(name));
+        }
+        for (name, saved) in [("../x", "x"), ("/etc/passwd", "passwd"), ("notes.md\0x", "notes (2).md"), ("...", "...")] {
+            assert_eq!(save(name), Decision::Accept(vec![folder.join("fine.txt"), folder.join(saved)]), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn names_that_cannot_be_checked_are_not_free() {
+        let tree = Tree::new();
+        let folder = tree.0.path();
+        let long = "x".repeat(300);
+        let save = ChooserRequest { mode: ChooserMode::Save, ..ChooserRequest::default() };
+        let problem = Decision::Problem(format!("cannot save {long}: File name too long"));
+        assert_eq!(accept(&save, Situation { name: &long, ..tree.now(folder) }), problem);
+        assert!(matches!(accept(&save, Situation { name: "a\0b", ..tree.now(folder) }), Decision::Problem(_)));
+        let several = ChooserRequest { mode: ChooserMode::SaveFiles, files: vec![(&long).into()], ..save };
+        assert_eq!(accept(&several, tree.now(folder)), problem);
     }
 
     #[test]
