@@ -47,14 +47,14 @@ pub fn header(look: &Look, title: &str, meta: &str, key: &str) -> El {
         }
     }
     line = line.child(words(look, title, p.text).grow(1.0).min_w(0.0).truncate_middle());
-    if meta.is_empty() { line } else { line.child(words(look, meta, p.subtext).pl(16.0)) }
+    if meta.is_empty() { line } else { line.child(words(look, meta, p.subtext).truncate_head().max_w_frac(0.5).ml(16.0)) }
 }
 
 pub fn rule(look: &Look) -> El {
     el().w_full().h(1.0).fill(color(look.palette().overlay))
 }
 
-/// "↑↓ move · Enter open · Esc close": each part's first word in the key color.
+/// "↑↓ move · Enter open · Esc close": each part's first word stands out.
 pub fn hint(look: &Look, hint: &str) -> El {
     let p = look.palette();
     let mut line = row().center_y();
@@ -63,7 +63,7 @@ pub fn hint(look: &Look, hint: &str) -> El {
             line = line.child(words(look, " · ", p.muted));
         }
         let (key, rest) = part.split_at(part.find(' ').unwrap_or(part.len()));
-        line = line.child(words(look, key, p.yellow)).child(words(look, rest, p.muted));
+        line = line.child(words(look, key, p.subtext)).child(words(look, rest, p.muted));
     }
     line
 }
