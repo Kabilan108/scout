@@ -66,7 +66,7 @@ impl Scout {
     /// Runs the keys that waited for the listing. One that changes folders makes the rest wait again.
     pub(crate) fn replay_keys(&mut self, tx: &mut Tx) {
         let mut waiting = std::mem::take(&mut self.typed_ahead).into_iter();
-        while let Some(event) = waiting.next() {
+        for event in waiting.by_ref() {
             self.handle_key(&event, tx);
             if !self.current.loaded {
                 break;
@@ -118,7 +118,6 @@ impl Scout {
             self.info("filter cleared", tx);
         } else if !self.marks.is_empty() {
             self.marks.clear();
-            self.info("marks cleared", tx);
         } else {
             return false;
         }

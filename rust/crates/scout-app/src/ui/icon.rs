@@ -1,6 +1,6 @@
 //! The folder and file shapes in front of names. Qt source: paintEntryIcon in columnview.cpp.
 
-use rune::{El, LineCap, Shape, canvas};
+use rune::{El, Shape, canvas};
 use scout_core::entry::EntryKind;
 use scout_core::theme::{Palette, Rgb};
 
@@ -47,6 +47,5 @@ pub fn icon(kind: EntryKind, size: f32, p: &Palette) -> El {
             c,
         )
     };
-    let _ = LineCap::Round;
     canvas(shape).size(size, size)
 }

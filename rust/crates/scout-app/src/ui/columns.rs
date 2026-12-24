@@ -106,7 +106,7 @@ fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool
             .color(color(name_color(entry, kind, marked, row_bg, p)))
             .grow(1.0)
             .min_w(0.0)
-            .elide_middle(),
+            .truncate_middle(),
     );
     if !right.is_empty() {
         line = line.child(text(right).font(s.look.font()).color(color(p.subtext)).nowrap());

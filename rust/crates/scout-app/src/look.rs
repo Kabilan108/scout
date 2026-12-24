@@ -1,5 +1,8 @@
 //! Colors, font and the sizes that follow from them.
 
+use std::cell::Cell;
+
+use rune::text::{LineHeightMode, RichLayoutOptions, measure_line_metrics_with};
 use rune::{
     Color,
     tok::{Family, TextStyle},
@@ -7,7 +10,8 @@ use rune::{
 use scout_core::state::Zoom;
 use scout_core::theme::{self, Palette, Rgb, ThemeMode};
 
-pub const DEFAULT_POINTS: f64 = 10.5;
+/// What Qt gives a desktop that asks for nothing else.
+pub const DEFAULT_POINTS: f64 = 9.0;
 
 pub struct Look {
     pub mode: ThemeMode,
@@ -16,6 +20,8 @@ pub struct Look {
     pub family: Family,
     pub zoom: Zoom,
     palette: Palette,
+    /// The last measured line height, and the font and size it is for.
+    line: Cell<Option<((Family, f32), f32)>>,
 }
 
 pub fn color(c: Rgb) -> Color {
@@ -32,6 +38,7 @@ impl Look {
             family: Family::SystemMono,
             zoom: Zoom::new(DEFAULT_POINTS, remembered_zoom),
             palette: Palette::mocha(),
+            line: Cell::new(None),
         };
         look.refresh();
         look
@@ -51,9 +58,20 @@ impl Look {
         (self.zoom.points() * 96.0 / 72.0).round() as f32
     }
 
-    /// The height of a line of text, close to what a monospaced font asks for.
+    /// What the font itself asks for, in whole points.
     pub fn line_height(&self) -> f32 {
-        (self.text_size() * 1.32).ceil()
+        let wanted = (self.family, self.text_size());
+        if let Some((for_font, height)) = self.line.get()
+            && for_font == wanted
+        {
+            return height;
+        }
+        let style = TextStyle { family: self.family, ..TextStyle::new(self.text_size(), 400.0) };
+        let natural = RichLayoutOptions::default().line_height_mode(LineHeightMode::FontMetrics);
+        let height =
+            measure_line_metrics_with("x", style, None, natural).first().map_or(self.text_size() * 1.25, |l| l.line_height);
+        self.line.set(Some((wanted, height.round())));
+        height.round()
     }
 
     pub fn row_height(&self) -> f32 {

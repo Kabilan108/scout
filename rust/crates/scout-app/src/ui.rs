@@ -1,6 +1,7 @@
 //! Drawing. Nothing here changes state except through handlers.
 
 pub mod bars;
+pub mod card;
 pub mod columns;
 pub mod icon;
 
@@ -8,19 +9,13 @@ use rune::{Cx, El, col, el, row};
 
 use crate::look::color;
 use crate::navigation::Slot;
-use crate::window::{SIZE, Scout};
+use crate::window::Scout;
 
-/// The three columns' widths in a window as wide as [`SIZE`], and how they share any difference.
-const WIDTHS: [f32; 3] = [160.0, 420.0, 620.0];
+/// How the three columns share the window's width.
 const SHARES: [f32; 3] = [2.0, 5.0, 7.0];
 
 fn column_width(index: usize, window: f32) -> f32 {
-    let extra = window - SIZE.0;
-    if extra >= 0.0 {
-        WIDTHS[index] + extra * SHARES[index] / SHARES.iter().sum::<f32>()
-    } else {
-        WIDTHS[index] * window / SIZE.0
-    }
+    (window * SHARES[index] / SHARES.iter().sum::<f32>()).round()
 }
 
 pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {

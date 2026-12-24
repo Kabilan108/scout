@@ -18,7 +18,7 @@ pub fn header(s: &Scout) -> El {
         .grow(1.0)
         .min_w(0.0)
         .child(text(folder).font(s.look.font()).color(color(p.accent)).min_w(0.0).shrink().truncate_head())
-        .child(text(name).font(s.look.bold()).color(color(p.text)).min_w(0.0).elide_middle());
+        .child(text(name).font(s.look.bold()).color(color(p.text)).min_w(0.0).truncate_middle());
     let bar = row().key("header").w_full().h(s.look.bar_height() - 1.0).px(12.0).center_y().child(path);
     col().w_full().child(bar).child(rule(s))
 }

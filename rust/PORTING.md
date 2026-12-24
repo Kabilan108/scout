@@ -66,3 +66,30 @@ Capture exit statuses (`cmd > log 2>&1; echo $?`). Never judge by piped output.
 crate's tests pass, `check-parity.sh` passes for your lane, and your work is
 committed on your worktree's branch. Report the commit, the crates you added,
 differences, bugs found in the Qt version, and anything you didn't verify.
+
+# The interface lanes
+
+`crates/scout-app` holds the window. Read `lib.rs`, `window.rs`, `input.rs`,
+`navigation.rs`, `ui.rs` and `ui/columns.rs` before you start. Rune's documentation is
+`crates/rune/README.md` and `docs/api-index.md` in `$R/rune`; its source is the last
+word, so look a call up instead of guessing.
+
+- Your files are the ones with your lane as `Owner:`. Commands already lead to your
+  functions. Outside your files, make only small additions: fields on `Scout` in one
+  block marked with a comment naming the feature, a line in `ui::view`, a branch at
+  the top of `Scout::handle_key`, tests' helpers. Add drawing as `ui/<feature>.rs`.
+  Don't reformat or move others' code.
+- Every handler that reads or changes the cursor calls `settle` first. A key that
+  opens a field must commit at once (no `live_only`), so that letters typed right
+  after it land in the field. Test that with keys in one frame.
+- Nothing slow on the UI thread. Background work reports through `handle.update_if`
+  and checks that its answer is still wanted.
+- Popups draw through `ui::card`. Colors come from the palette's roles.
+- Match the Qt window's look and wording. Compare by eye: `$R/run mbx build -p
+  scout-app`, then run both programs in the harness (tools/harness/README.md, always
+  with your own SCOUT_HARNESS_DIR; the Rune binary needs LD_LIBRARY_PATH=$SPIKE_LIBS
+  from the run shell). Look at every picture you take, dark and light. Put the final
+  pairs in `$R/shots/<lane>` and list them in your report.
+- Tests are headless, in `tests/<feature>.rs`, through `tests/common`. They press
+  keys as a user would and check what the user would see, not only internal state.
+- Animations: none, unless the Qt window has one. Use `tx.instant()`.

@@ -3,7 +3,6 @@
 use rune::{Tx, tok::Family};
 use scout_core::config::{self, Setting};
 
-use crate::status::{Level, count};
 use crate::window::Scout;
 
 impl Scout {
@@ -14,13 +13,8 @@ impl Scout {
         for line in report.lines.iter().filter(|l| l.run) {
             self.run_line(&line.text, None, tx);
         }
-        if let Some(first) = report.errors.first() {
-            for error in &report.errors {
-                scout_core::logging::warning(&format!("scout.conf: {error}"));
-            }
-            let more = report.errors.len() - 1;
-            let rest = if more > 0 { format!(" ({} more in the log)", count(more, "problem")) } else { String::new() };
-            self.say(Level::Error, format!("scout.conf: {first}{rest}"), tx);
+        if !report.errors.is_empty() {
+            self.error(format!("scout.conf: {}", report.errors.join("; ")), tx);
         }
     }
 
@@ -34,7 +28,7 @@ impl Scout {
             Setting::LineNumbers(v) => self.line_numbers = flip(self.line_numbers, v),
             Setting::Sort(Some(key), reverse) => {
                 self.options.sort = key;
-                self.options.reverse = reverse;
+                self.options.reverse |= reverse;
             }
             Setting::Sort(None, _) => self.options.reverse = !self.options.reverse,
             Setting::Theme(mode) => {

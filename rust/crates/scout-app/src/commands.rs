@@ -3,9 +3,10 @@
 
 use rune::Tx;
 use scout_core::commands::{CommandId as Id, find, split};
-use scout_core::config::{map_command, parse_option, parse_sort};
+use scout_core::config::{Setting, map_command, parse_option, parse_sort};
 use scout_core::state::StateFile;
 
+use crate::programs::TextOf;
 use crate::window::Scout;
 
 impl Scout {
@@ -49,8 +50,8 @@ impl Scout {
             Id::Back => self.go_back(tx),
             Id::Forward => self.go_forward(tx),
             Id::Reload => {
-                use crate::navigation::Slot::{Current, Inside, Parent};
-                [Parent, Current, Inside].into_iter().for_each(|slot| self.list(slot));
+                use crate::navigation::Slot::{Current, Parent};
+                [Current, Parent].into_iter().for_each(|slot| self.list(slot));
             }
             Id::ToggleMark => {
                 if let Some(path) = self.current.at_cursor().map(|e| e.path.clone()) {
@@ -62,8 +63,8 @@ impl Scout {
             Id::InvertMarks => self.current.rows().for_each(|e| self.marks.toggle(&e.path)),
             Id::UnmarkAll => self.marks.clear(),
             Id::ToggleHidden => {
-                self.options.show_hidden = !self.options.show_hidden;
-                self.rearrange(tx);
+                self.apply(Setting::Hidden(None), tx);
+                self.info(if self.options.show_hidden { "showing hidden files" } else { "hiding hidden files" }, tx);
             }
             Id::TogglePreview => self.show_preview = !self.show_preview,
             Id::Sort => match parse_sort(args) {
@@ -86,52 +87,53 @@ impl Scout {
                 self.remember_zoom(tx);
             }
             Id::Quit | Id::CloseTab => self.close(self.reason(id), tx),
-            Id::OpenWith
-            | Id::Visual
-            | Id::Copy
-            | Id::Cut
-            | Id::Paste
-            | Id::PasteLink
-            | Id::Trash
-            | Id::Delete
-            | Id::Undo
-            | Id::Restore
-            | Id::EmptyTrash
-            | Id::BulkRename
-            | Id::Rename
-            | Id::Create
-            | Id::CreateFolder
-            | Id::Mkdir
-            | Id::Touch
-            | Id::CopyPath
-            | Id::CopyName
-            | Id::CopyDir
-            | Id::CopyDebugReport
-            | Id::Find
-            | Id::Filter
-            | Id::Search
-            | Id::SearchBack
-            | Id::SearchNext
-            | Id::SearchPrev
-            | Id::PreviewDown
-            | Id::PreviewUp
-            | Id::Command
-            | Id::Terminal
-            | Id::Tasks
-            | Id::Properties
-            | Id::Help
-            | Id::Keymap
-            | Id::NewWindow
-            | Id::NewTab
-            | Id::NextTab
-            | Id::PrevTab
-            | Id::Tab
-            | Id::ReopenTab
-            | Id::Choose
-            | Id::ChooseFilter
-            | Id::Action
-            | Id::Menu
-            | Id::RunAction => self.unported(name_of(id), tx),
+            Id::OpenWith => self.open_with(tx),
+            Id::Command | Id::Help => self.open_palette("", tx),
+            Id::Find => self.open_finder(tx),
+            Id::Filter if rest.is_empty() => self.open_filter(tx),
+            Id::Filter => {
+                self.current.set_filter(&rest);
+                self.rearrange(tx);
+            }
+            Id::Search => self.open_search(false, tx),
+            Id::SearchBack => self.open_search(true, tx),
+            Id::SearchNext => self.search_next(1, tx),
+            Id::SearchPrev => self.search_next(-1, tx),
+            Id::Tasks => self.show_tasks(tx),
+            Id::Keymap => self.show_keymap(tx),
+            Id::PreviewDown => self.scroll_preview(n, tx),
+            Id::PreviewUp => self.scroll_preview(-n, tx),
+            Id::Properties => self.toggle_properties(tx),
+            Id::NewTab => self.new_tab((!rest.is_empty()).then_some(rest.as_str()), tx),
+            Id::NextTab => self.step_tab(1, tx),
+            Id::PrevTab => self.step_tab(-1, tx),
+            Id::Tab => self.go_to_tab(args.first().map_or("", String::as_str), tx),
+            Id::ReopenTab => self.reopen_tab(tx),
+            Id::Visual => self.toggle_visual(tx),
+            Id::BulkRename => self.bulk_rename(tx),
+            Id::Copy => self.yank(false, tx),
+            Id::Cut => self.yank(true, tx),
+            Id::Paste => self.paste(false, tx),
+            Id::PasteLink => self.paste(true, tx),
+            Id::Trash => self.trash_targets(tx),
+            Id::Delete => self.delete_targets(tx),
+            Id::Undo => self.undo(tx),
+            Id::Restore => self.restore_targets(tx),
+            Id::EmptyTrash => self.empty_trash(tx),
+            Id::Rename => self.rename(&rest, tx),
+            Id::Create | Id::Touch => self.create(&rest, false, tx),
+            Id::CreateFolder | Id::Mkdir => self.create(&rest, true, tx),
+            Id::CopyPath => self.copy_text(TextOf::Paths, tx),
+            Id::CopyName => self.copy_text(TextOf::Names, tx),
+            Id::CopyDir => self.copy_text(TextOf::Folder, tx),
+            Id::CopyDebugReport => self.copy_text(TextOf::DebugReport, tx),
+            Id::Terminal => self.open_terminal(tx),
+            Id::NewWindow => self.new_window(tx),
+            Id::Action => self.define_action(args, tx),
+            Id::Menu => self.set_menu(args, tx),
+            Id::RunAction => self.run_action(args.first().map_or("", String::as_str), tx),
+            Id::Choose => self.choose(tx),
+            Id::ChooseFilter => self.next_file_filter(tx),
         }
     }
 
@@ -156,7 +158,6 @@ impl Scout {
         if let Err(e) = (StateFile { path: self.places.state.clone() }).set_font_size(zoomed) {
             self.error(format!("can't remember the text size: {}", scout_core::os_message(&e)), tx);
         }
-        self.info(format!("text size {}", self.look.zoom.points()), tx);
         self.set_cursor(self.current.cursor as i64, tx);
     }
 }
