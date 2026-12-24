@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(scout VERSION 0.3.6 LANGUAGES CXX)
+project(scout VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,6 +46,7 @@ add_library(scoutcore STATIC
   src/prompt.cpp
   src/overlays.cpp
   src/commands.cpp
+  src/actions.cpp
   src/chooser.cpp
   src/mainwindow.cpp
   src/service.cpp

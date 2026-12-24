@@ -203,10 +203,48 @@ errors:
 ```
 
 Errors are unknown commands (inside `map` too), unknown keys, unknown `set`
-options or bad values, and bindings that are a prefix of another binding or
+options or bad values, broken `action` and `menu` lines, and bindings that are a prefix of another binding or
 extend one (scout then has to wait to see whether more keys follow). The
 default bindings never do that, so only conflicts the config introduces are
 reported. The exit status is 1 when there are errors.
+
+### Right-click menu
+
+`action` adds a program to the right-click menu, to `Ctrl-k`, and to anything
+you map with `run-action`:
+
+```
+action share 'Share on PageBin' --icon ~/icons/share.svg --files-only --confirm --copy-output share-pagebin
+action nas 'Send to NAS' send-to-nas
+map bs run-action share
+```
+
+After the name and the label come options, then the program and its arguments.
+The marked items, or the one under the cursor, are added at the end as full
+paths, all in one run. There is no shell in between, so file names can't be
+taken for commands; put pipes and loops in a script. The program runs in the
+folder you're in.
+
+| Option | What it does |
+| --- | --- |
+| `--icon <image>` | shows an SVG or other image left of the label. One-color black, white or grey icons take the theme's text color. |
+| `--files-only` | refuses to run when a folder is selected |
+| `--confirm` | lists the items and asks first |
+| `--copy-output` | copies what the program prints. If you're in another window when it ends, the copy happens when you come back to scout. |
+
+The status bar shows an action while it runs and when it's done. If it fails, a
+card shows the end of its error output until you press `Esc`. Closing the
+window doesn't stop it, but you won't see how it ended. Actions stay out of
+file chooser dialogs.
+
+`menu` sets which items the menu has and in what order. `|` is a divider,
+`actions` stands for every action the line doesn't name, and anything left out
+is hidden from the menu (its key and `Ctrl-k` entry still work). This is the
+default:
+
+```
+menu open open-with | actions | copy cut paste | rename trash copy-path | create-folder create terminal toggle-hidden | properties
+```
 
 ### Home Manager
 
@@ -225,6 +263,15 @@ The flake has a home-manager module (`homeManagerModules.default`, also
       font-size = 11;
       editor = "nvim";
     };
+    actions.share = {
+      label = "Share on PageBin";
+      command = "share-pagebin";   # or a list: [ "send-to" "My NAS" ]
+      icon = ./share.svg;
+      filesOnly = true;
+      confirm = true;
+      copyOutput = true;
+    };
+    menu = [ "open" "open-with" "|" "actions" "|" "copy" "cut" "paste" ];
     bookmarks = {          # g<key> goes to the folder
       w = "~/work";
       n = "~/notes";

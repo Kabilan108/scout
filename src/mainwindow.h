@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 
+#include "actions.h"
 #include "chooser.h"
 #include "clipboard.h"
 #include "columnview.h"
@@ -19,10 +20,12 @@
 #include "fileops.h"
 #include "finder.h"
 #include "keymap.h"
+#include "launcher.h"
 #include "overlays.h"
 #include "preview.h"
 #include "prompt.h"
 
+class QMenu;
 class QTemporaryDir;
 
 // Device, inode and birth time: inode numbers alone get reused right away.
@@ -54,6 +57,7 @@ public:
     HeaderBar *headerBar() const { return m_header; }
     WhichKey *whichKey() const { return m_whichKey; }
     KeyMapSheet *keyMapSheet() const { return m_keySheet; }
+    FailureCard *failureCard() const { return m_failure; }
     PropertiesShelf *propertiesShelf() const { return m_shelf; }
     bool isVisualMode() const { return m_visual; }
     TaskManager *tasks() { return &m_tasks; }
@@ -178,6 +182,15 @@ private:
     void promptFind();
     void updateFinderList();
     void showContextMenu(int row, const QPoint &globalPos);
+    void fillContextMenu(QMenu *menu, const FileEntry *entry);
+    void addOpenWithMenu(QMenu *menu, const FileEntry &entry);
+
+    void defineAction(const Action &action);
+    const Action *findAction(const QString &name) const;
+    void runAction(const QString &name, const QStringList &paths);
+    void startAction(const Action &action, const QStringList &paths);
+    void finishAction(const Action &action, const launcher::RunResult &result);
+    void copyActionOutput(const QString &label, const QString &text);
     void openPrompt(PromptSpec spec);
 
     void saveTab();
@@ -222,6 +235,7 @@ private:
     WhichKey *m_whichKey = nullptr;
     TasksView *m_tasksView = nullptr;
     KeyMapSheet *m_keySheet = nullptr;
+    FailureCard *m_failure = nullptr;
     Overlay m_overlay = Overlay::None;
     bool m_showPreview = true;
 
@@ -275,6 +289,12 @@ private:
     // Undo
     QList<UndoStep> m_undo;
     QSet<Task *> m_undoTasks;
+
+    // Actions from scout.conf
+    QList<Action> m_actions;
+    QStringList m_menu = actions::defaultMenu();
+    QStringList m_runningActions; // labels
+    std::function<void()> m_pendingCopy; // waits for the window to be active
 
     // Bulk rename
     std::unique_ptr<QTemporaryDir> m_renameDir;

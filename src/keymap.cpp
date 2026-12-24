@@ -157,6 +157,12 @@ void KeyMap::bind(const QString &sequence, const QString &command, const QString
     m_bindings.insert(join(keys), Binding{keys, command, description, fromConfig});
 }
 
+void KeyMap::describe(const QString &command, const QString &description) {
+    for (Binding &b : m_bindings)
+        if (b.command == command)
+            b.description = description;
+}
+
 bool KeyMap::isFromConfig(const QString &sequence) const {
     const Binding *b = binding(sequence);
     return b && b->fromConfig;

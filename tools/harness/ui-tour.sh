@@ -38,6 +38,10 @@ printf '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="
 # Two 8x8 frames, red then blue, looping.
 printf '\x47\x49\x46\x38\x39\x61\x08\x00\x08\x00\xf0\x00\x00\xff\x00\x00\x00\x00\x00\x21\xff\x0b\x4e\x45\x54\x53\x43\x41\x50\x45\x32\x2e\x30\x03\x01\x00\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x80\x00\x00\xff\x00\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x3b' > "$TREE/blink.gif"
 
+printf '#!/bin/sh\nsleep 3\necho https://example.com/shared\n' > "$HARNESS/share-ok"
+printf '#!/bin/sh\necho "connecting to nas.example" >&2\necho "upload failed: connection to nas.example timed out after 30 seconds, check that the server is reachable" >&2\nexit 1\n' > "$HARNESS/share-fail"
+chmod +x "$HARNESS/share-ok" "$HARNESS/share-fail"
+
 tour() {
     local theme=$1
     printf 'set theme %s\n' "$theme" > "$XDG_CONFIG_HOME/scout/scout.conf"
@@ -80,6 +84,20 @@ tour() {
     launch "$BIN" "$TREE/blink.gif"
     shot "$theme-16-gif-frame-a" 0.1
     shot "$theme-17-gif-frame-b" 0.05
+    quit_scout
+    cat >> "$XDG_CONFIG_HOME/scout/scout.conf" <<EOF
+action share 'Share on PageBin' --files-only --copy-output $HARNESS/share-ok
+action nas 'Send to NAS' $HARNESS/share-fail
+map bs run-action share
+map bn run-action nas
+EOF
+    launch "$BIN" "$TREE/readme.txt"
+    keys bs
+    shot "$theme-18-action-running"
+    shot "$theme-19-action-done" 3
+    keys bn
+    shot "$theme-20-action-failed"
+    keys -k Escape
     quit_scout
 }
 

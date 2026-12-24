@@ -12,8 +12,23 @@ let
   generator = import ./config.nix { inherit lib; };
   # nixpkgs has an unrelated `scout`; only take pkgs.scout if this flake's overlay put it there.
   overlayScout = (pkgs.scout or { }).scoutFileManager or false;
-  configText = generator.toConfig { inherit (cfg) settings bookmarks keybindings extraConfig; };
-  hasConfig = cfg.settings != { } || cfg.bookmarks != { } || cfg.keybindings != { } || cfg.extraConfig != "";
+  configText = generator.toConfig { 
+    inherit (cfg)
+      settings
+      actions
+      menu
+      bookmarks
+      keybindings
+      extraConfig
+      ;
+  };
+  hasConfig =
+    cfg.settings != { }
+    || cfg.actions != { }
+    || cfg.menu != null
+    || cfg.bookmarks != { }
+    || cfg.keybindings != { }
+    || cfg.extraConfig != "";
 in
 {
   options.programs.scout = {
@@ -44,6 +59,61 @@ in
         editor = "nvim";
       };
       description = "`set` options for scout.conf.";
+    };
+
+    actions = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            label = lib.mkOption {
+              type = lib.types.str;
+              description = "Text in the right-click menu.";
+            };
+            command = lib.mkOption {
+              type = with lib.types; either str (nonEmptyListOf str);
+              description = "Program and arguments, as a command line or a list. The selected paths are appended.";
+            };
+            icon = lib.mkOption {
+              type = with lib.types; nullOr (either path str);
+              default = null;
+              description = "Image shown left of the label, such as an SVG.";
+            };
+            filesOnly = lib.mkEnableOption "refusing to run when a folder is selected";
+            confirm = lib.mkEnableOption "asking before it runs";
+            copyOutput = lib.mkEnableOption "copying what it prints to the clipboard";
+          };
+        }
+      );
+      default = { };
+      example = lib.literalExpression ''
+        {
+          share = {
+            label = "Share on PageBin";
+            command = "share-pagebin";
+            icon = ./share.svg;
+            filesOnly = true;
+            confirm = true;
+            copyOutput = true;
+          };
+        }
+      '';
+      description = "Programs in the right-click menu that run on the selected files.";
+    };
+
+    menu = lib.mkOption {
+      type = with lib.types; nullOr (nonEmptyListOf str);
+      default = null;
+      example = [
+        "open"
+        "open-with"
+        "|"
+        "actions"
+        "|"
+        "copy"
+        "cut"
+        "paste"
+      ];
+      description = "Right-click menu items in order; anything left out is hidden. null keeps the default menu.";
     };
 
     bookmarks = lib.mkOption {

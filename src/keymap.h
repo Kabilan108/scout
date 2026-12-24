@@ -31,6 +31,8 @@ public:
     };
 
     void bind(const QString &sequence, const QString &command, const QString &description = {}, bool fromConfig = false);
+    // Changes the description of every binding that runs `command`.
+    void describe(const QString &command, const QString &description);
     void unbind(const QString &sequence);
     void clear();
 

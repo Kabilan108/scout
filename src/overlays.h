@@ -174,6 +174,32 @@ private:
     int m_selected = 0;
 };
 
+// Why an action failed, in the bottom right corner until dismissed.
+class FailureCard : public Card {
+    Q_OBJECT
+public:
+    using Card::Card;
+    // `output` is whatever the program printed; its last lines are shown.
+    void setContent(const QString &title, const QString &meta, const QString &output);
+    QString title() const { return m_title; }
+    QStringList lines() const { return m_lines; }
+    QSize preferredSize(int maxWidth, int maxHeight) const;
+
+signals:
+    void clicked();
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+
+private:
+    QStringList wrapped(int width) const;
+
+    QString m_title;
+    QString m_meta;
+    QStringList m_lines;
+};
+
 // The cheat sheet: groups of bindings, each in its own box.
 class KeyMapSheet : public Card {
     Q_OBJECT

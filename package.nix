@@ -27,7 +27,7 @@ let
 in
 stdenv.mkDerivation {
   pname = "scout";
-  version = "0.3.6";
+  version = "0.4.0";
 
   src = lib.fileset.toSource {
     root = ./.;

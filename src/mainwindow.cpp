@@ -25,6 +25,7 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QThreadPool>
@@ -277,6 +278,8 @@ void MainWindow::buildUi() {
     m_whichKey = new WhichKey(this);
     m_tasksView = new TasksView(&m_tasks, this);
     m_keySheet = new KeyMapSheet(this);
+    m_failure = new FailureCard(this);
+    connect(m_failure, &FailureCard::clicked, m_failure, &QWidget::hide);
 
     connect(m_scrim, &Scrim::clicked, this, [this] {
         if (m_prompt->isOpen())
@@ -632,6 +635,10 @@ void MainWindow::updateStatus() {
                 sum += t->fraction();
         right.append({QStringLiteral("%1 %2%").arg(plural(active, "task")).arg(qRound(100 * sum / active)), pal.subtext});
     }
+    if (!m_runningActions.isEmpty())
+        right.append({m_runningActions.size() == 1 ? m_runningActions.first() + u'…'
+                                                   : QStringLiteral("%1 running…").arg(plural(int(m_runningActions.size()), "action")),
+                      pal.yellow});
     if (m_keys.isPending())
         right.append({m_keys.pendingDisplay(), pal.yellow});
     const int count = m_currentModel->rowCount();
@@ -809,6 +816,11 @@ void MainWindow::openPrompt(PromptSpec spec) {
 bool MainWindow::event(QEvent *event) {
     if (event->type() == QEvent::WindowDeactivate && m_whichKey && (m_keys.isPending() || m_whichKey->isVisible()))
         cancelPendingKeys();
+    if (event->type() == QEvent::WindowActivate)
+        QTimer::singleShot(0, this, [this] {
+            if (m_pendingCopy && isActiveWindow())
+                std::exchange(m_pendingCopy, {})();
+        });
     if (event->type() == QEvent::KeyPress && !m_prompt->isOpen()) {
         auto *key = static_cast<QKeyEvent *>(event);
         const bool plainTab = (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) &&
@@ -838,6 +850,8 @@ void MainWindow::keyPressEvent(QKeyEvent *event) {
     if (token == QLatin1String("<Esc>")) {
         if (m_keys.isPending())
             cancelPendingKeys();
+        else if (m_failure->isVisible())
+            m_failure->hide();
         else if (!handleEscape() && isChooser())
             finishChooser(false);
         return;
@@ -1028,7 +1042,7 @@ void MainWindow::showKeyMap() {
         {QStringLiteral("Open & change"),
          {QStringLiteral("open"), QStringLiteral("open-with"), QStringLiteral("terminal"), QStringLiteral("new-window"),
           QStringLiteral("rename"), QStringLiteral("bulk-rename"), QStringLiteral("create"), QStringLiteral("create-folder"),
-          QStringLiteral("mkdir"), QStringLiteral("touch")}},
+          QStringLiteral("mkdir"), QStringLiteral("touch"), QStringLiteral("run-action")}},
         {QStringLiteral("Find"),
          {QStringLiteral("command"), QStringLiteral("help"), QStringLiteral("find"), QStringLiteral("search"),
           QStringLiteral("search-back"), QStringLiteral("search-next"), QStringLiteral("search-prev"), QStringLiteral("filter")}},
@@ -1222,6 +1236,11 @@ void MainWindow::positionOverlays() {
     const int statusTop = m_status->mapTo(this, QPoint(0, 0)).y();
     // Floating cards keep clear of the window's rounded corners.
     const int side = 40;
+    if (m_failure->isVisible()) {
+        const QSize s = m_failure->preferredSize(width() - 2 * side, statusTop - top - 4);
+        m_failure->setGeometry(width() - s.width(), statusTop - s.height(), s.width(), s.height());
+        m_failure->raise();
+    }
     if (m_scrim->isVisible()) {
         m_scrim->setGeometry(0, 0, width(), statusTop);
         m_scrim->raise();
@@ -1756,10 +1775,21 @@ QList<PickerItem> MainWindow::commandItems(const QString &query) const {
         // A leading dot marks keys that come from scout.conf rather than the defaults.
         keys[b.command] << (b.fromConfig ? QStringLiteral("•") : QString()) + card::keyLabel(b.keys);
         const QStringList parts = CommandRegistry::split(b.command);
+        if (isChooser() && parts.value(0) == QLatin1String("run-action"))
+            continue;
         const bool bare = parts.size() == 1 && m_commands.find(parts.first());
         if (!bare && !withArgs.contains(b.command)) {
             withArgs << b.command;
             descriptions.insert(b.command, b.description.isEmpty() ? b.command : b.description);
+        }
+    }
+
+    if (!isChooser()) {
+        for (const Action &action : m_actions) {
+            const QString line = QStringLiteral("run-action ") + action.name;
+            if (!withArgs.contains(line))
+                withArgs << line;
+            descriptions.insert(line, action.label);
         }
     }
 
@@ -1770,7 +1800,7 @@ QList<PickerItem> MainWindow::commandItems(const QString &query) const {
     QList<Row> rows;
     static const QSet<QString> palette = {QStringLiteral("command"), QStringLiteral("help")};
     for (const CommandDef *def : m_commands.all()) {
-        if (palette.contains(def->name))
+        if (palette.contains(def->name) || (isChooser() && def->name == QLatin1String("run-action")))
             continue;
         PickerItem item;
         item.text = def->description;
@@ -1859,6 +1889,9 @@ void MainWindow::updateCommandList(const QString &text) {
                        QStringLiteral("line-numbers"), QStringLiteral("editor")};
         else if (name == QLatin1String("set") && fixed.value(0) == QLatin1String("theme"))
             options = {QStringLiteral("auto"), QStringLiteral("dark"), QStringLiteral("light")};
+        else if (name == QLatin1String("run-action") && fixed.isEmpty() && !isChooser())
+            for (const Action &action : m_actions)
+                options << action.name;
         if (!options.isEmpty()) {
             for (const QString &o : options) {
                 fuzzy::Match m;
@@ -1920,53 +1953,202 @@ void MainWindow::showContextMenu(int row, const QPoint &globalPos) {
     if (row >= 0)
         setCursor(row);
     QMenu menu(this);
-    auto add = [&](const QString &label, const QString &command) {
-        const QString keys = m_keys.keysFor(command);
-        QAction *action = menu.addAction(keys.isEmpty() ? label : label + u'\t' + keys);
-        connect(action, &QAction::triggered, this, [this, command] { runCommandLine(command); });
-        return action;
+    fillContextMenu(&menu, row >= 0 ? m_currentModel->entry(row) : nullptr);
+    if (!menu.isEmpty())
+        menu.exec(globalPos);
+}
+
+void MainWindow::fillContextMenu(QMenu *menu, const FileEntry *entry) {
+    struct Item {
+        QString label;
+        bool needsEntry = false;
     };
-    const FileEntry *e = row >= 0 ? m_currentModel->entry(row) : nullptr;
-    if (e) {
-        add(QStringLiteral("Open"), QStringLiteral("open"));
-        if (!e->isDir) {
-            QMenu *with = menu.addMenu(QStringLiteral("Open With"));
-            QMimeDatabase db;
-            const auto apps = DesktopApps::instance().appsFor({db.mimeTypeForFile(e->path).name()});
-            for (const DesktopApp &app : apps.mid(0, 12)) {
-                QAction *a = with->addAction(app.name);
-                const QString id = app.id;
-                connect(a, &QAction::triggered, this, [this, id] {
-                    if (const DesktopApp *found = DesktopApps::instance().find(id))
-                        openWith(*found, targets());
-                });
-            }
-            with->addSeparator();
-            connect(with->addAction(QStringLiteral("Other Application…")), &QAction::triggered, this,
-                    [this] { runCommandLine(QStringLiteral("open-with")); });
+    const QHash<QString, Item> builtins = {
+        {QStringLiteral("open"), {QStringLiteral("Open"), true}},
+        {QStringLiteral("copy"), {QStringLiteral("Copy"), true}},
+        {QStringLiteral("cut"), {QStringLiteral("Cut"), true}},
+        {QStringLiteral("paste"), {QStringLiteral("Paste")}},
+        {QStringLiteral("rename"), {QStringLiteral("Rename…"), true}},
+        {QStringLiteral("trash"), {QStringLiteral("Move to Trash"), true}},
+        {QStringLiteral("copy-path"), {QStringLiteral("Copy Path"), true}},
+        {QStringLiteral("create-folder"), {QStringLiteral("New Folder…")}},
+        {QStringLiteral("create"), {QStringLiteral("New File…")}},
+        {QStringLiteral("terminal"), {QStringLiteral("Open Terminal Here")}},
+        {QStringLiteral("toggle-hidden"),
+         {m_options.showHidden ? QStringLiteral("Hide Hidden Files") : QStringLiteral("Show Hidden Files")}},
+        {QStringLiteral("properties"), {m_propertiesOpen ? QStringLiteral("Hide Properties") : QStringLiteral("Properties"), true}},
+    };
+    bool divide = false;
+    auto beforeItem = [&] {
+        if (std::exchange(divide, false) && !menu->isEmpty())
+            menu->addSeparator();
+    };
+    auto add = [&](const QString &label, const QString &command, std::function<void()> run = {}) {
+        beforeItem();
+        const QString keys = m_keys.keysFor(command);
+        QAction *item = menu->addAction(keys.isEmpty() ? label : label + u'\t' + keys);
+        if (!run)
+            run = [this, command] { runCommandLine(command); };
+        connect(item, &QAction::triggered, this, run);
+        return item;
+    };
+    // Fixed now, so a folder that changes under the open menu can't swap the file.
+    const QStringList paths = targets();
+    auto addAction = [&](const Action &action) {
+        // Labels are free text; a lone & would turn into a mnemonic underline.
+        QAction *item = add(QString(action.label).replace(u'&', QLatin1String("&&")), QStringLiteral("run-action ") + action.name,
+                            [this, name = action.name, paths] { runAction(name, paths); });
+        if (!action.icon.isEmpty()) {
+            const int size = menu->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, menu);
+            item->setIcon(actions::icon(action.icon, size, devicePixelRatioF(), Theme::p().text));
+            item->setIconVisibleInMenu(true);
         }
-        menu.addSeparator();
-        add(QStringLiteral("Copy"), QStringLiteral("copy"));
-        add(QStringLiteral("Cut"), QStringLiteral("cut"));
+        if (action.filesOnly)
+            item->setEnabled(std::none_of(paths.begin(), paths.end(), [](const QString &p) { return QFileInfo(p).isDir(); }));
+    };
+    const bool actionsApply = entry && !isChooser();
+    for (const QString &name : std::as_const(m_menu)) {
+        if (name == QLatin1String("|")) {
+            divide = true;
+        } else if (name == QLatin1String("actions")) {
+            for (const Action &action : std::as_const(m_actions))
+                if (actionsApply && !m_menu.contains(action.name))
+                    addAction(action);
+        } else if (name == QLatin1String("open-with")) {
+            if (entry && !entry->isDir) {
+                beforeItem();
+                addOpenWithMenu(menu, *entry);
+            }
+        } else if (const auto it = builtins.constFind(name); it != builtins.cend()) {
+            if (entry || !it->needsEntry)
+                add(it->label, name);
+        } else if (const Action *action = findAction(name); action && actionsApply) {
+            addAction(*action);
+        }
     }
-    add(QStringLiteral("Paste"), QStringLiteral("paste"));
-    menu.addSeparator();
-    if (e) {
-        add(QStringLiteral("Rename…"), QStringLiteral("rename"));
-        add(QStringLiteral("Move to Trash"), QStringLiteral("trash"));
-        add(QStringLiteral("Copy Path"), QStringLiteral("copy-path"));
-        menu.addSeparator();
+}
+
+void MainWindow::addOpenWithMenu(QMenu *menu, const FileEntry &entry) {
+    QMenu *with = menu->addMenu(QStringLiteral("Open With"));
+    QMimeDatabase db;
+    const auto apps = DesktopApps::instance().appsFor({db.mimeTypeForFile(entry.path).name()});
+    for (const DesktopApp &app : apps.mid(0, 12)) {
+        QAction *a = with->addAction(app.name);
+        const QString id = app.id;
+        connect(a, &QAction::triggered, this, [this, id] {
+            if (const DesktopApp *found = DesktopApps::instance().find(id))
+                openWith(*found, targets());
+        });
     }
-    add(QStringLiteral("New Folder…"), QStringLiteral("create-folder"));
-    add(QStringLiteral("New File…"), QStringLiteral("create"));
-    add(QStringLiteral("Open Terminal Here"), QStringLiteral("terminal"));
-    add(m_options.showHidden ? QStringLiteral("Hide Hidden Files") : QStringLiteral("Show Hidden Files"),
-        QStringLiteral("toggle-hidden"));
-    if (e) {
-        menu.addSeparator();
-        add(m_propertiesOpen ? QStringLiteral("Hide Properties") : QStringLiteral("Properties"), QStringLiteral("properties"));
+    with->addSeparator();
+    connect(with->addAction(QStringLiteral("Other Application…")), &QAction::triggered, this,
+            [this] { runCommandLine(QStringLiteral("open-with")); });
+}
+
+// Actions from scout.conf
+
+const Action *MainWindow::findAction(const QString &name) const {
+    const auto it = std::find_if(m_actions.begin(), m_actions.end(), [&](const Action &a) { return a.name == name; });
+    return it == m_actions.end() ? nullptr : &*it;
+}
+
+void MainWindow::defineAction(const Action &action) {
+    const auto it = std::find_if(m_actions.begin(), m_actions.end(), [&](const Action &a) { return a.name == action.name; });
+    if (it == m_actions.end())
+        m_actions.append(action);
+    else
+        *it = action;
+    // Keys mapped before the action existed show its label too.
+    m_keys.describe(QStringLiteral("run-action ") + action.name, action.label);
+    if (!action.icon.isEmpty() && !QFileInfo(action.icon).isReadable())
+        logging::warning(QStringLiteral("action %1: can't read the icon %2").arg(action.name, action.icon));
+}
+
+void MainWindow::runAction(const QString &name, const QStringList &paths) {
+    const Action *found = findAction(name);
+    if (!found) {
+        error(QStringLiteral("no action named %1").arg(name));
+        return;
     }
-    menu.exec(globalPos);
+    if (isChooser()) {
+        error(QStringLiteral("actions don't run in file dialogs"));
+        return;
+    }
+    const Action action = *found;
+    if (paths.isEmpty()) {
+        message(QStringLiteral("nothing selected for %1").arg(action.label));
+        return;
+    }
+    if (action.filesOnly && std::any_of(paths.begin(), paths.end(), [](const QString &p) { return QFileInfo(p).isDir(); })) {
+        error(QStringLiteral("%1 takes files, not folders").arg(action.label));
+        return;
+    }
+    if (!action.confirm) {
+        startAction(action, paths);
+        return;
+    }
+    QList<PickerItem> items;
+    for (const QString &p : paths) {
+        PickerItem item;
+        item.text = baseName(p);
+        item.icon = entryKind(statEntry(p));
+        if (parentDir(p) != m_cwd)
+            item.description = tilde(parentDir(p));
+        items << item;
+    }
+    confirm(action.label + u'?', plural(int(paths.size()), "item"), items, {}, QStringLiteral("run"),
+            [this, action, paths] { startAction(action, paths); },
+            [this, action] { message(QStringLiteral("%1 cancelled").arg(action.label)); });
+}
+
+void MainWindow::startAction(const Action &action, const QStringList &paths) {
+    logging::info(QStringLiteral("action %1 started on %2").arg(action.name, plural(int(paths.size()), "item")));
+    m_runningActions << action.label;
+    updateStatus();
+    launcher::run(action.command.first(), action.command.mid(1) + paths, m_cwd,
+                  [window = QPointer<MainWindow>(this), action](const launcher::RunResult &result) {
+                      if (window)
+                          window->finishAction(action, result);
+                  });
+}
+
+void MainWindow::finishAction(const Action &action, const launcher::RunResult &result) {
+    m_runningActions.removeOne(action.label);
+    updateStatus();
+    if (!result.started || result.crashed || result.exitCode != 0) {
+        const QString meta = !result.started ? QStringLiteral("didn't start")
+                             : result.crashed ? QStringLiteral("crashed")
+                                              : QStringLiteral("exit %1").arg(result.exitCode);
+        const QByteArray output = result.err.trimmed().isEmpty() ? result.out : result.err;
+        m_failure->setContent(QStringLiteral("%1 failed").arg(action.label), meta, QString::fromUtf8(output));
+        m_failure->show();
+        positionOverlays();
+        logging::error(QStringLiteral("action %1 failed (%2): %3").arg(action.name, meta, m_failure->lines().join(u'\n')));
+        return;
+    }
+    logging::info(QStringLiteral("action %1 finished").arg(action.name));
+    const QString text = QString::fromUtf8(result.out).trimmed();
+    if (!action.copyOutput) {
+        message(QStringLiteral("%1: done").arg(action.label), StatusBar::Level::Success);
+    } else if (result.outTruncated) {
+        message(QStringLiteral("%1: done, but it printed too much to copy").arg(action.label), StatusBar::Level::Warning);
+    } else if (text.isEmpty()) {
+        message(QStringLiteral("%1: done, but it printed nothing to copy").arg(action.label), StatusBar::Level::Warning);
+    } else if (isActiveWindow()) {
+        copyActionOutput(action.label, text);
+    } else {
+        // Wayland ignores clipboard changes from a window without focus.
+        m_pendingCopy = [this, label = action.label, text] { copyActionOutput(label, text); };
+        message(QStringLiteral("%1: done, copies when you return here").arg(action.label), StatusBar::Level::Success);
+    }
+}
+
+void MainWindow::copyActionOutput(const QString &label, const QString &text) {
+    setClipboardText(text);
+    const bool link = !text.contains(u'\n') &&
+                      (text.startsWith(QLatin1String("https://")) || text.startsWith(QLatin1String("http://")));
+    message(QStringLiteral("%1: %2 copied").arg(label, link ? QStringLiteral("link") : QStringLiteral("output")),
+            StatusBar::Level::Success);
 }
 
 void MainWindow::runFromKeys(const KeyMap::Result &result) {
@@ -2367,8 +2549,30 @@ void MainWindow::registerCommands() {
             return;
         }
         const QString command = config::mapCommand(c.args);
-        m_keys.bind(c.args.first(), command, command, m_loadingConfig);
+        const QStringList words = CommandRegistry::split(command);
+        const Action *action = words.value(0) == QLatin1String("run-action") ? findAction(words.value(1)) : nullptr;
+        m_keys.bind(c.args.first(), command, action ? action->label : command, m_loadingConfig);
     }, QStringLiteral("<keys> <command>"), true);
+    cmd(QStringLiteral("action"), QStringLiteral("Add a program to the right-click menu"), [this](const CommandContext &c) {
+        QString problem;
+        const Action action = actions::parse(c.args, &problem);
+        if (problem.isEmpty())
+            defineAction(action);
+        else
+            error(problem);
+    }, QStringLiteral("<name> <label> [options] <program>"), true);
+    cmd(QStringLiteral("menu"), QStringLiteral("Choose and order the right-click menu's items"), [this](const CommandContext &c) {
+        QSet<QString> names;
+        for (const Action &action : std::as_const(m_actions))
+            names.insert(action.name);
+        // The whole config was checked before it ran, and its actions may come after this line.
+        if (const QString problem = actions::checkMenu(c.args, names); !m_loadingConfig && !problem.isEmpty())
+            error(problem);
+        else
+            m_menu = c.args;
+    }, QStringLiteral("<items>"), true);
+    cmd(QStringLiteral("run-action"), QStringLiteral("Run an action from scout.conf on the selected files"),
+        [this](const CommandContext &c) { runAction(c.args.value(0), targets()); }, QStringLiteral("<name>"), true);
     cmd(QStringLiteral("unmap"), QStringLiteral("Remove a key binding"),
         [this](const CommandContext &c) { m_keys.unbind(c.args.value(0)); }, QStringLiteral("<keys>"), true);
 }

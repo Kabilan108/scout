@@ -350,6 +350,7 @@ QToolTip { background: %5; color: %2; border: 1px solid %1; padding: 4px; }
 QMenu { background: %5; color: %2; border: 1px solid %1; padding: 4px; }
 QMenu::item { padding: 4px 18px; border-radius: 4px; }
 QMenu::item:selected { background: %6; }
+QMenu::item:disabled { color: %7; background: transparent; }
 QMenu::separator { height: 1px; background: %1; margin: 4px 6px; }
 QSplitter::handle { background: %1; }
 )")

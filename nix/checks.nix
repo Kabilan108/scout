@@ -27,6 +27,29 @@ let
               font-size = 11.5;
               editor = "code --wait";
             };
+            actions = {
+              nas = {
+                label = "Send to NAS";
+                command = [
+                  "send-to-nas"
+                  "My Share"
+                ];
+              };
+              share = {
+                label = "Share";
+                command = "share-pagebin --ttl 7d";
+                icon = ../data/icons/hicolor/48x48/apps/scout.png;
+                filesOnly = true;
+                confirm = true;
+                copyOutput = true;
+              };
+            };
+            menu = [
+              "open"
+              "|"
+              "nas"
+              "actions"
+            ];
             bookmarks = {
               w = "~/work";
               s = "~/My Stuff";
@@ -62,6 +85,9 @@ let
       "set font-size 11.5"
       "set hidden true"
       "set sort modified"
+      "action nas 'Send to NAS' send-to-nas 'My Share'"
+      "action share Share --icon ${../data/icons/hicolor/48x48/apps/scout.png} --files-only --confirm --copy-output share-pagebin --ttl 7d"
+      "menu open | nas actions"
       "map gs cd '~/My Stuff'"
       "map gw cd ~/work"
       "map <C-e> 'set editor '\\''nvim -p'\\'''"

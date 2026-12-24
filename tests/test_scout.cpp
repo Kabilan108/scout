@@ -1,3 +1,4 @@
+#include "actions.h"
 #include "clipboard.h"
 #include "commands.h"
 #include "config.h"
@@ -153,6 +154,45 @@ private:
         return e ? e->name : QString();
     }
 
+    // Opens the real context menu on `row` and hands it to `use`.
+    static void withContextMenu(MainWindow &w, int row, const std::function<void(QMenu *)> &use) {
+        bool ran = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (menu) {
+                use(menu);
+                ran = true;
+                menu->close();
+            }
+        });
+        emit w.currentView()->contextMenuRequested(row, w.mapToGlobal(QPoint(20, 20)));
+        QVERIFY(ran);
+    }
+
+    // Labels without keys; "|" for dividers.
+    static QStringList menuLabels(MainWindow &w, int row) {
+        QStringList labels;
+        withContextMenu(w, row, [&](QMenu *menu) {
+            for (const QAction *a : menu->actions())
+                labels << (a->isSeparator() ? QStringLiteral("|") : a->text().section(u'\t', 0, 0));
+        });
+        return labels;
+    }
+
+    static int rowOf(MainWindow &w, const QString &name) {
+        for (int i = 0; i < w.currentModel()->rowCount(); ++i)
+            if (w.currentModel()->entry(i)->name == name)
+                return i;
+        return -1;
+    }
+
+    QString script(const QString &name, const QByteArray &body) {
+        const QString path = m_root.path() + QStringLiteral("/bin/") + name;
+        writeFile(path, "#!/bin/sh\n" + body);
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        return path;
+    }
+
     int m_trees = 0;
     QList<QStringList> m_launches;
 
@@ -170,6 +210,10 @@ private slots:
             if (program.startsWith(m_root.path() + u'/'))
                 return QProcess::startDetached(program, args, dir);
             return true;
+        });
+        launcher::setRunFilter([this](const QString &program, const QStringList &args, const QString &) {
+            m_launches << (QStringList{program} + args);
+            return program.startsWith(m_root.path() + u'/');
         });
     }
 
@@ -2202,6 +2246,268 @@ private slots:
         QVERIFY(QFile::remove(conf));
     }
 
+    void configChecksActionsAndMenus() {
+        MainWindow w(m_root.path(), false);
+        auto check = [&](const QString &text) { return config::analyze(text, w.commands(), w.defaultKeys()); };
+        // Lines may name actions that come later.
+        ConfigReport r = check(QStringLiteral("menu open | nas | actions\nmap bs run-action nas\naction nas 'Send to NAS' --confirm send 'My Share'\n"));
+        QCOMPARE(r.errors, QStringList());
+        QCOMPARE(r.notes, QStringList());
+        r = check(QStringLiteral("action\n"
+                                 "action a\n"
+                                 "action copy Copy cp\n"
+                                 "action b B --loud x\n"
+                                 "action c C --icon share.svg x\n"
+                                 "action d D --confirm\n"
+                                 "action e E x\n"
+                                 "action e E y\n"
+                                 "menu open nope\n"
+                                 "menu open copy open\n"
+                                 "map bn run-action nope\n"
+                                 "menu open\n"
+                                 "menu copy\n"));
+        QCOMPARE(r.errors, (QStringList{
+                               QStringLiteral("line 1: action needs <name> <label> [options] <program>"),
+                               QStringLiteral("line 2: action a needs a label after its name"),
+                               QStringLiteral("line 3: action copy: that name belongs to a built-in menu item"),
+                               QStringLiteral("line 4: action b: unknown option --loud"),
+                               QStringLiteral("line 5: action c: --icon needs an image path starting with / or ~/"),
+                               QStringLiteral("line 6: action d needs a program to run"),
+                               QStringLiteral("line 8: action e is already defined on line 7"),
+                               QStringLiteral("line 9: menu: no item or action named nope"),
+                               QStringLiteral("line 10: menu lists open twice"),
+                               QStringLiteral("line 11: map bn: no action named nope"),
+                           }));
+        QCOMPARE(r.notes, (QStringList{
+                              QStringLiteral("line 13: menu replaces the one on line 12"),
+                              QStringLiteral("line 13: menu leaves out e; list them or add `actions`"),
+                          }));
+        QString problem;
+        const Action a = actions::parse(CommandRegistry::split(QStringLiteral("x 'My X' --icon ~/x.svg --files-only --copy-output ~/bin/x --confirm ~/y")), &problem);
+        QCOMPARE(problem, QString());
+        QCOMPARE(a.icon, QDir::homePath() + QStringLiteral("/x.svg"));
+        QVERIFY(a.filesOnly && a.copyOutput && !a.confirm); // options end where the program starts
+        QCOMPARE(a.command, (QStringList{QDir::homePath() + QStringLiteral("/bin/x"), QStringLiteral("--confirm"), QDir::homePath() + QStringLiteral("/y")}));
+    }
+
+    void contextMenuFollowsTheConfig() {
+        const QString base = makeTree();
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        const int file = rowOf(w, QStringLiteral("file2.txt")), folder = rowOf(w, QStringLiteral("alpha"));
+        const QStringList before = {QStringLiteral("Open"), QStringLiteral("Open With"), QStringLiteral("|"), QStringLiteral("Copy"),
+                                    QStringLiteral("Cut"), QStringLiteral("Paste"), QStringLiteral("|"), QStringLiteral("Rename…"),
+                                    QStringLiteral("Move to Trash"), QStringLiteral("Copy Path"), QStringLiteral("|"),
+                                    QStringLiteral("New Folder…"), QStringLiteral("New File…"), QStringLiteral("Open Terminal Here"),
+                                    QStringLiteral("Show Hidden Files"), QStringLiteral("|"), QStringLiteral("Properties")};
+        QCOMPARE(menuLabels(w, file), before);
+        QCOMPARE(menuLabels(w, -1), (QStringList{QStringLiteral("Paste"), QStringLiteral("|"), QStringLiteral("New Folder…"),
+                                                 QStringLiteral("New File…"), QStringLiteral("Open Terminal Here"),
+                                                 QStringLiteral("Show Hidden Files")}));
+
+        const QString svg = m_root.path() + QStringLiteral("/share.svg");
+        writeFile(svg, "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='currentColor' d='M2 2h20v20H2z'/></svg>");
+        w.runCommandLine(QStringLiteral("map bs run-action share"));
+        w.runCommandLine(QStringLiteral("action share 'Share & go' --files-only --icon %1 share-it").arg(svg));
+        w.runCommandLine(QStringLiteral("action nas 'Send to NAS' send-it"));
+        QCOMPARE(w.keymap()->binding(QStringLiteral("bs"))->description, QStringLiteral("Share & go"));
+        QCOMPARE(menuLabels(w, file).mid(0, 6), (QStringList{QStringLiteral("Open"), QStringLiteral("Open With"), QStringLiteral("|"),
+                                                             QStringLiteral("Share && go"), QStringLiteral("Send to NAS"), QStringLiteral("|")}));
+        QVERIFY(!menuLabels(w, -1).contains(QStringLiteral("Send to NAS")));
+        withContextMenu(w, file, [](QMenu *menu) {
+            QVERIFY(menu->actions()[3]->isEnabled());
+            QVERIFY(menu->actions()[3]->text().endsWith(QStringLiteral("\tbs")));
+            const QImage image = menu->actions()[3]->icon().pixmap(16).toImage();
+            QCOMPARE(image.pixelColor(image.rect().center()).rgb(), Theme::p().text.rgb());
+            QVERIFY(menu->actions()[4]->icon().isNull());
+        });
+        withContextMenu(w, folder, [](QMenu *menu) {
+            QCOMPARE(menu->actions()[2]->text().section(u'\t', 0, 0), QStringLiteral("Share && go"));
+            QVERIFY(!menu->actions()[2]->isEnabled());
+            QVERIFY(menu->actions()[3]->isEnabled());
+        });
+
+        // Placed by name, the rest through `actions`, stray dividers dropped.
+        w.runCommandLine(QStringLiteral("menu | nas | open-with | | copy actions |"));
+        QCOMPARE(menuLabels(w, folder), (QStringList{QStringLiteral("Send to NAS"), QStringLiteral("|"), QStringLiteral("Copy"), QStringLiteral("Share && go")}));
+        w.runCommandLine(QStringLiteral("menu bogus"));
+        QCOMPARE(w.statusBar()->message(), QStringLiteral("menu: no item or action named bogus"));
+        QCOMPARE(menuLabels(w, folder).size(), 4);
+
+        // The palette finds actions by label.
+        key(w, Qt::Key_K, Qt::ControlModifier);
+        keys(w, QStringLiteral("send to nas"));
+        QCOMPARE(w.picker()->items().first().description, QStringLiteral("run-action nas"));
+        key(w, Qt::Key_Escape);
+        w.setChooser(ChooserRequest{}, [](const ChooserResult &) {});
+        QCOMPARE(menuLabels(w, folder), QStringList{QStringLiteral("Copy")});
+        for (const char *query : {"run-action", "send to nas", "share"}) {
+            key(w, Qt::Key_K, Qt::ControlModifier);
+            keys(w, QLatin1String(query));
+            for (const PickerItem &item : w.picker()->items())
+                QVERIFY2(!item.description.startsWith(QLatin1String("run-action")), qPrintable(item.description));
+            key(w, Qt::Key_Escape);
+        }
+    }
+
+    void actionIconsKeepTheirColors() {
+        const QString svg = m_root.path() + QStringLiteral("/colors.svg");
+        writeFile(svg, "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 1'><path fill='#f00' d='M0 0h1v1H0z'/><path fill='#00f' d='M1 0h1v1H1z'/></svg>");
+        const QImage image = actions::icon(svg, 16, 2, Qt::white).pixmap(QSize(16, 16), 2.0).toImage();
+        QCOMPARE(image.width(), 32);
+        QCOMPARE(image.pixelColor(4, image.height() / 2), QColor(Qt::red));
+        QCOMPARE(image.pixelColor(28, image.height() / 2), QColor(Qt::blue));
+        QVERIFY(actions::icon(m_root.path() + QStringLiteral("/none.svg"), 16, 1, Qt::white).isNull());
+    }
+
+    void actionsRunOnTheSelection() {
+        const QString base = makeTree();
+        const QString odd = base + QStringLiteral("/$(touch pwned) 'a' \"b\".txt");
+        writeFile(odd);
+        const QString seen = m_root.path() + QStringLiteral("/seen");
+        const QString show = script(QStringLiteral("show"), "pwd > '" + seen.toUtf8() + "'; printf '%s\\n' \"$@\" >> '" + seen.toUtf8() + "'\n");
+        MainWindow w(base, false);
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        QTRY_VERIFY(w.isIdle());
+        w.runCommandLine(QStringLiteral("action show Show %1 'two words'").arg(show));
+        w.marks()->add({odd, base + QStringLiteral("/alpha")});
+        w.runCommandLine(QStringLiteral("run-action show"));
+        QTRY_COMPARE(w.statusBar()->message(), QStringLiteral("Show: done"));
+        const QStringList got = readAll(seen).split(u'\n', Qt::SkipEmptyParts);
+        QCOMPARE(QFileInfo(got.value(0)).canonicalFilePath(), QFileInfo(base).canonicalFilePath());
+        QCOMPARE(got.value(1), QStringLiteral("two words"));
+        QCOMPARE(QSet<QString>(got.begin() + 2, got.end()), (QSet<QString>{odd, base + QStringLiteral("/alpha")}));
+        QVERIFY(!QFile::exists(base + QStringLiteral("/pwned")));
+
+        // The menu's action keeps the file it was opened on, though the row now holds another.
+        w.marks()->clear();
+        QFile::remove(seen);
+        withContextMenu(w, rowOf(w, QStringLiteral("file2.txt")), [&](QMenu *menu) {
+            QVERIFY(QFile::rename(base + QStringLiteral("/file2.txt"), base + QStringLiteral("/zz.txt")));
+            w.currentModel()->reload();
+            QTRY_COMPARE(rowOf(w, QStringLiteral("file2.txt")), -1);
+            QTRY_VERIFY(currentName(w) != QLatin1String("file2.txt"));
+            for (QAction *a : menu->actions())
+                if (a->text() == QLatin1String("Show"))
+                    a->trigger();
+        });
+        QTRY_VERIFY(readAll(seen).endsWith(QStringLiteral("/file2.txt\n")));
+        QTRY_COMPARE(launcher::runningCount(), 0);
+        QVERIFY(QFile::rename(base + QStringLiteral("/zz.txt"), base + QStringLiteral("/file2.txt")));
+        w.marks()->add({base + QStringLiteral("/alpha")});
+
+        // --files-only refuses the folder, and --confirm waits for y.
+        QFile::remove(seen);
+        w.runCommandLine(QStringLiteral("action show Show --files-only --confirm %1").arg(show));
+        w.runCommandLine(QStringLiteral("run-action show"));
+        QCOMPARE(w.statusBar()->message(), QStringLiteral("Show takes files, not folders"));
+        w.marks()->clear();
+        w.marks()->add({base + QStringLiteral("/file2.txt")});
+        w.runCommandLine(QStringLiteral("run-action show"));
+        QCOMPARE(w.picker()->header(), QStringLiteral("Show?"));
+        keys(w, QStringLiteral("n"));
+        QCOMPARE(w.statusBar()->message(), QStringLiteral("Show cancelled"));
+        QCOMPARE(launcher::runningCount(), 0);
+        w.runCommandLine(QStringLiteral("run-action show"));
+        keys(w, QStringLiteral("y"));
+        QCOMPARE(launcher::runningCount(), 1);
+        QTRY_VERIFY(readAll(seen).endsWith(QStringLiteral("/file2.txt\n")));
+        QTRY_COMPARE(launcher::runningCount(), 0);
+    }
+
+    void actionOutputIsCopied() {
+        const QString base = makeTree();
+        MainWindow w(base, false);
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        QTRY_VERIFY(w.isIdle());
+        const QString link = script(QStringLiteral("link"), "echo https://example.com/a\n");
+        w.runCommandLine(QStringLiteral("action link Link --copy-output %1").arg(link));
+        w.runCommandLine(QStringLiteral("run-action link"));
+        QTRY_COMPARE(w.statusBar()->message(), QStringLiteral("Link: link copied"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("https://example.com/a"));
+
+        // In another window the copy waits until this one is active again.
+        QGuiApplication::clipboard()->setText(QStringLiteral("mine"));
+        QWidget other;
+        other.show();
+        other.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        w.runCommandLine(QStringLiteral("run-action link"));
+        QTRY_COMPARE(w.statusBar()->message(), QStringLiteral("Link: done, copies when you return here"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("mine"));
+        w.activateWindow();
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("https://example.com/a"));
+
+        w.runCommandLine(QStringLiteral("action quiet Quiet --copy-output %1").arg(script(QStringLiteral("quiet"), "exit 0\n")));
+        w.runCommandLine(QStringLiteral("run-action quiet"));
+        QTRY_COMPARE(w.statusBar()->message(), QStringLiteral("Quiet: done, but it printed nothing to copy"));
+        w.runCommandLine(QStringLiteral("action loud Loud --copy-output %1").arg(script(QStringLiteral("loud"), "echo text; head -c 1100000 /dev/zero | tr '\\0' ' '\n")));
+        w.runCommandLine(QStringLiteral("run-action loud"));
+        QTRY_COMPARE(w.statusBar()->message(), QStringLiteral("Loud: done, but it printed too much to copy"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("https://example.com/a"));
+    }
+
+    void failedActionsShowACard() {
+        const QString base = makeTree();
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        const QString fail = script(QStringLiteral("fail"), "echo unrelated\nfor i in 1 2 3 4 5 6; do echo step $i >&2; done\nprintf '\\033[31mno route\\033[0m\\n' >&2\nexit 3\n");
+        w.runCommandLine(QStringLiteral("action fail Send %1").arg(fail));
+        w.runCommandLine(QStringLiteral("run-action fail"));
+        QTRY_VERIFY(w.failureCard()->isVisible());
+        QCOMPARE(w.failureCard()->title(), QStringLiteral("Send failed"));
+        QCOMPARE(w.failureCard()->lines(), (QStringList{QStringLiteral("step 2"), QStringLiteral("step 3"), QStringLiteral("step 4"),
+                                                        QStringLiteral("step 5"), QStringLiteral("step 6"), QStringLiteral("no route")}));
+        QVERIFY(w.rect().contains(w.failureCard()->geometry()));
+        // A stray escape stays on its line, and a long line keeps its end.
+        w.failureCard()->setContent(QStringLiteral("t"), {}, QStringLiteral("odd \x1b]name\n") + QString(500, u'x') + QStringLiteral(" permission denied"));
+        QCOMPARE(w.failureCard()->lines().size(), 2);
+        QVERIFY(w.failureCard()->lines().last().endsWith(QStringLiteral("x permission denied")));
+        w.resize(240, 200);
+        QVERIFY(w.failureCard()->width() <= w.width());
+        w.failureCard()->grab();
+        // Esc closes the card before it touches the marks.
+        w.marks()->add({base + QStringLiteral("/file2.txt")});
+        key(w, Qt::Key_Escape);
+        QVERIFY(!w.failureCard()->isVisible());
+        QCOMPARE(w.marks()->size(), 1);
+
+        launcher::setRunFilter({});
+        const auto restore = qScopeGuard([this] {
+            launcher::setRunFilter([this](const QString &program, const QStringList &args, const QString &) {
+                m_launches << (QStringList{program} + args);
+                return program.startsWith(m_root.path() + u'/');
+            });
+        });
+        w.runCommandLine(QStringLiteral("action gone Gone scout-no-such-program"));
+        w.runCommandLine(QStringLiteral("run-action gone"));
+        QVERIFY(w.failureCard()->isVisible());
+        QCOMPARE(w.failureCard()->lines(), QStringList{QStringLiteral("scout-no-such-program isn't on scout's PATH")});
+    }
+
+    void actionsOutliveTheirWindow() {
+        const QString base = makeTree();
+        const QString go = base + QStringLiteral("/go"), done = base + QStringLiteral("/done");
+        const QString slow = script(QStringLiteral("slow"), "while [ ! -e \"$1\" ]; do sleep 0.05; done\necho out\necho err >&2\ntouch \"$2\"\n");
+        auto *w = new MainWindow(base, false);
+        w->show();
+        QTRY_VERIFY(w->isIdle());
+        w->runCommandLine(QStringLiteral("action slow Slow %1 %2 %3").arg(slow, go, done));
+        w->runCommandLine(QStringLiteral("run-action slow"));
+        QCOMPARE(launcher::runningCount(), 1);
+        delete w;
+        QVERIFY(!QFile::exists(done));
+        writeFile(go);
+        QTRY_VERIFY(QFile::exists(done));
+        QTRY_COMPARE(launcher::runningCount(), 0);
+    }
+
     void logWritesLinesAndRotates() {
         const QString path = m_root.path() + QStringLiteral("/log-rotate/scout.log");
         QVERIFY(logging::open(path, 4096));
@@ -2338,7 +2644,7 @@ private slots:
         r = build();
         QVERIFY2(r.startsWith(QStringLiteral("````text\n")) && r.endsWith(QStringLiteral("\n````\n")), qPrintable(r));
         QVERIFY2(r.contains(QStringLiteral("\nplatform: wayland, xcb at the last start in scout.log\n")), qPrintable(r));
-        QVERIFY2(r.contains(QStringLiteral("\nconfig: ~/.config/scout/scout.conf\n1 error, 1 override\n  line 1: unknown command bogus\n\n")),
+        QVERIFY2(r.contains(QStringLiteral("\nconfig: ~/.config/scout/scout.conf\n1 error, 1 note\n  line 1: unknown command bogus\n\n")),
                  qPrintable(r));
         QVERIFY2(r.contains(QStringLiteral("\nlog: ~/.local/state/scout/scout.log, last 50 lines\n")), qPrintable(r));
         QVERIFY(r.contains(QStringLiteral("] I filler 12\n")));

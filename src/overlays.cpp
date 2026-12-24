@@ -9,6 +9,8 @@
 #include <QHash>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRegularExpression>
+#include <QTextLayout>
 #include <QWheelEvent>
 
 namespace {
@@ -869,3 +871,84 @@ void PropertiesShelf::paintEvent(QPaintEvent *) {
         y += lh;
     }
 }
+
+void FailureCard::setContent(const QString &title, const QString &meta, const QString &output) {
+    static const QRegularExpression escapes(QStringLiteral("\x1b(\\[[0-9;?]*[ -/]*[@-~]|\\][^\x07\x1b\r\n]*(\x07|\x1b\\\\)?)"));
+    static const QRegularExpression breaks(QStringLiteral("[\r\n]+"));
+    static const QRegularExpression controls(QStringLiteral("[\\x00-\\x1f\\x7f]"));
+    constexpr int kLines = 6, kLineLength = 400;
+    m_title = title;
+    m_meta = meta;
+    m_lines.clear();
+    for (QString line : QString(output).remove(escapes).split(breaks)) {
+        line = line.replace(controls, QStringLiteral(" ")).trimmed();
+        if (line.size() > kLineLength) {
+            line = line.right(kLineLength);
+            if (line.front().isLowSurrogate())
+                line.removeFirst();
+            line.prepend(u'…');
+        }
+        if (!line.isEmpty())
+            m_lines << line;
+    }
+    m_lines = m_lines.mid(std::max<qsizetype>(0, m_lines.size() - kLines));
+    if (m_lines.isEmpty())
+        m_lines << QStringLiteral("It printed no error message.");
+    update();
+}
+
+QStringList FailureCard::wrapped(int width) const {
+    QStringList out;
+    for (const QString &line : m_lines) {
+        QTextLayout layout(line, Theme::instance().font());
+        QTextOption option;
+        option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        for (QTextLine l = layout.createLine(); l.isValid(); l = layout.createLine()) {
+            l.setLineWidth(std::max(1, width));
+            out << line.mid(l.textStart(), l.textLength());
+        }
+        layout.endLayout();
+    }
+    return out;
+}
+
+QSize FailureCard::preferredSize(int maxWidth, int maxHeight) const {
+    const QMargins shadow = card::shadowMargins();
+    const int bodyWidth = std::max(1, std::min(520, maxWidth - shadow.left() - shadow.right()));
+    const int text = int(wrapped(bodyWidth - 2 * card::padding()).size()) * lineHeight();
+    const int height = card::headerHeight() + text + card::footerHeight();
+    return {bodyWidth + shadow.left() + shadow.right(), std::min(height + shadow.top() + shadow.bottom(), maxHeight)};
+}
+
+void FailureCard::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    const QRect body = bodyRect();
+    card::paintFrame(p, body);
+    const Palette &pal = Theme::p();
+    const QFont font = Theme::instance().font();
+    const QFontMetrics fm(font);
+    p.setFont(font);
+    const int pad = card::padding();
+    const QRect inner = body.adjusted(pad, 0, -pad, 0);
+    const int metaWidth = fm.horizontalAdvance(m_meta);
+    const QRect header(inner.left(), body.top() + 2, inner.width(), card::headerHeight() - 4);
+    p.setPen(pal.subtext);
+    p.drawText(header, Qt::AlignVCenter | Qt::AlignRight, m_meta);
+    p.setPen(pal.red);
+    p.drawText(header, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_title, Qt::ElideRight, header.width() - metaWidth - 16));
+
+    const int top = body.top() + card::headerHeight();
+    const int room = std::max(0, (body.bottom() + 1 - card::footerHeight() - top) / lineHeight());
+    const QStringList lines = wrapped(inner.width());
+    // The end of the output says what went wrong, so a short card drops the start.
+    const QStringList shown = lines.mid(std::max<qsizetype>(0, lines.size() - room));
+    p.setPen(pal.text);
+    for (int i = 0; i < shown.size(); ++i)
+        p.drawText(QRect(inner.left(), top + i * lineHeight(), inner.width(), lineHeight()), Qt::AlignVCenter | Qt::AlignLeft, shown[i]);
+    card::paintHint(p, QRect(inner.left(), body.bottom() - card::footerHeight(), inner.width(), card::footerHeight()),
+                    QStringLiteral("Esc close"));
+}
+
+void FailureCard::mousePressEvent(QMouseEvent *) { emit clicked(); }
