@@ -6,7 +6,7 @@ naturalSortAndSizes	C2
 commandLineSplitting	C3	
 clipboardEncoding	C4	
 desktopExecExpansion	C4	
-fileOperations	C1	
+fileOperations	C1	scout-core:fileops::tests::file_operations
 textPreviewsShowLineNumbers	U3	
 switchingHighlightedPreviewsIsSafe	U3	
 pdfPreviewRendersWithoutWritingFiles	C5	
@@ -20,10 +20,10 @@ paletteMarksKeysFromConfig	U1
 filterFindAndCommands	U1	
 themeSwitchRepaintsColumns	APP	
 textMeetsContrastInEveryTheme	C3	
-deleteNeverFollowsSymlinks	C1	
-symlinkAliasCannotCopyIntoItself	C1	
-renamesNeverReplace	C1	
-failedCopyLeavesNothingBehind	C1	
+deleteNeverFollowsSymlinks	C1	scout-core:fileops::tests::delete_never_follows_symlinks, scout-core:fileops::tests::faults::delete_is_not_redirected_by_a_swapped_folder
+symlinkAliasCannotCopyIntoItself	C1	scout-core:fileops::tests::symlink_alias_cannot_copy_into_itself
+renamesNeverReplace	C1	scout-core:fileops::tests::renames_never_replace
+failedCopyLeavesNothingBehind	C1	scout-core:fileops::tests::failed_copy_leaves_nothing_behind
 mimeRemovalOnlyAffectsLowerLevels	C4	
 filterKeepsRememberedCursor	APP	
 nameMatcherTakesSubstringsAndGlobs	C2	
@@ -33,23 +33,23 @@ paletteMergesHelpAndRunsArguments	U1
 keyMapSheetFollowsTheBindings	U2	
 propertiesShelfFollowsTheCursor	U3	
 tabsShowEvenWhenThereIsOne	U4	
-crossDeviceMoveCopiesThenRemoves	C1	
-unreadableFolderCopyCleansUp	C1	
+crossDeviceMoveCopiesThenRemoves	C1	scout-core:fileops::tests::cross_device_move_copies_then_removes
+unreadableFolderCopyCleansUp	C1	scout-core:fileops::tests::unreadable_folder_copy_cleans_up
 dropCopiesIntoFolder	U5	
 tabsKeepTheirOwnPlace	U4	
 whichKeySkipsCountsAndFitsSmallWindows	U2	
 visualModeMarksARange	U4	
 visualModeSurvivesRandomUse	U4	
-undoTrashMoveRenameAndCopy	C1	
-undoDoesNotReplaceANewFile	C1	
-restoreFromTrashFolder	C1	
-renameAllHandlesSwapsAndRefusesCollisions	C1	
+undoTrashMoveRenameAndCopy	C1	scout-core:undo::tests::undo_trash_move_rename_and_copy
+undoDoesNotReplaceANewFile	C1	scout-core:undo::tests::undo_does_not_replace_a_new_file
+restoreFromTrashFolder	C1	scout-core:fileops::tests::trashing::restore_from_trash_folder
+renameAllHandlesSwapsAndRefusesCollisions	C1	scout-core:fileops::tests::rename_all_handles_swaps_and_refuses_collisions
 bulkRenameThroughEditor	U4	
 bulkRenameRunsEditorInTerminal	U4	
-crossDeviceMoveKeepsLateArrivals	C1	
-undoLeavesReplacedFilesAlone	C1	
-bulkRenameKeepsCarriageReturnNames	C1	
-crossDeviceMoveJudgesHardLinksByName	C1	
+crossDeviceMoveKeepsLateArrivals	C1	scout-core:fileops::tests::faults::cross_device_move_keeps_late_arrivals
+undoLeavesReplacedFilesAlone	C1	scout-core:undo::tests::undo_leaves_replaced_files_alone
+bulkRenameKeepsCarriageReturnNames	C1	scout-core:bulk_rename::tests::bulk_rename_keeps_carriage_return_names
+crossDeviceMoveJudgesHardLinksByName	C1	scout-core:fileops::tests::cross_device_move_judges_hard_links_by_name
 chooserOpenSaveAndFolders	U6	
 portalOptionsAndResults	C6	
 goKeysAndRemovedBindings	APP	

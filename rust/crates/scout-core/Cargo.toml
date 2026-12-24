@@ -5,9 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-
+jiff = "0.2"
+rustix = { version = "1", features = ["fs", "process", "try_close"] }
 
 [dev-dependencies]
+landlock = "0.4"
+rustix = { version = "1", features = ["fs", "process", "mount", "thread", "time", "try_close"] }
 serde_json.workspace = true
 tempfile.workspace = true
 

@@ -1,0 +1,101 @@
+//! Deletes trees, and the source of a move that had to copy.
+
+use std::ffi::OsStr;
+use std::os::fd::BorrowedFd;
+use std::path::Path;
+
+use rustix::fs::{AtFlags, unlinkat};
+use rustix::io::Errno;
+
+use super::copy::Copied;
+use super::run::{Run, Step};
+use super::sys::{self, Place, Stat};
+use super::walk::{Outcome, Visit, Visitor, walk};
+
+#[derive(Clone, Copy)]
+pub(super) enum Which<'a> {
+    /// What the user asked to delete. The only kind that can be cancelled.
+    Everything,
+    /// Only what was copied and hasn't changed since, so that anything added or edited meanwhile survives.
+    Copied(&'a Copied),
+    /// An unfinished copy of scout's own, whose folders may already have restrictive modes.
+    Staged,
+}
+
+/// False if anything is left. The errors have been reported.
+pub(super) fn remove(run: &Run<'_>, top: &Place, which: Which<'_>) -> bool {
+    walk(top, &mut Remover { run, which, levels: Vec::new() })
+}
+
+struct Remover<'a> {
+    run: &'a Run<'a>,
+    which: Which<'a>,
+    /// The ids in `Copied` of the folders the walk is in.
+    levels: Vec<usize>,
+}
+
+impl Remover<'_> {
+    fn failed(&self, path: &Path, error: Errno) -> Outcome {
+        self.run.os_error(path, error);
+        Outcome::Failed
+    }
+
+    fn unlink(&self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path, flags: AtFlags) -> Outcome {
+        match unlinkat(parent, name, flags) {
+            Ok(()) => Outcome::Ok,
+            Err(error) => self.failed(path, error),
+        }
+    }
+}
+
+impl Visitor for Remover<'_> {
+    fn visit(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Visit {
+        if matches!(self.which, Which::Everything) && self.run.cancelled() {
+            return Visit::Done(Outcome::Stop);
+        }
+        self.run.step(Step::Remove, path);
+        let stat = match Stat::at(parent, name) {
+            Ok(stat) => stat,
+            Err(error) => return Visit::Done(self.failed(path, error)),
+        };
+        let mut id = 0;
+        if let Which::Copied(copied) = self.which {
+            let Some(found) = copied.unchanged(self.levels.last().copied().unwrap_or(0), name, &stat) else {
+                self.run.error(path, "changed during the move, so it was left in place");
+                return Visit::Done(Outcome::Failed);
+            };
+            id = found;
+        }
+        if !stat.is_folder() {
+            return Visit::Done(self.unlink(parent, name, path, AtFlags::empty()));
+        }
+        self.run.step(Step::Open, path);
+        let opened = match self.which {
+            Which::Staged => sys::open_own_folder(parent, name),
+            Which::Everything | Which::Copied(_) => sys::open_folder(parent, name),
+        };
+        match opened.and_then(|folder| Ok((Stat::of(&folder)?, folder))) {
+            Ok((opened, folder)) if opened.same_file(&stat) => {
+                self.levels.push(id);
+                Visit::Enter(folder, opened)
+            }
+            Ok(_) => {
+                self.run.error(path, "changed while deleting");
+                Visit::Done(Outcome::Failed)
+            }
+            Err(error) => Visit::Done(self.failed(path, error)),
+        }
+    }
+
+    fn leave(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path, ok: bool) -> Outcome {
+        self.levels.pop();
+        if !ok {
+            return Outcome::Failed;
+        }
+        self.unlink(parent, name, path, AtFlags::REMOVEDIR)
+    }
+
+    fn error(&mut self, path: &Path, error: Errno) {
+        self.run.os_error(path, error);
+    }
+}
