@@ -1,0 +1,14 @@
+  <interface name="org.freedesktop.FileManager1">
+    <method name="ShowFolders">
+      <arg name="uris" type="as" direction="in"/>
+      <arg name="startupId" type="s" direction="in"/>
+    </method>
+    <method name="ShowItems">
+      <arg name="uris" type="as" direction="in"/>
+      <arg name="startupId" type="s" direction="in"/>
+    </method>
+    <method name="ShowItemProperties">
+      <arg name="uris" type="as" direction="in"/>
+      <arg name="startupId" type="s" direction="in"/>
+    </method>
+  </interface>
