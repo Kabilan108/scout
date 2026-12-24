@@ -5,9 +5,17 @@ see. It gets XDG dirs of its own, so the user's desktop, config, state and trash
 stay untouched. Unit tests run offscreen and miss real Wayland input, drawing
 and D-Bus activation. Use these scripts for those.
 
-Run them inside `nix develop`, which provides sway, grim, wtype, dbus and the
-portal. Output lands in `~/.cache/scout-harness` (`$SCOUT_HARNESS_DIR`):
-screenshots in `out/`, scout's log in `xdg/state/scout/scout.log`.
+Run them inside `nix develop`, which provides sway, grim, dbus and the portal.
+Output lands in `~/.cache/scout-harness` (`$SCOUT_HARNESS_DIR`): screenshots in
+`out/`, scout's log in `xdg/state/scout/scout.log`, sway's log in `run/`. Give
+each run its own `SCOUT_HARNESS_DIR` and any number can go side by side.
+
+| Variable | Meaning |
+| --- | --- |
+| `SCOUT_HARNESS_DIR` | where everything goes; one per run |
+| `SCOUT_HARNESS_RENDERER` | `cpu` (default): sway draws with pixman, and Rune gets `RUNE_CPU_FIRST=only`. `gpu`: sway draws with GLES on the graphics card, so Rune gets a real GPU surface. Refuses to run if sway only finds a software renderer. |
+| `SCOUT_HARNESS_LIMIT` | how long a step waits for the screen, in ms (8000) |
+| `SCOUT_HARNESS_INPUT` | a `harness-input` binary to use instead of the one nix builds |
 
 ## Which script
 
@@ -16,6 +24,7 @@ screenshots in `out/`, scout's log in `xdg/state/scout/scout.log`.
 | Anything the user sees: keys, prompts, popups, previews, colors, layout | `ui-tour.sh` |
 | File chooser dialogs, "Show in folder", `src/service.cpp`, startup | `portal-e2e.sh` |
 | A build about to go to the user | both, against the dotfiles binary |
+| `lib.sh` or `input/` | `selftest.sh`, then both |
 
 ## Steps
 
@@ -35,8 +44,9 @@ screenshots in `out/`, scout's log in `xdg/state/scout/scout.log`.
    nix develop -c tools/harness/ui-tour.sh result/bin/scout > /tmp/ui-tour.log 2>&1; echo "exit=$?"
    ```
 
-   Exit 0 means scout started, never crashed, and quit cleanly every time. It
-   says nothing about how things look.
+   Exit 0 means scout started, never crashed, quit cleanly every time, and
+   reacted on screen to every step. It says nothing about how things look. Add
+   `dark` or `light` to run one theme.
 3. Read every screenshot of the surfaces you changed, in both `dark-*` and
    `light-*`. Done when each changed surface appears in a shot and reads
    correctly. If a shot doesn't show the surface (a popup that never opened),
@@ -52,20 +62,37 @@ screenshots in `out/`, scout's log in `xdg/state/scout/scout.log`.
 ## Adding a flow
 
 Add steps to `ui-tour.sh`'s `tour` function using the helpers in `lib.sh`:
-`launch`, `keys`, `keys_during`, `shot`, `quit_scout`, `fail`. Each `wtype` call
-is one virtual keyboard session, and that drives most surprises:
+`launch`, `keys`, `keys_during`, `await_change`, `shot`, `quit_scout`, `fail`.
+
+`input/` is a small Rust program that holds one virtual keyboard for the whole
+run and watches the screen. No step sleeps for a fixed time: `keys` types, waits
+until the picture changes, then until it has held still for a moment. If it never
+changes, the step fails. A blinking text cursor doesn't count as a change.
 
 - A run of keys goes in one word: `keys vjj`. Separate words get a space typed
-  between them, and Space marks a file.
-- The keyboard leaves the window when the session ends, which cancels pending
-  prefix keys and hides which-key. Screenshot a popup that waits on more keys
-  with `keys_during`, and leave Escape out of its keys.
+  between them, and Space marks a file. The other arguments are `wtype`'s.
+- One `keys` call passes if anything changed, so a lost key in the middle of a
+  word goes unnoticed. Where each key matters, give each its own call.
+- `keys --same` is for keys that must do nothing: it fails if the screen
+  changes. `keys --any` accepts both.
+- Work that finishes later (a finder walk, an action) needs a longer
+  `keys --settle MS`, or `await_change` after the step that started it.
+- Something that never holds still, such as an animated preview, needs
+  `launch --settle 0`, `keys --any --settle 0` and `shot NAME 0`.
+- Screenshot a popup that waits for more keys with `keys_during`. It ends the
+  sequence with Escape, so leave Escape out of its keys.
+- A script started by another one (see `portal-e2e.sh`) sources `lib.sh` and
+  calls `open_keyboard`. Close descriptors 8 and 9 for programs that may outlive
+  the script.
 - Background jobs: wait on the job's pid (`wait $!`). A bare `wait` also waits
   for scout and hangs.
 
 ## Safety
 
 `start_sway` refuses to run unless a new headless display came up, so a broken
-start can't put windows on the user's session. Keep new flows pointed at
+start can't put windows on the user's session. It compares the sockets
+themselves, by real path and inode, so a private `XDG_RUNTIME_DIR` is fine and a
+second name for the session's socket is not. `harness-input` then checks that the
+process behind the socket is the sway this script started, and types nowhere else. Keep new flows pointed at
 `$HARNESS/tree` or other folders under `$HARNESS`, and never at the user's own
 files.

@@ -1,0 +1,17 @@
+[package]
+name = "harness-input"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Keeps one virtual keyboard open and waits for the screen to react"
+
+[dependencies]
+rustix = { version = "1", features = ["fs", "net"] }
+wayland-client = "0.31"
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[workspace]
