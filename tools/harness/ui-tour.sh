@@ -10,7 +10,7 @@ start_sway
 # A folder with something for every preview kind.
 TREE=$HARNESS/tree
 rm -rf "$TREE"
-mkdir -p "$TREE/folder/inner" "$TREE/notes"
+mkdir -p "$TREE/folder/inner" "$TREE/moving" "$TREE/notes"
 for i in $(seq 40); do echo "/* block $i"; echo "still a comment */ int x$i = $i;"; done > "$TREE/code.cpp"
 printf '# Notes\n\nSome *markdown* with a list:\n\n- one\n- two\n' > "$TREE/notes/today.md"
 printf 'plain text\n' > "$TREE/readme.txt"
@@ -37,21 +37,27 @@ PDF
 # Black strokes on a transparent background, 24x24: shows the checkerboard and
 # that small SVGs are drawn at the pane's size.
 printf '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M4 20 L12 4 L20 20 Z" stroke="#000" stroke-width="1.5" fill="none"/></svg>\n' > "$TREE/icon.svg"
-# Two 8x8 frames, red then blue, looping.
-printf '\x47\x49\x46\x38\x39\x61\x08\x00\x08\x00\xf0\x00\x00\xff\x00\x00\x00\x00\x00\x21\xff\x0b\x4e\x45\x54\x53\x43\x41\x50\x45\x32\x2e\x30\x03\x01\x00\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x80\x00\x00\xff\x00\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x3b' > "$TREE/blink.gif"
+# Two 8x8 frames, red then blue, looping. In a folder of its own, since a preview
+# that never holds still would stop the steps that pass it.
+printf '\x47\x49\x46\x38\x39\x61\x08\x00\x08\x00\xf0\x00\x00\xff\x00\x00\x00\x00\x00\x21\xff\x0b\x4e\x45\x54\x53\x43\x41\x50\x45\x32\x2e\x30\x03\x01\x00\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x80\x00\x00\xff\x00\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x3b' > "$TREE/moving/blink.gif"
 
 printf '#!/bin/sh\nsleep 3\necho https://example.com/shared\n' > "$HARNESS/share-ok"
 printf '#!/bin/sh\necho "connecting to nas.example" >&2\necho "upload failed: connection to nas.example timed out after 30 seconds, check that the server is reachable" >&2\nexit 1\n' > "$HARNESS/share-fail"
 chmod +x "$HARNESS/share-ok" "$HARNESS/share-fail"
 
-# gif_frames A B: two shots that differ, which only an animation that plays gives.
+# gif_frames A B: two shots that differ, and the first picture again, which only
+# an animation that loops gives.
 gif_frames() {
     # The window opens before the preview starts to play.
     sleep 1
     shot "$1" 0
     for _ in $(seq 40); do
         shot "$2" 0
-        cmp -s "$OUT/$1.png" "$OUT/$2.png" || return 0
+        cmp -s "$OUT/$1.png" "$OUT/$2.png" || break
+    done
+    for _ in $(seq 40); do
+        shot gif-again 0
+        cmp -s "$OUT/$1.png" "$OUT/gif-again.png" && ! cmp -s "$OUT/$1.png" "$OUT/$2.png" && return
     done
     fail "the GIF isn't playing"
 }
@@ -78,8 +84,7 @@ tour() {
     shot "$theme-08-properties-shelf"
     keys -M alt -k Return -m alt
     keys_during 1.2 "$theme-09-whichkey" g
-    # Past blink.gif, whose preview never holds still.
-    keys vjjj
+    keys vjj
     shot "$theme-10-visual"
     keys -k Escape -k Escape w
     shot "$theme-11-tasks"
@@ -95,7 +100,7 @@ tour() {
     launch "$BIN" "$TREE/icon.svg"
     shot "$theme-15-svg-checkerboard"
     quit_scout
-    launch --settle 0 "$BIN" "$TREE/blink.gif"
+    launch --settle 0 "$BIN" "$TREE/moving/blink.gif"
     gif_frames "$theme-16-gif-frame-a" "$theme-17-gif-frame-b"
     quit_scout
     cat >> "$XDG_CONFIG_HOME/scout/scout.conf" <<EOF
