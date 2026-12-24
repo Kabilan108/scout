@@ -43,7 +43,8 @@ pub fn human_size(bytes: u64) -> String {
     }
     match unit {
         0 => format!("{bytes} B"),
-        _ if value < 10.0 => format!("{value:.1} {}", UNITS[unit]),
+        // `{:.1}` alone would round 1.25 to 1.2.
+        _ if value < 10.0 => format!("{:.1} {}", (value * 10.0).round() / 10.0, UNITS[unit]),
         _ => format!("{} {}", value.round(), UNITS[unit]),
     }
 }
