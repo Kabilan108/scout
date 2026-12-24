@@ -14,6 +14,7 @@ use scout_core::state::StateFile;
 use crate::folder::Folder;
 use crate::look::Look;
 use crate::prompt::Prompt;
+use crate::search::Search;
 use crate::status::Message;
 use crate::ui;
 
@@ -80,6 +81,7 @@ pub struct Scout {
 
     // Prompts
     pub prompt: Option<Prompt>,
+    pub search: Search,
 
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
@@ -143,6 +145,7 @@ impl Scout {
             trigger: String::new(),
             message: None,
             prompt: None,
+            search: Search::default(),
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,

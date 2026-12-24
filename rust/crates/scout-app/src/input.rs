@@ -3,6 +3,7 @@
 use rune::{Key as RuneKey, KeyEvent, Tx};
 use scout_core::keymap::{self, Key, KeyPress, KeyResult};
 
+use crate::search::Search;
 use crate::window::Scout;
 
 /// Keys typed right after changing folders wait for the listing, so that they act on the right file.
@@ -126,6 +127,8 @@ impl Scout {
             self.info("filter cleared", tx);
         } else if !self.marks.is_empty() {
             self.marks.clear();
+        } else if !self.search.text.is_empty() {
+            self.search = Search::default();
         } else {
             return false;
         }
