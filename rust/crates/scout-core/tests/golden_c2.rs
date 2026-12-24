@@ -88,6 +88,8 @@ fn fuzzy_scores_match_qt() {
             continue;
         };
         assert_eq!(row["score"], ours.score, "{row}");
+        assert!(ours.positions.is_sorted_by(|a, b| a < b), "{row}");
+        assert!(ours.positions.last().is_none_or(|last| *last < path.chars().count()), "{row}");
         let mut unit = 0;
         let mut units = Vec::new();
         for (index, c) in path.chars().enumerate() {

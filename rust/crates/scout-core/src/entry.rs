@@ -2,8 +2,8 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Component, Path, PathBuf};
 
 use rustix::fd::{AsFd, BorrowedFd};
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, Stat, StatxFlags};
@@ -33,14 +33,23 @@ impl FileEntry {
         self.name.as_encoded_bytes().starts_with(b".")
     }
 
+    /// Resolves `.` and `..` by name, before any symlink is followed. A trailing slash asks for the
+    /// folder a symlink leads to, and stays in the path and the name.
     pub fn stat(path: &Path) -> io::Result<Self> {
-        let path = std::path::absolute(path)?;
-        let folder = path.parent().unwrap_or(&path);
-        let name = path.file_name().unwrap_or(path.as_os_str()).to_owned();
-        let inside = path.file_name().unwrap_or(OsStr::new("."));
-        let folder = rustix::fs::openat(CWD, folder, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
+        let asks_for_folder = path.as_os_str().as_bytes().ends_with(b"/");
+        let mut path = clean_absolute(path)?;
+        let (folder, inside) = match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) if !asks_for_folder => (folder.to_owned(), name.to_owned()),
+            _ => (path.clone(), ".".into()),
+        };
+        if asks_for_folder && path.parent().is_some() {
+            path.as_mut_os_string().push("/");
+        }
+        let name = if inside == "." { path.clone().into_os_string() } else { inside.clone() };
+        // O_PATH also opens folders that may be entered but not listed.
+        let folder = rustix::fs::openat(CWD, &folder, OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
         let mut entry = Self::default();
-        entry.fill_at(folder.as_fd(), inside)?;
+        entry.fill_at(folder.as_fd(), inside.as_os_str())?;
         Ok(Self { name, path, ..entry })
     }
 
@@ -76,6 +85,17 @@ impl FileEntry {
         self.uid = stat.st_uid;
         self.gid = stat.st_gid;
     }
+}
+
+fn clean_absolute(path: &Path) -> io::Result<PathBuf> {
+    let mut clean = PathBuf::new();
+    for part in std::path::absolute(path)?.components() {
+        match part {
+            Component::ParentDir => _ = clean.pop(),
+            part => clean.push(part),
+        }
+    }
+    Ok(clean)
 }
 
 const S_IFMT: u32 = 0o170_000;
@@ -198,7 +218,6 @@ pub fn permission_string(mode: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn named(name: &str) -> FileEntry {
@@ -239,6 +258,47 @@ mod tests {
         assert_eq!(crate::os_message(&missing), "No such file or directory");
         let top = FileEntry::stat(Path::new("/")).unwrap();
         assert_eq!((top.name.to_str(), top.path.to_str(), top.is_dir), (Some("/"), Some("/"), true));
+    }
+
+    #[test]
+    fn dots_and_slashes_resolve_as_in_qt() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("a/b/c")).unwrap();
+        std::fs::write(root.join("a/f"), "").unwrap();
+        symlink("a/b", root.join("l")).unwrap();
+        for (folder, mode) in [("a", 0o711), ("a/b", 0o722), ("a/b/c", 0o733)] {
+            std::fs::set_permissions(root.join(folder), PermissionsExt::from_mode(mode)).unwrap();
+        }
+        let root = root.to_str().unwrap();
+        for (given, path, name, mode) in [
+            ("a/b/..", "a", Some("a"), 0o711),
+            ("a/b/.", "a/b", Some("b"), 0o722),
+            ("a/b/../", "a/", None, 0o711),
+            ("a//b/../../a/b", "a/b", Some("b"), 0o722),
+            ("a/", "a/", None, 0o711),
+            ("l/", "l/", None, 0o722),
+            ("l/../a", "a", Some("a"), 0o711),
+        ] {
+            let entry = FileEntry::stat(Path::new(&format!("{root}/{given}"))).unwrap();
+            let path = format!("{root}/{path}");
+            assert_eq!(entry.path.as_os_str(), &*path, "{given}");
+            assert_eq!(entry.name, name.unwrap_or(&path), "{given}");
+            assert_eq!((entry.mode & 0o777, entry.is_dir, entry.is_symlink), (mode, true, false), "{given}");
+        }
+        assert!(FileEntry::stat(Path::new(&format!("{root}/l"))).unwrap().is_symlink);
+        assert!(FileEntry::stat(Path::new(&format!("{root}/a/f/"))).is_err());
+        assert_eq!(FileEntry::stat(Path::new("/..")).unwrap().path, Path::new("/"));
+    }
+
+    #[test]
+    fn describes_files_in_folders_that_cannot_be_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("f"), "abc").unwrap();
+        std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o100)).unwrap();
+        let entry = FileEntry::stat(&dir.path().join("f"));
+        std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o700)).unwrap();
+        assert_eq!(entry.unwrap().size, 3);
     }
 
     #[test]

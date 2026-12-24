@@ -2,10 +2,9 @@
 
 use std::ops::Range;
 
-use icu_casemap::{CaseMapper, CaseMapperBorrowed};
+use icu_casemap::{CaseMapper, CaseMapperBorrowed, ClosureSink};
 use icu_properties::props::GeneralCategory;
 use icu_properties::{CodePointMapData, CodePointMapDataBorrowed};
-use regex::{Regex, RegexBuilder};
 
 /// A smartcase substring or, when the text has `*`, `?` or `[`, a glob for the whole name.
 #[derive(Clone, Debug, Default)]
@@ -22,7 +21,7 @@ enum Rule {
     /// The case folded pattern.
     AnyCase(Vec<char>),
     /// `None` for a glob that isn't valid, such as `[`, which matches nothing.
-    Glob(Option<Regex>),
+    Glob(Option<Glob>),
 }
 
 impl NameMatcher {
@@ -31,7 +30,7 @@ impl NameMatcher {
         let rule = if pattern.is_empty() {
             Rule::Nothing
         } else if pattern.contains(['*', '?', '[']) {
-            Rule::Glob(glob_regex(pattern, !exact))
+            Rule::Glob(Glob::new(pattern, !exact))
         } else if exact {
             Rule::Exact
         } else {
@@ -58,7 +57,7 @@ impl NameMatcher {
                 let same = pattern.iter().all(|p| rest.next().is_some_and(|c| fold(c) == *p));
                 same.then(|| at..name.len() - rest.as_str().len())
             }),
-            Rule::Glob(glob) => glob.as_ref()?.is_match(name).then_some(0..name.len()),
+            Rule::Glob(glob) => glob.as_ref()?.matches(name).then_some(0..name.len()),
         }
     }
 }
@@ -85,26 +84,125 @@ pub(crate) fn has_uppercase(text: &str) -> bool {
     text.encode_utf16().any(|u| category(u) == GeneralCategory::UppercaseLetter)
 }
 
-fn glob_regex(glob: &str, any_case: bool) -> Option<Regex> {
-    let perl = perl_glob(glob);
-    let mut chars = perl.as_slice();
-    let mut out = String::from(r"\A(?:");
-    while let Some((&c, rest)) = chars.split_first() {
-        let from_here = chars;
-        chars = rest;
-        match c {
-            '[' => chars = translate_class(from_here, &mut out)?,
-            '*' => out.push('*'),
-            '\\' => {
-                let (&escaped, rest) = chars.split_first()?;
-                push_literal(&mut out, escaped);
-                chars = rest;
+/// Matches in time proportional to pattern times name, whatever the pattern: it is pasted or
+/// typed text, and every key compiles it anew.
+#[derive(Clone, Debug)]
+struct Glob {
+    parts: Vec<Part>,
+    any_case: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Part {
+    takes: Set,
+    /// Any number of characters, none included.
+    repeats: bool,
+}
+
+#[derive(Clone, Debug)]
+enum Set {
+    /// Case folded if the glob ignores case.
+    One(char),
+    NoSlash,
+    Class {
+        negated: bool,
+        items: Vec<Item>,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Item {
+    Range(char, char),
+    Named { has: fn(char) -> bool, negated: bool },
+}
+
+impl Glob {
+    /// `None` for one that isn't valid, such as `[`, which matches nothing.
+    fn new(glob: &str, any_case: bool) -> Option<Self> {
+        let perl = perl_glob(glob);
+        let mut chars = perl.as_slice();
+        let mut parts = Vec::new();
+        while let Some((&c, rest)) = chars.split_first() {
+            let one = |c| Set::One(if any_case { fold(c) } else { c });
+            let (takes, rest) = match c {
+                '*' => {
+                    parts.last_mut().map(|part: &mut Part| part.repeats = true)?;
+                    chars = rest;
+                    continue;
+                }
+                '[' => parse_class(chars, any_case)?,
+                '\\' => rest.split_first().map(|(c, rest)| (one(*c), rest))?,
+                _ => (one(c), rest),
+            };
+            parts.push(Part { takes, repeats: false });
+            chars = rest;
+        }
+        Some(Self { parts, any_case })
+    }
+
+    fn matches(&self, name: &str) -> bool {
+        let mut places = Vec::new();
+        let mut next = Vec::new();
+        self.reach(0, &mut places);
+        for c in name.chars() {
+            let folded = if self.any_case { fold(c) } else { c };
+            let mut alike = None;
+            for &place in &places {
+                let Some(part) = self.parts.get(place) else { continue };
+                let takes = match &part.takes {
+                    Set::One(one) => *one == folded,
+                    Set::NoSlash => c != '/',
+                    Set::Class { negated, items } => {
+                        let alike = alike.get_or_insert_with(|| if self.any_case { same_but_case(c) } else { vec![c] });
+                        items.iter().any(|item| item.has(c, alike)) != *negated
+                    }
+                };
+                if takes {
+                    self.reach(if part.repeats { place } else { place + 1 }, &mut next);
+                }
             }
-            _ => push_literal(&mut out, c),
+            std::mem::swap(&mut places, &mut next);
+            next.clear();
+        }
+        places.last() == Some(&self.parts.len())
+    }
+
+    /// Adds a place, and those behind it when the part there may take nothing. Places come in
+    /// ascending order, so one that isn't beyond the last is known already.
+    fn reach(&self, mut place: usize, places: &mut Vec<usize>) {
+        while places.last().is_none_or(|last| *last < place) {
+            places.push(place);
+            if !self.parts.get(place).is_some_and(|part| part.repeats) {
+                return;
+            }
+            place += 1;
         }
     }
-    out.push_str(r")\z");
-    RegexBuilder::new(&out).case_insensitive(any_case).build().ok()
+}
+
+impl Item {
+    fn has(self, c: char, alike: &[char]) -> bool {
+        match self {
+            Self::Range(low, high) => alike.iter().any(|c| (low..=high).contains(c)),
+            Self::Named { has, negated } => has(c) != negated,
+        }
+    }
+}
+
+/// The characters that differ from `c` in case only, and `c`.
+fn same_but_case(c: char) -> Vec<char> {
+    struct Alike(char, Vec<char>);
+    impl ClosureSink for Alike {
+        fn add_char(&mut self, c: char) {
+            if fold(c) == self.0 {
+                self.1.push(c);
+            }
+        }
+        fn add_string(&mut self, _: &str) {}
+    }
+    let mut alike = Alike(fold(c), vec![c]);
+    FOLDING.add_case_closure_to(c, &mut alike);
+    alike.1
 }
 
 /// The Perl regular expression `QRegularExpression::fromWildcard` makes of a glob. Going through
@@ -142,42 +240,61 @@ fn perl_glob(glob: &str) -> Vec<char> {
     out
 }
 
-const CLASS_NAMES: [&str; 14] = [
-    "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space", "upper", "word", "xdigit",
-];
+/// Perl's named classes, which hold ASCII characters only.
+fn class_named(name: &str, any_case: bool) -> Option<fn(char) -> bool> {
+    Some(match name {
+        "lower" | "upper" if any_case => |c| c.is_ascii_alphabetic(),
+        "alnum" => |c| c.is_ascii_alphanumeric(),
+        "alpha" => |c| c.is_ascii_alphabetic(),
+        "ascii" => |c| c.is_ascii(),
+        "blank" => |c| matches!(c, ' ' | '\t'),
+        "cntrl" => |c| c.is_ascii_control(),
+        "digit" => |c| c.is_ascii_digit(),
+        "graph" => |c| c.is_ascii_graphic(),
+        "lower" => |c| c.is_ascii_lowercase(),
+        "print" => |c| c == ' ' || c.is_ascii_graphic(),
+        "punct" => |c| c.is_ascii_punctuation(),
+        "space" => |c| matches!(c, ' ' | '\t'..='\r'),
+        "upper" => |c| c.is_ascii_uppercase(),
+        "word" => |c| c == '_' || c.is_ascii_alphanumeric(),
+        "xdigit" => |c| c.is_ascii_hexdigit(),
+        _ => return None,
+    })
+}
 
-/// Rewrites a Perl character class for the regex crate, which gives `[`, `&&`, `--` and `~~` in
-/// a class other meanings. Returns what follows it. `[:alpha:]` outside a class is an error.
-fn translate_class<'a>(class: &'a [char], out: &mut String) -> Option<&'a [char]> {
+/// Reads a Perl character class. Returns it and what follows it, or `None` if Perl would refuse it,
+/// as it does `[:alpha:]` outside a class.
+fn parse_class(class: &[char], any_case: bool) -> Option<(Set, &[char])> {
     if named_class(class).is_some() {
         return None;
     }
     let (_, mut chars) = class.split_first()?;
-    out.push('[');
-    if let ['^', rest @ ..] = chars {
-        out.push('^');
-        chars = rest;
+    let negated = chars.first() == Some(&'^');
+    if negated {
+        chars = &chars[1..];
     }
-    let mut first = true;
+    let mut items = Vec::new();
     loop {
         if let [']', rest @ ..] = chars
-            && !first
+            && !items.is_empty()
         {
-            out.push(']');
-            return Some(rest);
+            let set = match items[..] {
+                [Item::Range('/', '/')] if negated => Set::NoSlash,
+                _ => Set::Class { negated, items },
+            };
+            return Some((set, rest));
         }
-        first = false;
         if let Some((name, rest)) = named_class(chars) {
             let bare = name.strip_prefix('^').unwrap_or(&name);
-            if !CLASS_NAMES.contains(&bare) || matches!(rest, ['-', next, ..] if *next != ']') {
+            if matches!(rest, ['-', next, ..] if *next != ']') {
                 return None;
             }
-            out.push_str(&format!("[:{name}:]"));
+            items.push(Item::Named { has: class_named(bare, any_case)?, negated: bare != name });
             chars = rest;
             continue;
         }
         let (low, rest) = class_char(chars)?;
-        push_literal(out, low);
+        let mut high = low;
         chars = rest;
         if let ['-', rest @ ..] = chars
             && rest.first().is_some_and(|c| *c != ']')
@@ -185,11 +302,12 @@ fn translate_class<'a>(class: &'a [char], out: &mut String) -> Option<&'a [char]
             if named_class(rest).is_some() {
                 return None;
             }
-            let (high, rest) = class_char(rest)?;
-            out.push('-');
-            push_literal(out, high);
-            chars = rest;
+            (high, chars) = class_char(rest)?;
         }
+        if low > high {
+            return None;
+        }
+        items.push(Item::Range(low, high));
     }
 }
 
@@ -209,10 +327,6 @@ fn named_class(chars: &[char]) -> Option<(String, &[char])> {
     }
     let name: String = rest[..end].iter().collect();
     Some((if *mark == ':' { name } else { format!("{mark}{name}") }, &rest[end + 2..]))
-}
-
-fn push_literal(out: &mut String, c: char) {
-    out.push_str(&format!(r"\x{{{:X}}}", u32::from(c)));
 }
 
 #[cfg(test)]
@@ -272,10 +386,43 @@ mod tests {
             ("[[:nonsense:]]", "n", false),
             ("[:alpha:]", "a", false),
             ("[:alpha]", "a", true),
+            ("[[:lower:]]", "A", true),
+            ("[[:upper:]x]", "a", true),
+            ("[[:upper:]X]", "a", false),
+            ("[[:alpha:]]*", "\u{17f}", false),
+            ("[[:alpha:]]*", "\u{212a}", false),
+            ("[[:^alpha:]]*", "\u{212a}", true),
+            ("[j-l]", "\u{212a}", true),
+            ("[a[:digit:]-]", "-", true),
+            ("[[:digit:]-z]", "-", false),
+            ("[^]*]", "ab]", true),
+            ("[^]*]", "a/]", false),
             ("[^a]", "b", true),
             ("[^a]", "a", false),
             ("[a/b]*", "a", false),
         ] {
+            assert_eq!(matches(glob, name), expected, "{glob} {name}");
+        }
+    }
+
+    #[test]
+    fn long_globs_are_quick() {
+        let name = "a".repeat(40);
+        let started = std::time::Instant::now();
+        for _key in 0..10 {
+            for glob in ["[[:alpha:]]*", "[!ä]?", "a*", "?*", "[^]*"] {
+                assert!(!matches(&(glob.repeat(8 * 1024 / glob.len()) + "b"), &name));
+            }
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "took {:?}", started.elapsed());
+        assert!(matches(&("a*".repeat(39) + "a"), &name));
+    }
+
+    #[test]
+    fn globs_and_slashes() {
+        for (glob, name, expected) in
+            [("*", "a/b", false), ("*[^a]*x", "b/cx", true), ("*?x", "b/cx", false), ("a[^b]c", "a/c", true)]
+        {
             assert_eq!(matches(glob, name), expected, "{glob} {name}");
         }
     }

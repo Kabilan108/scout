@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use rustix::fs::{AtFlags, FileType};
 
 use crate::Cancel;
-use crate::listing::open_folder;
+use crate::listing::Trail;
 
 pub const LIMIT: usize = 300_000;
 
@@ -36,15 +36,18 @@ fn walk_batched(
     batch: &dyn Fn(Vec<Found>),
     every: Duration,
 ) -> bool {
-    let mut folders = VecDeque::from([PathBuf::new()]);
+    if limit == 0 {
+        return true;
+    }
+    let mut folders = VecDeque::from([(PathBuf::new(), Trail::default())]);
     let mut pending = Vec::new();
     let mut count = 0;
     let mut flushed = Instant::now();
-    while let Some(relative) = folders.pop_front() {
+    while let Some((relative, above)) = folders.pop_front() {
         if cancel.is_cancelled() {
             return false;
         }
-        let Ok(mut folder) = open_folder(&root.join(&relative)) else { continue };
+        let Ok((mut folder, trail)) = above.open(&root.join(&relative)) else { continue };
         while let Some(Ok(entry)) = folder.read() {
             if cancel.is_cancelled() {
                 return false;
@@ -66,7 +69,7 @@ fn walk_batched(
                 if skips(&root.join(&path)) {
                     continue;
                 }
-                folders.push_back(path.clone());
+                folders.push_back((path.clone(), trail.clone()));
             }
             pending.push(Found { path, is_dir: kind.is_dir() });
             count += 1;
@@ -165,6 +168,7 @@ mod tests {
         }
         let (all, truncated) = found(dir.path(), false, 4);
         assert_eq!((all.len(), truncated), (4, true));
+        assert_eq!(found(dir.path(), false, 0), (Vec::new(), true));
         let (all, truncated) = found(dir.path(), false, 11);
         assert_eq!((all.len(), truncated), (10, false));
         assert_eq!(found(&dir.path().join("missing"), false, 4), (Vec::new(), false));

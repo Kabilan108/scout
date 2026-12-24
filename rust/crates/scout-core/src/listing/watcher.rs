@@ -1,24 +1,24 @@
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::mem::MaybeUninit;
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec};
 use rustix::fd::OwnedFd;
+use rustix::fs::FileType;
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use rustix::io::Errno;
 
 /// A folder is reported once it has been quiet this long.
 const DEBOUNCE: Duration = Duration::from_millis(120);
-/// How often folders inotify can't watch are looked at.
-const CHECK_UNWATCHED: Duration = Duration::from_secs(1);
-/// A dead network mount can block the watcher's thread; its callers wait no longer than this.
-const WATCH_WAIT: Duration = Duration::from_millis(100);
-const STOP_WAIT: Duration = Duration::from_millis(500);
+/// How soon folders inotify can't watch are looked at, and how rarely once nothing happens there.
+const FIRST_CHECK: Duration = Duration::from_secs(1);
+const SLOWEST_CHECK: Duration = Duration::from_secs(8);
+/// As many symlinks as the kernel follows in one path.
+const MAX_LINKS: usize = 40;
 
 const EVENTS: WatchFlags = WatchFlags::ATTRIB
     .union(WatchFlags::CREATE)
@@ -29,131 +29,155 @@ const EVENTS: WatchFlags = WatchFlags::ATTRIB
     .union(WatchFlags::ONLYDIR);
 
 /// Watches a changing set of folders and calls back, debounced, with the ones that changed.
-/// The callback runs on the watcher's thread, and never after the watcher is dropped, unless
-/// it was already running and takes long.
 ///
-/// A folder that is gone, unreadable or beyond the inotify limit is checked every second instead,
-/// and watched again as soon as possible. Checking sees files come, go and get renamed, but not
-/// their permissions or times change.
+/// Every folder added to the set is also reported once, without delay, when watching it starts.
+/// Changes from then on are reported, earlier ones are not. So list a folder when it is reported:
+/// listing it before that as well shows it sooner, but may miss a change.
+///
+/// It is the path that is watched. When a symlink or a folder on the way is replaced, the folder
+/// now at the path is reported and watched. A folder that is gone, unreadable or beyond the
+/// inotify limit is checked every few seconds instead. Checking sees files come, go and get
+/// renamed, but not their permissions or times change.
+///
+/// The callback runs on the watcher's thread and may call [`FolderWatcher::watch`]. One that is
+/// running when the watcher is dropped finishes; no other follows.
 pub struct FolderWatcher {
-    requests: Option<Sender<Request>>,
-    wake: Arc<OwnedFd>,
-    finished: Receiver<()>,
-    thread: Option<JoinHandle<()>>,
+    shared: Arc<Shared>,
 }
 
-struct Request {
-    folders: Vec<PathBuf>,
-    watching: SyncSender<()>,
+struct Shared {
+    slot: Mutex<Slot>,
+    wake: OwnedFd,
 }
+
+#[derive(Default)]
+struct Slot {
+    /// The newest set asked for, until the thread takes it.
+    wanted: Option<Vec<PathBuf>>,
+    stopped: bool,
+}
+
+type OpenInotify = Box<dyn FnMut() -> rustix::io::Result<OwnedFd> + Send>;
 
 impl FolderWatcher {
     pub fn new(changed: impl Fn(Vec<PathBuf>) + Send + 'static) -> io::Result<Self> {
-        Self::start(changed, true)
+        let mut worker = Worker::new(Box::new(open_inotify))?;
+        let shared = Arc::clone(&worker.shared);
+        // Not joined: a dead network mount can hold the thread for minutes.
+        std::thread::Builder::new().name("folder-watcher".into()).spawn(move || worker.run(&changed))?;
+        Ok(Self { shared })
     }
 
-    fn start(changed: impl Fn(Vec<PathBuf>) + Send + 'static, use_inotify: bool) -> io::Result<Self> {
-        let wake = Arc::new(rustix::event::eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?);
-        let (requests, incoming) = channel();
-        let (running, finished) = sync_channel(0);
-        let mut worker = Worker {
-            wake: Arc::clone(&wake),
-            requests: incoming,
-            use_inotify,
-            inotify: None,
-            folders: Vec::new(),
-            next_check: Instant::now(),
-        };
-        let thread = std::thread::Builder::new().name("folder-watcher".into()).spawn(move || {
-            let _running: SyncSender<()> = running;
-            worker.run(&changed);
-        })?;
-        Ok(Self { requests: Some(requests), wake, finished, thread: Some(thread) })
-    }
-
-    /// Replaces the watched set. Changes made after this returns are reported.
-    pub fn watch(&mut self, folders: &[PathBuf]) {
-        let (watching, ready) = sync_channel(1);
-        if let Some(requests) = &self.requests
-            && requests.send(Request { folders: folders.to_vec(), watching }).is_ok()
-        {
-            self.wake();
-            // On a timeout the worker reports the new folders once it does watch them.
-            let _ready_or_late = ready.recv_timeout(WATCH_WAIT);
-        }
-    }
-
-    fn wake(&self) {
-        // Only a full counter can fail this, and then the thread is about to wake anyway.
-        let _ = rustix::io::write(&*self.wake, &1u64.to_ne_bytes());
+    /// Replaces the watched set. Never waits, so it is safe on the UI thread. Of several sets
+    /// given while the watcher is busy, only the last is looked at.
+    pub fn watch(&self, folders: &[PathBuf]) {
+        self.shared.tell(|slot| slot.wanted = Some(folders.to_vec()));
     }
 }
 
 impl Drop for FolderWatcher {
     fn drop(&mut self) {
-        self.requests = None;
-        self.wake();
-        let Some(thread) = self.thread.take() else { return };
-        if thread.thread().id() == std::thread::current().id() {
-            return;
-        }
-        let _stopped_or_late = self.finished.recv_timeout(STOP_WAIT);
-        if thread.is_finished() || matches!(self.finished.try_recv(), Err(TryRecvError::Disconnected)) {
-            // A panic in the callback has already been printed.
-            let _ = thread.join();
-        }
+        self.shared.tell(|slot| slot.stopped = true);
+    }
+}
+
+fn open_inotify() -> rustix::io::Result<OwnedFd> {
+    inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
+}
+
+impl Shared {
+    fn slot(&self) -> MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn tell(&self, change: impl FnOnce(&mut Slot)) {
+        change(&mut self.slot());
+        // Only a full counter can fail this, and then the thread is about to wake anyway.
+        let _ = rustix::io::write(&self.wake, &1u64.to_ne_bytes());
+    }
+
+    fn has_news(&self) -> bool {
+        let slot = self.slot();
+        slot.stopped || slot.wanted.is_some()
     }
 }
 
 struct Worker {
-    wake: Arc<OwnedFd>,
-    requests: Receiver<Request>,
-    use_inotify: bool,
+    shared: Arc<Shared>,
+    open_inotify: OpenInotify,
     inotify: Option<OwnedFd>,
     folders: Vec<Folder>,
-    next_check: Instant,
+    #[cfg(test)]
+    times_watched: usize,
 }
 
 struct Folder {
     path: PathBuf,
-    /// Two paths to the same folder share a watch.
+    /// Folders reached by several paths share a watch.
     watch: Option<i32>,
+    route: Vec<Step>,
     stamp: Option<Stamp>,
     /// When to report it.
     due: Option<Instant>,
+    check: Option<Check>,
 }
 
-/// Device, inode, and the times a change to the folder's entries moves.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Stamp(u64, u64, [i64; 4]);
+/// A name the path leads through, symlinks included, and the watch on the folder holding it.
+struct Step {
+    watch: i32,
+    name: OsString,
+}
+
+struct Check {
+    at: Instant,
+    every: Duration,
+}
+
+/// What a check compares: where the path leads, and the times a change to the entries moves.
+#[derive(Clone, PartialEq, Eq)]
+struct Stamp {
+    target: PathBuf,
+    device: u64,
+    inode: u64,
+    times: [i64; 4],
+}
 
 impl Stamp {
-    fn of(path: &Path) -> Option<Self> {
-        let stat = rustix::fs::stat(path).ok()?;
+    fn of(target: PathBuf) -> Option<Self> {
+        let stat = rustix::fs::stat(&target).ok()?;
         let times = [stat.st_mtime, stat.st_mtime_nsec as i64, stat.st_ctime, stat.st_ctime_nsec as i64];
-        Some(Self(stat.st_dev, stat.st_ino, times))
+        let is_folder = FileType::from_raw_mode(stat.st_mode).is_dir();
+        is_folder.then_some(Self { target, device: stat.st_dev, inode: stat.st_ino, times })
+    }
+}
+
+impl Folder {
+    fn watches(&self) -> impl Iterator<Item = i32> {
+        self.watch.into_iter().chain(self.route.iter().map(|step| step.watch))
+    }
+
+    fn concerns(&self, watch: i32, name: Option<&OsStr>) -> bool {
+        self.watch == Some(watch) || self.route.iter().any(|s| s.watch == watch && name.is_none_or(|name| s.name == name))
     }
 }
 
 impl Worker {
+    fn new(open_inotify: OpenInotify) -> io::Result<Self> {
+        let wake = rustix::event::eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
+        Ok(Self {
+            shared: Arc::new(Shared { slot: Mutex::default(), wake }),
+            open_inotify,
+            inotify: None,
+            folders: Vec::new(),
+            #[cfg(test)]
+            times_watched: 0,
+        })
+    }
+
     fn run(&mut self, changed: &dyn Fn(Vec<PathBuf>)) {
         loop {
             self.wait();
-            self.read_events();
-            self.check_unwatched();
-            let now = Instant::now();
-            let is_due = |folder: &Folder| folder.due.is_some_and(|due| due <= now);
-            // Watching again before reporting: whoever lists the folder now misses nothing later.
-            for index in 0..self.folders.len() {
-                if is_due(&self.folders[index]) {
-                    self.watch_folder(index);
-                }
-            }
-            if !self.take_requests() {
-                return;
-            }
-            let ready: Vec<PathBuf> =
-                self.folders.iter_mut().filter(|f| is_due(f)).map(|f| (f.due = None, f.path.clone()).1).collect();
+            let Some(ready) = self.pass(Instant::now()) else { return };
             if !ready.is_empty() {
                 changed(ready);
             }
@@ -161,100 +185,152 @@ impl Worker {
     }
 
     fn wait(&self) {
-        let check = self.folders.iter().any(|f| f.watch.is_none()).then_some(self.next_check);
-        let until = self.folders.iter().filter_map(|f| f.due).chain(check).min();
+        let until = self.folders.iter().flat_map(|f| [f.due, f.check.as_ref().map(|c| c.at)]).flatten().min();
         let timeout = until.map(|at| at.saturating_duration_since(Instant::now()));
         let timeout = timeout.map(|t| Timespec { tv_sec: t.as_secs().cast_signed(), tv_nsec: t.subsec_nanos().into() });
-        let mut sources = vec![PollFd::new(&*self.wake, PollFlags::IN)];
+        let mut sources = vec![PollFd::new(&self.shared.wake, PollFlags::IN)];
         sources.extend(self.inotify.as_ref().map(|i| PollFd::new(i, PollFlags::IN)));
         match rustix::event::poll(&mut sources, timeout.as_ref()) {
             Ok(_) | Err(Errno::INTR) => {}
             // Out of memory, most likely. Don't spin.
             Err(_) => std::thread::sleep(DEBOUNCE),
         }
-        let _ = rustix::io::read(&*self.wake, &mut [0; 8]);
+        let _ = rustix::io::read(&self.shared.wake, &mut [0; 8]);
     }
 
-    /// Returns false once the watcher is dropped.
-    fn take_requests(&mut self) -> bool {
-        loop {
-            let request = match self.requests.try_recv() {
-                Ok(request) => request,
-                Err(TryRecvError::Empty) => return true,
-                Err(TryRecvError::Disconnected) => return false,
-            };
-            let mut old = std::mem::take(&mut self.folders);
-            let mut added = Vec::new();
-            for path in request.folders {
-                if self.folders.iter().any(|f| f.path == path) {
-                    continue;
-                }
-                match old.iter().position(|f| f.path == path) {
-                    Some(at) => self.folders.push(old.swap_remove(at)),
-                    None => {
-                        added.push(self.folders.len());
-                        self.folders.push(Folder { path, watch: None, stamp: None, due: None });
+    /// Returns the folders to report, or `None` once the watcher is dropped. Any step here can
+    /// hang on a dead mount, so it gives up as soon as another set is wanted.
+    fn pass(&mut self, now: Instant) -> Option<Vec<PathBuf>> {
+        if !self.take_request(now) {
+            return None;
+        }
+        self.read_events(now);
+        let mut tried_inotify = false;
+        for index in 0..self.folders.len() {
+            let folder = &self.folders[index];
+            let is_check = folder.check.as_ref().is_some_and(|c| c.at <= now);
+            if !is_check && folder.due.is_none_or(|due| due > now) {
+                continue;
+            }
+            if self.shared.has_news() {
+                return Some(Vec::new());
+            }
+            if self.inotify.is_none() && !tried_inotify {
+                tried_inotify = true;
+                self.inotify = (self.open_inotify)().ok();
+            }
+            // Watching again before reporting: whoever lists the folder now misses nothing later.
+            let changed = self.watch_folder(index, now);
+            if is_check && changed {
+                self.folders[index].due.get_or_insert(now);
+            }
+        }
+        if self.shared.has_news() {
+            return Some(Vec::new());
+        }
+        let ready = self.folders.iter_mut().filter(|f| f.due.is_some_and(|due| due <= now));
+        Some(ready.map(|f| (f.due = None, f.path.clone()).1).collect())
+    }
+
+    fn take_request(&mut self, now: Instant) -> bool {
+        let wanted = {
+            let mut slot = self.shared.slot();
+            if slot.stopped {
+                return false;
+            }
+            slot.wanted.take()
+        };
+        let Some(wanted) = wanted else { return true };
+        let mut old = std::mem::take(&mut self.folders);
+        for path in wanted {
+            if self.folders.iter().any(|f| f.path == path) {
+                continue;
+            }
+            self.folders.push(match old.iter().position(|f| f.path == path) {
+                Some(at) => old.swap_remove(at),
+                None => Folder { path, watch: None, route: Vec::new(), stamp: None, due: Some(now), check: None },
+            });
+        }
+        self.release(old.iter().flat_map(Folder::watches));
+        true
+    }
+
+    /// Watches what is at the folder's path now, which may not be what was there before. Returns
+    /// whether it changed since the last time.
+    fn watch_folder(&mut self, index: usize, now: Instant) -> bool {
+        #[cfg(test)]
+        {
+            self.times_watched += 1;
+        }
+        let path = self.folders[index].path.clone();
+        let (route, target, sees_links) = self.follow(&path);
+        let watch = self.add_watch(&path);
+        let stamp = Stamp::of(target);
+
+        let folder = &mut self.folders[index];
+        let changed = folder.stamp != stamp;
+        folder.stamp = stamp;
+        let every = match &folder.check {
+            Some(check) if !changed => (check.every * 2).min(SLOWEST_CHECK),
+            _ => FIRST_CHECK,
+        };
+        folder.check = (watch.is_none() || !sees_links).then_some(Check { at: now + every, every });
+        let old_watch = std::mem::replace(&mut folder.watch, watch);
+        let old_route = std::mem::replace(&mut folder.route, route);
+        self.release(old_watch.into_iter().chain(old_route.into_iter().map(|step| step.watch)));
+        changed
+    }
+
+    /// Watches every folder the path leads through, then reads what is there, so that no
+    /// replacement goes unseen. Returns where the path leads, and whether all links are watched.
+    fn follow(&self, path: &Path) -> (Vec<Step>, PathBuf, bool) {
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        let names = |path: &Path| path.components().rev().map(|c| c.as_os_str().to_owned()).collect::<Vec<_>>();
+        let mut ahead = names(&path);
+        let mut at = PathBuf::new();
+        let mut route = Vec::new();
+        let mut links = 0;
+        let mut sees_links = true;
+        while let Some(name) = ahead.pop() {
+            match name.as_bytes() {
+                b"/" => at = PathBuf::from("/"),
+                b"." => {}
+                b".." => _ = at.pop(),
+                _ => {
+                    let watch = self.add_watch(&at);
+                    at.push(&name);
+                    route.extend(watch.map(|watch| Step { watch, name }));
+                    if links < MAX_LINKS
+                        && let Ok(target) = rustix::fs::readlink(&at, Vec::new())
+                    {
+                        links += 1;
+                        sees_links &= watch.is_some();
+                        at.pop();
+                        ahead.extend(names(Path::new(&OsString::from_vec(target.into_bytes()))));
                     }
                 }
             }
-            for index in &added {
-                self.watch_folder(*index);
-            }
-            for watch in old.iter().filter_map(|f| f.watch) {
-                self.release(watch);
-            }
-            if request.watching.send(()).is_err() {
-                for index in added {
-                    self.folders[index].due = Some(Instant::now());
-                }
-            }
         }
+        (route, at, sees_links)
     }
 
-    /// Watches what is at the folder's path now, which may not be what was there before.
-    fn watch_folder(&mut self, index: usize) {
-        if self.inotify.is_none() && self.use_inotify {
-            self.inotify = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).ok();
-        }
-        let folder = &mut self.folders[index];
-        let watch = self.inotify.as_ref().and_then(|i| inotify::add_watch(i, &folder.path, EVENTS).ok());
-        folder.stamp = Stamp::of(&folder.path);
-        let old = std::mem::replace(&mut folder.watch, watch);
-        if let Some(old) = old
-            && Some(old) != watch
-        {
-            self.release(old);
-        }
+    fn add_watch(&self, folder: &Path) -> Option<i32> {
+        inotify::add_watch(self.inotify.as_ref()?, folder, EVENTS).ok()
     }
 
-    fn release(&self, watch: i32) {
-        if let Some(inotify) = &self.inotify
-            && self.folders.iter().all(|f| f.watch != Some(watch))
-        {
-            // Fails when the folder is gone, which removed the watch already.
-            let _ = inotify::remove_watch(inotify, watch);
-        }
-    }
-
-    fn check_unwatched(&mut self) {
-        let now = Instant::now();
-        if now < self.next_check {
-            return;
-        }
-        self.next_check = now + CHECK_UNWATCHED;
-        for index in 0..self.folders.len() {
-            let Folder { watch: None, due: None, stamp: before, .. } = self.folders[index] else { continue };
-            self.watch_folder(index);
-            let folder = &mut self.folders[index];
-            if folder.watch.is_some() || folder.stamp != before {
-                folder.due = Some(now);
-            }
-        }
-    }
-
-    fn read_events(&mut self) {
+    fn release(&self, watches: impl Iterator<Item = i32>) {
         let Some(inotify) = &self.inotify else { return };
-        let due = Some(Instant::now() + DEBOUNCE);
+        for watch in watches {
+            if !self.folders.iter().any(|f| f.watches().any(|w| w == watch)) {
+                // Fails when the folder is gone, which removed the watch already.
+                let _ = inotify::remove_watch(inotify, watch);
+            }
+        }
+    }
+
+    fn read_events(&mut self, now: Instant) {
+        let Some(inotify) = &self.inotify else { return };
+        let due = Some(now + DEBOUNCE);
         let mut buffer = [MaybeUninit::uninit(); 16 * 1024];
         let mut reader = inotify::Reader::new(inotify, &mut buffer);
         loop {
@@ -263,35 +339,22 @@ impl Worker {
                 Err(Errno::AGAIN | Errno::INTR) => return,
                 Err(_) => break,
             };
-            let what = event.events();
-            if what.contains(ReadFlags::QUEUE_OVERFLOW) {
-                self.folders.iter_mut().for_each(|f| f.due = due);
-            }
-            // A shell sitting in a deleted folder keeps it alive and silent, and folders below a
-            // renamed one hear nothing either. The folder above tells.
-            let mut replaced = Vec::new();
-            for folder in self.folders.iter_mut().filter(|f| f.watch == Some(event.wd())) {
+            let lost_some = event.events().contains(ReadFlags::QUEUE_OVERFLOW);
+            let name = event.file_name().map(|name| OsStr::from_bytes(name.to_bytes()));
+            for folder in self.folders.iter_mut().filter(|f| lost_some || f.concerns(event.wd(), name)) {
                 folder.due = due;
-                if what.contains(ReadFlags::MOVE_SELF) {
-                    replaced.push(folder.path.clone());
-                } else if let Some(name) = event.file_name()
-                    && what.intersects(ReadFlags::CREATE | ReadFlags::DELETE | ReadFlags::MOVED_FROM | ReadFlags::MOVED_TO)
-                {
-                    replaced.push(folder.path.join(std::ffi::OsStr::from_bytes(name.to_bytes())));
-                }
-            }
-            for folder in &mut self.folders {
-                if replaced.iter().any(|path| folder.path.starts_with(path)) {
-                    folder.due = due;
-                }
             }
             if reader.is_buffer_empty() {
                 return;
             }
         }
-        // Reading an inotify should never fail. Fall back to checking, which also starts a new one.
+        // Reading an inotify should never fail. Start over with a new one.
         self.inotify = None;
-        self.folders.iter_mut().for_each(|f| (f.watch, f.due) = (None, due));
+        for folder in &mut self.folders {
+            folder.watch = None;
+            folder.route.clear();
+            folder.due = due;
+        }
     }
 }
 
@@ -300,186 +363,383 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
-    use std::sync::mpsc::RecvTimeoutError;
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::{RecvTimeoutError, channel};
 
     const SOON: Duration = Duration::from_secs(5);
     const QUIET: Duration = Duration::from_millis(400);
 
-    struct Watched {
-        watcher: FolderWatcher,
-        reports: Receiver<Vec<PathBuf>>,
+    /// A worker without its thread, on a clock the test moves. The kernel queues inotify events
+    /// before the call that caused them returns, so nothing here waits.
+    struct Stepped {
+        worker: Worker,
+        now: Instant,
     }
 
-    impl Watched {
-        fn new(folders: &[&Path], use_inotify: bool) -> Self {
-            let (send, reports) = channel();
-            let mut watcher = FolderWatcher::start(move |paths| send.send(paths).unwrap(), use_inotify).unwrap();
-            watcher.watch(&folders.iter().map(|f| f.to_path_buf()).collect::<Vec<_>>());
-            Self { watcher, reports }
+    impl Stepped {
+        fn new(folders: &[&Path]) -> Self {
+            Self::with(folders, Box::new(open_inotify))
         }
-        fn expect(&self, folder: &Path) {
-            let deadline = Instant::now() + SOON;
-            while let Ok(paths) = self.reports.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                if paths.iter().any(|p| p == folder) {
-                    return;
-                }
+        fn with(folders: &[&Path], open_inotify: OpenInotify) -> Self {
+            let mut stepped = Self { worker: Worker::new(open_inotify).unwrap(), now: Instant::now() };
+            assert_eq!(stepped.watch(folders), folders, "every folder is reported when watching starts");
+            stepped
+        }
+        fn watch(&mut self, folders: &[&Path]) -> Vec<PathBuf> {
+            self.worker.shared.tell(|slot| slot.wanted = Some(folders.iter().map(|f| f.to_path_buf()).collect()));
+            self.after(Duration::ZERO)
+        }
+        fn after(&mut self, time: Duration) -> Vec<PathBuf> {
+            self.now += time;
+            self.worker.pass(self.now).unwrap()
+        }
+        /// What is reported for everything that happened up to now.
+        fn reported(&mut self) -> Vec<PathBuf> {
+            while self.worker.inotify.as_ref().is_some_and(|i| {
+                rustix::event::poll(&mut [PollFd::new(i, PollFlags::IN)], Some(&Timespec::default())).unwrap() > 0
+            }) {
+                assert!(self.after(Duration::ZERO).is_empty(), "reported before it was quiet");
             }
-            panic!("no report of {folder:?}");
-        }
-        fn expect_quiet(&self) {
-            assert_eq!(self.reports.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout));
-        }
-        fn settle(&self) {
-            while self.reports.recv_timeout(QUIET).is_ok() {}
+            self.after(DEBOUNCE)
         }
     }
+
+    fn no_inotify() -> OpenInotify {
+        Box::new(|| Err(Errno::MFILE))
+    }
+
+    fn touch(folder: &Path) {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        fs::write(folder.join(format!("new{}", COUNT.fetch_add(1, Ordering::Relaxed))), "").unwrap();
+    }
+
+    fn folders<const N: usize>(root: &Path, names: [&str; N]) -> [PathBuf; N] {
+        names.map(|name| {
+            fs::create_dir_all(root.join(name)).unwrap();
+            root.join(name)
+        })
+    }
+
+    const NOTHING: [PathBuf; 0] = [];
 
     #[test]
     fn reports_a_burst_of_changes_once() {
         let dir = tempfile::tempdir().unwrap();
-        let watched = Watched::new(&[dir.path()], true);
-        watched.expect_quiet();
-        for i in 0..50 {
-            fs::write(dir.path().join(i.to_string()), "").unwrap();
-        }
-        assert_eq!(watched.reports.recv_timeout(SOON).unwrap(), [dir.path()]);
-        watched.expect_quiet();
-        fs::rename(dir.path().join("1"), dir.path().join("one")).unwrap();
-        watched.expect(dir.path());
-        fs::remove_file(dir.path().join("one")).unwrap();
-        watched.expect(dir.path());
-        fs::set_permissions(dir.path().join("2"), PermissionsExt::from_mode(0o600)).unwrap();
-        watched.expect(dir.path());
+        let mut watched = Stepped::new(&[dir.path()]);
+        assert_eq!(watched.reported(), NOTHING);
+        (0..50).for_each(|_| touch(dir.path()));
+        assert_eq!(watched.reported(), [dir.path()]);
+        assert_eq!(watched.reported(), NOTHING);
+        fs::write(dir.path().join("a"), "").unwrap();
+        assert_eq!(watched.reported(), [dir.path()]);
+        fs::set_permissions(dir.path().join("a"), PermissionsExt::from_mode(0o600)).unwrap();
+        assert_eq!(watched.reported(), [dir.path()]);
+        fs::rename(dir.path().join("a"), dir.path().join("b")).unwrap();
+        assert_eq!(watched.reported(), [dir.path()]);
+        fs::remove_file(dir.path().join("b")).unwrap();
+        assert_eq!(watched.reported(), [dir.path()]);
     }
 
     #[test]
     fn replacing_the_set_forgets_the_old_folders() {
         let dir = tempfile::tempdir().unwrap();
-        let [a, b, c] = ["a", "b", "c"].map(|n| dir.path().join(n));
-        for folder in [&a, &b, &c] {
-            fs::create_dir(folder).unwrap();
-        }
-        let mut watched = Watched::new(&[&a, &b], true);
-        watched.watcher.watch(&[b.clone(), c.clone(), b.clone()]);
-        fs::write(a.join("x"), "").unwrap();
-        watched.expect_quiet();
-        fs::write(b.join("x"), "").unwrap();
-        assert_eq!(watched.reports.recv_timeout(SOON).unwrap(), [b]);
-        fs::write(c.join("x"), "").unwrap();
-        assert_eq!(watched.reports.recv_timeout(SOON).unwrap(), [c]);
+        let [a, b, c] = folders(dir.path(), ["a", "b", "c"]);
+        let mut watched = Stepped::new(&[&a, &b]);
+        assert_eq!(watched.watch(&[&b, &c, &b]), std::slice::from_ref(&c));
+        touch(&a);
+        assert_eq!(watched.reported(), NOTHING);
+        touch(&b);
+        assert_eq!(watched.reported(), [b]);
+        touch(&c);
+        assert_eq!(watched.reported(), [c]);
     }
 
     #[test]
     fn follows_the_path_when_the_folder_is_deleted_and_recreated() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+        let folder = dir.path().join(OsStr::from_bytes(b"caf\xe9"));
         fs::create_dir(&folder).unwrap();
-        let watched = Watched::new(&[&folder], true);
+        let mut watched = Stepped::new(&[&folder]);
         fs::remove_dir(&folder).unwrap();
-        watched.expect(&folder);
-        watched.expect_quiet();
+        assert_eq!(watched.reported(), [folder.as_path()]);
         fs::create_dir(&folder).unwrap();
-        watched.expect(&folder);
-        watched.settle();
-        fs::write(folder.join("x"), "").unwrap();
-        watched.expect(&folder);
+        assert_eq!(watched.reported(), [folder.as_path()]);
+        touch(&folder);
+        assert_eq!(watched.reported(), [folder.as_path()]);
     }
 
     #[test]
-    fn follows_the_path_when_the_folder_is_renamed() {
+    fn follows_the_path_when_a_folder_on_the_way_is_renamed() {
         let dir = tempfile::tempdir().unwrap();
-        let (folder, below, away) = (dir.path().join("a"), dir.path().join("a/b"), dir.path().join("away"));
+        let [below] = folders(dir.path(), ["a/b"]);
+        let away = dir.path().join("away");
+        let mut watched = Stepped::new(&[&below]);
+        fs::rename(dir.path().join("a"), &away).unwrap();
+        assert_eq!(watched.reported(), [below.as_path()]);
+        touch(&away.join("b"));
+        assert_eq!(watched.reported(), NOTHING);
         fs::create_dir_all(&below).unwrap();
-        let watched = Watched::new(&[&folder, &below], true);
-        fs::rename(&folder, &away).unwrap();
-        let mut reported = watched.reports.recv_timeout(SOON).unwrap();
-        reported.sort();
-        assert_eq!(reported, [folder.clone(), below.clone()]);
-        fs::write(away.join("x"), "").unwrap();
-        fs::write(away.join("b/x"), "").unwrap();
-        watched.expect_quiet();
-        fs::create_dir_all(&below).unwrap();
-        watched.expect(&below);
-        watched.settle();
-        fs::write(below.join("y"), "").unwrap();
-        watched.expect(&below);
+        assert_eq!(watched.reported(), [below.as_path()]);
+        touch(&below);
+        assert_eq!(watched.reported(), [below]);
     }
 
     #[test]
     fn notices_a_deleted_folder_something_still_holds_open() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("a");
-        fs::create_dir(&folder).unwrap();
+        let [folder] = folders(dir.path(), ["a"]);
         let held = fs::File::open(&folder).unwrap();
-        let watched = Watched::new(&[dir.path(), &folder], true);
+        let mut watched = Stepped::new(&[&folder]);
         fs::remove_dir(&folder).unwrap();
         fs::create_dir(&folder).unwrap();
-        watched.expect(&folder);
-        watched.settle();
-        fs::write(folder.join("x"), "").unwrap();
-        watched.expect(&folder);
+        assert_eq!(watched.reported(), [folder.as_path()]);
+        touch(&folder);
+        assert_eq!(watched.reported(), [folder]);
         drop(held);
+    }
+
+    #[test]
+    fn follows_symlinks_when_they_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let [old, new, _, _] = folders(dir.path(), ["old", "new", "old/sub", "new/sub"]);
+        let relink = |to: &str, name: &str| {
+            symlink(to, dir.path().join("next")).unwrap();
+            fs::rename(dir.path().join("next"), dir.path().join(name)).unwrap();
+        };
+        relink("old", "second");
+        relink("second", "first");
+        let paths = [dir.path().join("first"), dir.path().join("first/sub")];
+        for use_inotify in [true, false] {
+            relink("old", "second");
+            let open: OpenInotify = if use_inotify { Box::new(open_inotify) } else { no_inotify() };
+            let mut watched = Stepped::with(&[&paths[0], &paths[1]], open);
+            let next = |watched: &mut Stepped| if use_inotify { watched.reported() } else { watched.after(FIRST_CHECK) };
+            relink("new", "second");
+            assert_eq!(next(&mut watched), paths);
+            touch(&old);
+            touch(&old.join("sub"));
+            assert_eq!(next(&mut watched), NOTHING);
+            touch(&new);
+            touch(&new.join("sub"));
+            watched.now += FIRST_CHECK;
+            assert_eq!(next(&mut watched), paths);
+        }
+    }
+
+    #[test]
+    fn follows_a_folder_replaced_by_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let [folder, target] = folders(dir.path(), ["a", "b"]);
+        let mut watched = Stepped::new(&[&folder]);
+        fs::rename(&folder, dir.path().join("away")).unwrap();
+        symlink("b", &folder).unwrap();
+        assert_eq!(watched.reported(), [folder.as_path()]);
+        touch(&target);
+        assert_eq!(watched.reported(), [folder]);
+        touch(&dir.path().join("away"));
+        assert_eq!(watched.reported(), NOTHING);
+    }
+
+    #[test]
+    fn a_link_to_a_file_is_not_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, link) = (dir.path().join("file"), dir.path().join("link"));
+        fs::write(&file, "").unwrap();
+        symlink("file", &link).unwrap();
+        let mut watched = Stepped::new(&[&link]);
+        fs::write(&file, "longer").unwrap();
+        assert_eq!(watched.after(FIRST_CHECK), NOTHING);
+        fs::remove_file(&link).unwrap();
+        fs::create_dir(&link).unwrap();
+        assert_eq!(watched.reported(), [link]);
+    }
+
+    #[test]
+    fn a_link_to_itself_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("loop");
+        symlink("loop", &link).unwrap();
+        let mut watched = Stepped::new(&[&link]);
+        fs::remove_file(&link).unwrap();
+        assert_eq!(watched.reported(), [link]);
     }
 
     #[test]
     fn picks_up_folders_that_become_readable_or_appear() {
         let dir = tempfile::tempdir().unwrap();
-        let (locked, missing) = (dir.path().join("locked"), dir.path().join("missing"));
-        fs::create_dir(&locked).unwrap();
+        let [locked] = folders(dir.path(), ["locked"]);
+        let missing = dir.path().join("not/yet");
         fs::set_permissions(&locked, PermissionsExt::from_mode(0o000)).unwrap();
-        let watched = Watched::new(&[&locked, &missing], true);
-        fs::create_dir(&missing).unwrap();
-        watched.expect(&missing);
-        if nix::unistd::geteuid().is_root() {
-            println!("skipped the unreadable folder: root can read any");
-            return;
-        }
+        let mut watched = Stepped::new(&[&locked, &missing]);
+        fs::create_dir_all(&missing).unwrap();
+        assert_eq!(watched.reported(), [missing]);
         fs::set_permissions(&locked, PermissionsExt::from_mode(0o700)).unwrap();
-        watched.expect(&locked);
-        watched.settle();
-        fs::write(locked.join("x"), "").unwrap();
-        watched.expect(&locked);
-    }
-
-    #[test]
-    fn checks_folders_itself_when_inotify_is_used_up() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("a");
-        fs::create_dir(&folder).unwrap();
-        let watched = Watched::new(&[&folder], false);
-        watched.settle();
-        fs::write(folder.join("x"), "").unwrap();
-        watched.expect(&folder);
-        fs::remove_dir_all(&folder).unwrap();
-        watched.expect(&folder);
-        fs::create_dir(&folder).unwrap();
-        watched.expect(&folder);
+        assert_eq!(watched.reported(), std::slice::from_ref(&locked));
+        touch(&locked);
+        assert_eq!(watched.reported(), [locked]);
     }
 
     #[test]
     fn two_paths_to_one_folder_both_report() {
         let dir = tempfile::tempdir().unwrap();
-        let (folder, link) = (dir.path().join("a"), dir.path().join("link"));
-        fs::create_dir(&folder).unwrap();
+        let [folder] = folders(dir.path(), ["a"]);
+        let link = dir.path().join("link");
         symlink("a", &link).unwrap();
-        let mut watched = Watched::new(&[&folder, &link], true);
-        fs::write(folder.join("x"), "").unwrap();
-        assert_eq!(watched.reports.recv_timeout(SOON).unwrap(), [folder.clone(), link.clone()]);
-        watched.watcher.watch(std::slice::from_ref(&link));
-        fs::write(folder.join("y"), "").unwrap();
-        assert_eq!(watched.reports.recv_timeout(SOON).unwrap(), [link]);
+        let mut watched = Stepped::new(&[&folder, &link]);
+        touch(&folder);
+        assert_eq!(watched.reported(), [folder.as_path(), link.as_path()]);
+        watched.watch(&[&link]);
+        touch(&folder);
+        assert_eq!(watched.reported(), [link]);
+    }
+
+    #[test]
+    fn checks_folders_itself_when_inotify_is_used_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let [folder] = folders(dir.path(), ["a"]);
+        let mut watched = Stepped::with(&[&folder], no_inotify());
+        let mut change = |what: &dyn Fn()| {
+            // Longer than a tick of the clock that stamps files, which two changes could share.
+            std::thread::sleep(Duration::from_millis(20));
+            what();
+            assert_eq!(watched.after(FIRST_CHECK), [folder.as_path()]);
+        };
+        change(&|| touch(&folder));
+        change(&|| fs::remove_dir_all(&folder).unwrap());
+        change(&|| fs::create_dir(&folder).unwrap());
+    }
+
+    #[test]
+    fn checks_less_and_less_often_until_something_happens() {
+        let dir = tempfile::tempdir().unwrap();
+        let [watchable, folder] = folders(dir.path(), ["a", "b"]);
+        let mut watched = Stepped::with(&[&watchable], Box::new(open_inotify));
+        watched.after(Duration::from_secs(3600));
+        watched.watch(&[&watchable, &dir.path().join("missing")]);
+        let next = |w: &Stepped| w.worker.folders.iter().find_map(|f| f.check.as_ref()).unwrap().at - w.now;
+        assert_eq!(next(&watched), FIRST_CHECK, "the clock starts with the first folder that needs it");
+
+        let mut watched = Stepped::with(&[&folder], no_inotify());
+        let mut waits = Vec::new();
+        for _ in 0..5 {
+            waits.push(next(&watched).as_secs());
+            assert_eq!(watched.after(next(&watched)), NOTHING);
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 8]);
+        touch(&folder);
+        assert_eq!(watched.after(next(&watched)), [folder]);
+        assert_eq!(next(&watched), FIRST_CHECK);
+    }
+
+    #[test]
+    fn a_pass_watches_each_folder_and_opens_inotify_at_most_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let [a, b, c] = folders(dir.path(), ["a", "b", "c"]);
+        let opened = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&opened);
+        let failing = move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            Err(Errno::MFILE)
+        };
+        let mut watched = Stepped::with(&[&a, &b, &c], Box::new(failing));
+        assert_eq!((opened.load(Ordering::Relaxed), watched.worker.times_watched), (1, 3));
+        touch(&a);
+        assert_eq!(watched.after(FIRST_CHECK), [a]);
+        assert_eq!((opened.load(Ordering::Relaxed), watched.worker.times_watched), (2, 6));
+    }
+
+    #[test]
+    fn reports_every_folder_when_the_kernel_drops_events() {
+        let limit: usize = fs::read_to_string("/proc/sys/fs/inotify/max_queued_events").unwrap().trim().parse().unwrap();
+        if limit > 1_000_000 {
+            println!("skipped: this machine queues {limit} events");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let [busy, quiet] = folders(dir.path(), ["busy", "quiet"]);
+        let files = ["one", "two"].map(|name| fs::File::create(busy.join(name)).unwrap());
+        let mut watched = Stepped::new(&[&busy, &quiet]);
+        // Two files in turn, as the kernel merges an event with an equal one before it.
+        for file in files.iter().cycle().take(limit + 10) {
+            rustix::fs::fchmod(file, rustix::fs::Mode::RUSR).unwrap();
+        }
+        touch(&quiet);
+        assert_eq!(watched.reported(), [busy, quiet]);
+    }
+
+    #[test]
+    fn never_waits_and_skips_superseded_sets() {
+        let dir = tempfile::tempdir().unwrap();
+        let [first, passing, last] = folders(dir.path(), ["first", "passing", "last"]);
+        let (report, reports) = channel();
+        let (release, held) = channel::<()>();
+        let watcher = FolderWatcher::new(move |paths| {
+            report.send(paths).unwrap();
+            let _ = held.recv();
+        })
+        .unwrap();
+        watcher.watch(std::slice::from_ref(&first));
+        assert_eq!(reports.recv_timeout(SOON).unwrap(), [first]);
+
+        let started = Instant::now();
+        for _ in 0..50 {
+            watcher.watch(std::slice::from_ref(&passing));
+        }
+        watcher.watch(std::slice::from_ref(&last));
+        assert!(started.elapsed() < Duration::from_secs(1), "waited for a busy thread");
+        release.send(()).unwrap();
+        assert_eq!(reports.recv_timeout(SOON).unwrap(), [last]);
+
+        let started = Instant::now();
+        drop(watcher);
+        assert!(started.elapsed() < Duration::from_millis(250), "waited for a busy thread");
+        drop(release);
+        assert_eq!(reports.recv_timeout(SOON), Err(RecvTimeoutError::Disconnected));
+    }
+
+    #[test]
+    fn the_callback_may_replace_the_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let [folder] = folders(dir.path(), ["a"]);
+        let own = Arc::new(OnceLock::<FolderWatcher>::new());
+        let (report, reports) = channel();
+        let inner = Arc::downgrade(&own);
+        let set = [folder.clone()];
+        let watcher = FolderWatcher::new(move |paths| {
+            if let Some(own) = inner.upgrade()
+                && let Some(watcher) = own.get()
+            {
+                watcher.watch(&set);
+            }
+            report.send(paths).unwrap();
+        })
+        .unwrap();
+        assert!(own.set(watcher).is_ok());
+        own.get().unwrap().watch(std::slice::from_ref(&folder));
+        assert_eq!(reports.recv_timeout(SOON).unwrap(), std::slice::from_ref(&folder));
+        assert_eq!(reports.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout));
+        touch(&folder);
+        assert_eq!(reports.recv_timeout(SOON).unwrap(), [folder]);
+        assert_eq!(reports.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout));
     }
 
     #[test]
     fn dropping_it_stops_the_thread() {
         let dir = tempfile::tempdir().unwrap();
-        let watched = Watched::new(&[dir.path()], true);
-        fs::write(dir.path().join("x"), "").unwrap();
-        let Watched { watcher, reports } = watched;
-        let started = Instant::now();
+        let (report, reports) = channel();
+        let watcher = FolderWatcher::new(move |paths| report.send(paths).unwrap()).unwrap();
+        watcher.watch(&[dir.path().to_owned()]);
+        touch(dir.path());
         drop(watcher);
-        assert!(started.elapsed() < STOP_WAIT);
-        // The callback, and its sender with it, went when the thread ended.
-        assert_eq!(reports.try_recv(), Err(TryRecvError::Disconnected));
+        // The sender goes when the thread ends. Reports sent before that may come first.
+        let deadline = Instant::now() + SOON;
+        let end = loop {
+            match reports.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(_) => {}
+                Err(end) => break end,
+            }
+        };
+        assert_eq!(end, RecvTimeoutError::Disconnected);
     }
 }

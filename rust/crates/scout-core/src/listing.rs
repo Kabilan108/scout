@@ -9,6 +9,7 @@ use std::io;
 use std::ops::Range;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
+use std::rc::Rc;
 
 use icu_properties::props::GeneralCategory;
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags};
@@ -132,8 +133,33 @@ pub fn list_directory(path: &Path) -> io::Result<Vec<FileEntry>> {
     Ok(entries)
 }
 
-pub(crate) fn open_folder(path: &Path) -> rustix::io::Result<Dir> {
-    Dir::new(rustix::fs::openat(CWD, path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?)
+const OPEN_FOLDER: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
+
+fn open_folder(path: &Path) -> rustix::io::Result<Dir> {
+    Dir::new(rustix::fs::openat(CWD, path, OPEN_FOLDER, Mode::empty())?)
+}
+
+/// The folders open on the way down a tree, by device and inode. Empty above the top.
+#[derive(Clone, Default)]
+pub(crate) struct Trail(Option<Rc<(u64, u64, Trail)>>);
+
+impl Trail {
+    /// Opens a folder of the tree. Only the top one may be a symlink: a link further down took the
+    /// place of a folder since that was listed. A mount can put a folder inside itself; that is an
+    /// error too.
+    pub(crate) fn open(&self, path: &Path) -> rustix::io::Result<(Dir, Self)> {
+        let no_follow = if self.0.is_some() { OFlags::NOFOLLOW } else { OFlags::empty() };
+        let folder = rustix::fs::openat(CWD, path, OPEN_FOLDER | no_follow, Mode::empty())?;
+        let stat = rustix::fs::fstat(&folder)?;
+        let mut above = self;
+        while let Some(step) = &above.0 {
+            if (step.0, step.1) == (stat.st_dev, stat.st_ino) {
+                return Err(rustix::io::Errno::LOOP);
+            }
+            above = &step.2;
+        }
+        Ok((Dir::new(folder)?, Self(Some(Rc::new((stat.st_dev, stat.st_ino, self.clone()))))))
+    }
 }
 
 struct SortRow {
@@ -185,14 +211,14 @@ pub fn count_tree(path: &Path, cancel: &Cancel, progress: &dyn Fn(u64)) -> u64 {
         progress(total);
         return total;
     }
-    let mut total = 0;
+    let mut total: u64 = 0;
     let mut seen = 0;
-    let mut folders = vec![path.to_owned()];
-    while let Some(path) = folders.pop() {
+    let mut folders = vec![(path.to_owned(), Trail::default())];
+    while let Some((path, above)) = folders.pop() {
         if cancel.is_cancelled() {
             return total;
         }
-        let Ok(mut folder) = open_folder(&path) else { continue };
+        let Ok((mut folder, trail)) = above.open(&path) else { continue };
         while let Some(Ok(found)) = folder.read() {
             if cancel.is_cancelled() {
                 return total;
@@ -206,10 +232,10 @@ pub fn count_tree(path: &Path, cancel: &Cancel, progress: &dyn Fn(u64)) -> u64 {
                 && let Ok(stat) = folder.fd().and_then(|fd| rustix::fs::statat(fd, name, AtFlags::SYMLINK_NOFOLLOW))
             {
                 kind = FileType::from_raw_mode(stat.st_mode);
-                total += size_of(&stat);
+                total = total.saturating_add(size_of(&stat));
             }
             if kind.is_dir() {
-                folders.push(path.join(OsStr::from_bytes(name.to_bytes())));
+                folders.push((path.join(OsStr::from_bytes(name.to_bytes())), trail.clone()));
             }
             seen += 1;
             if seen % REPORT_EVERY == 0 {
@@ -321,5 +347,35 @@ mod tests {
         let cancel = Cancel::default();
         cancel.cancel();
         assert_eq!(count(dir.path(), &cancel), 0);
+    }
+
+    #[test]
+    fn counting_stops_at_the_largest_number() {
+        // Only tmpfs, of what this is likely to run on, takes files this large.
+        let dir = tempfile::tempdir_in("/dev/shm").or_else(|_| tempfile::tempdir()).unwrap();
+        for name in ["a", "b", "c"] {
+            let file = fs::File::create(dir.path().join(name)).unwrap();
+            if let Err(error) = file.set_len(i64::MAX.cast_unsigned()) {
+                println!("skipped: no file system for huge sparse files ({error})");
+                return;
+            }
+        }
+        assert_eq!(count_tree(dir.path(), &Cancel::default(), &|_| {}), u64::MAX);
+    }
+
+    #[test]
+    fn trees_are_not_left_or_entered_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let (top, link) = (dir.path().join("top"), dir.path().join("link"));
+        fs::create_dir_all(top.join("sub")).unwrap();
+        symlink("top", &link).unwrap();
+        let (_, trail) = Trail::default().open(&link).unwrap();
+        let (_, below) = trail.open(&top.join("sub")).unwrap();
+        // The same folder again, as a mount of `top` inside `sub` would give.
+        assert!(below.open(&top).is_err());
+        assert!(below.open(&top.join("sub")).is_err());
+        assert!(trail.open(&top.join("sub")).is_ok());
+        symlink(dir.path(), top.join("out")).unwrap();
+        assert!(trail.open(&top.join("out")).is_err());
     }
 }
