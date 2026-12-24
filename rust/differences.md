@@ -30,3 +30,7 @@ Each needs Tony's approval before the switch.
 - scout.log: a crash backtrace leaves out the signal handler's own frames, and names functions the binary doesn't export.
 - scout.log: Rune prints its own warnings to stderr only, where Qt's went to the log. Its `rune-log` messages can be logged once the app sets a logger.
 - `scout --report` names Rune's revision where it named Qt's version.
+- scout.log: messages from libwayland itself (Qt's `captureWaylandLog`) aren't logged. Rune speaks Wayland without libwayland.
+- `scout --report` redacts a file name that holds a line break to its end. Qt stops at the break and shows the rest of the name.
+- `scout --report` starts its log lines at the start of an entry, so it can show a few more than 50, and shows the panic that led to an abort along with it.
+- `scout --version` names the commit without "-dirty".

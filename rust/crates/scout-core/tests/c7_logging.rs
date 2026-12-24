@@ -2,6 +2,7 @@
 //! file's `child` in a process of its own, except the one that uses this process's log.
 
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -53,6 +54,19 @@ fn lines_are_written_and_the_file_rotates() {
     assert_eq!(logging::path(), None);
     logging::info("to stderr only");
     logging::close();
+
+    // A log that was lost comes back once it can be made again, under any name.
+    let odd = dir.path().join(std::ffi::OsStr::from_bytes(b"\xff\xfe")).join(std::ffi::OsStr::from_bytes(b"log\xff"));
+    logging::open(&odd, 100).unwrap();
+    logging::info(&"x".repeat(200));
+    fs::rename(odd.parent().unwrap(), dir.path().join("moved")).unwrap();
+    logging::info("lost");
+    assert_eq!(logging::path(), None);
+    fs::create_dir(odd.parent().unwrap()).unwrap();
+    logging::info("found again");
+    assert!(read(&odd).ends_with("] I found again\n"));
+    assert_eq!(logging::path(), Some(odd));
+    logging::close();
 }
 
 struct Child {
@@ -97,6 +111,9 @@ fn child() {
     }
     logging::open(&path, logging::MAX_BYTES).unwrap();
     logging::install_crash_handler();
+    if what == "silent abort" {
+        std::process::abort();
+    }
     logging::info("about to crash");
     // Sent to the process, so it arrives on the main thread, which is waiting for this one.
     let raise = |signal| {
@@ -118,6 +135,46 @@ fn child() {
             let caught = std::thread::Builder::new().name("worker".into()).spawn(|| panic!("two\nlines")).unwrap().join();
             assert!(caught.is_err());
             logging::log_exit(0);
+        }
+        "panic in drop" => {
+            struct Bomb;
+            impl Drop for Bomb {
+                fn drop(&mut self) {
+                    panic!("second");
+                }
+            }
+            let _bomb = Bomb;
+            panic!("first");
+        }
+        "eight threads" => {
+            let gate = std::sync::Arc::new(std::sync::Barrier::new(8));
+            let threads: Vec<_> = (0..8)
+                .map(|_| {
+                    let gate = gate.clone();
+                    std::thread::spawn(move || {
+                        gate.wait();
+                        println!("{}", overflow_the_stack(1));
+                    })
+                })
+                .collect();
+            threads.into_iter().for_each(|t| t.join().unwrap());
+        }
+        "while the log is replaced" => {
+            // The log is rotated, closed and reopened all the time, and another file keeps taking the freed descriptors.
+            let other = path.with_extension("other");
+            let log = path.clone();
+            std::thread::spawn(move || {
+                loop {
+                    logging::close();
+                    let files: Vec<_> =
+                        (0..4).map(|_| fs::File::options().append(true).create(true).open(&other).unwrap()).collect();
+                    logging::open(&log, 200).unwrap();
+                    logging::info("line");
+                    drop(files);
+                }
+            });
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            std::process::abort();
         }
         "exit" => std::process::exit(7),
         "segv after rotation" => {
@@ -173,6 +230,44 @@ fn a_stack_overflow_is_logged_on_any_thread() {
 #[test]
 fn a_crash_after_another_process_rotated_the_log_goes_to_the_new_file() {
     assert_eq!(run("segv after rotation").log.lines().next().map(|l| l.contains("] F crash: signal 11")), Some(true));
+}
+
+#[test]
+fn a_crash_never_writes_to_another_file() {
+    for _ in 0..40 {
+        let child = run("while the log is replaced");
+        assert_eq!(child.status.signal(), Some(ABRT), "{}", child.stderr);
+        let other = fs::read_to_string(child._dir.path().join("scout.other")).unwrap_or_default();
+        assert_eq!(other, "");
+    }
+}
+
+#[test]
+fn threads_that_crash_together_leave_one_trace() {
+    for _ in 0..10 {
+        let child = run("eight threads");
+        assert_crash(&child, SEGV, "SIGSEGV");
+        assert_eq!(child.log.matches("F crash: signal").count(), 1, "{}", child.log);
+    }
+}
+
+#[test]
+fn a_panic_in_drop_logs_both_panics_and_the_abort() {
+    let child = run("panic in drop");
+    assert_eq!(child.status.signal(), Some(ABRT));
+    let at = |text: &str| child.log.find(text).unwrap_or_else(|| panic!("no {text}: {}", child.log));
+    assert!(at(": first, backtrace") < at(": second, backtrace") && at(": second, backtrace") < at("F crash: signal 6"));
+}
+
+#[test]
+fn an_early_crash_has_local_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scout.log");
+    // Nothing was logged before the crash.
+    command("silent abort", &path).env("TZ", "XYZ-14").stderr(Stdio::null()).status().unwrap();
+    let log = fs::read_to_string(&path).unwrap();
+    let now = Command::new("date").args(["-u", "-d", "+14 hours", "+%Y-%m-%d %H"]).output().unwrap().stdout;
+    assert!(log.starts_with(String::from_utf8(now).unwrap().trim()), "{log}");
 }
 
 #[test]

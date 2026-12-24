@@ -11,25 +11,25 @@ fn main() {
 
     let manifest = "../../Cargo.toml";
     println!("cargo::rerun-if-changed={manifest}");
-    let text = std::fs::read_to_string(manifest).expect("the workspace manifest");
+    let text = std::fs::read_to_string(manifest).unwrap_or_default();
     let revision = text
         .lines()
         .find(|line| line.starts_with("rune = "))
         .and_then(|line| line.split_once("rev = \"")?.1.split_once('"'))
-        .expect("Cargo.toml pins rune to a rev")
-        .0;
+        .map_or("(unknown revision)", |(revision, _)| revision);
     println!("cargo::rustc-env=SCOUT_RUNE_REVISION={revision}");
 }
 
+/// Without "-dirty": Cargo doesn't run this again for every edit, so it would often be wrong.
 fn from_git() -> Option<String> {
-    // Committing or switching branches changes one of these.
-    let branch = git(&["symbolic-ref", "--quiet", "HEAD"]).unwrap_or_else(|| "HEAD".to_owned());
-    for name in ["HEAD", &branch, "packed-refs"] {
-        if let Some(path) = git(&["rev-parse", "--git-path", name]).filter(|p| Path::new(p).exists()) {
-            println!("cargo::rerun-if-changed={path}");
-        }
+    // Every commit, checkout and reset adds a line to the reflog, wherever the branch itself is stored.
+    let reflog = git(&["rev-parse", "--git-path", "logs/HEAD"]).filter(|p| Path::new(p).exists());
+    match reflog {
+        Some(path) => println!("cargo::rerun-if-changed={path}"),
+        // A path that doesn't exist makes Cargo run this every time.
+        None => println!("cargo::rerun-if-changed=no-reflog"),
     }
-    git(&["describe", "--always", "--dirty", "--abbrev=7", "--exclude=*"])
+    git(&["rev-parse", "--short=7", "HEAD"])
 }
 
 fn git(arguments: &[&str]) -> Option<String> {
