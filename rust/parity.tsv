@@ -9,8 +9,8 @@ desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
 fileOperations	C1	
 textPreviewsShowLineNumbers	U3	
 switchingHighlightedPreviewsIsSafe	U3	
-pdfPreviewRendersWithoutWritingFiles	C5	
-svgPreviewsFillThePane	C5	
+pdfPreviewRendersWithoutWritingFiles	C5	scout-preview:tests::pdf_preview_renders_without_writing_files
+svgPreviewsFillThePane	C5	scout-preview:tests::svg_previews_fill_the_pane
 transparentImagesSitOnACheckerboard	U3	
 animatedGifsPlayWhilePreviewed	U3	
 pdfPreviewsTurnPagesWithJK	U3	
@@ -61,7 +61,7 @@ configCheckFindsErrorsAndOverrides	C3	scout-core:config::tests::finds_errors_and
 configErrorsReachStatusBarAndLog	APP	
 configChecksActionsAndMenus	C3	scout-core:config::tests::checks_actions_and_menus, scout-core:actions::tests::options_end_where_the_program_starts
 contextMenuFollowsTheConfig	U5	
-actionIconsKeepTheirColors	C5	
+actionIconsKeepTheirColors	C5	scout-preview:tests::action_icons_keep_their_colors
 actionsRunOnTheSelection	U5	
 actionOutputIsCopied	U5	
 failedActionsShowACard	U2	
