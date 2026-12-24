@@ -4,8 +4,8 @@ keymapSequencesAndCounts	C3	scout-core:keymap::tests::sequences_and_counts, scou
 keyEventTokens	C3	scout-core:keymap::tests::key_press_tokens
 naturalSortAndSizes	C2	scout-core:listing::tests::natural_order, scout-core:entry::tests::sizes
 commandLineSplitting	C3	scout-core:commands::tests::splits_command_lines
-clipboardEncoding	C4	
-desktopExecExpansion	C4	
+clipboardEncoding	C4	scout-core:clipboard::tests::files_are_encoded_for_nautilus_and_dolphin
+desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
 fileOperations	C1	
 textPreviewsShowLineNumbers	U3	
 switchingHighlightedPreviewsIsSafe	U3	
@@ -24,7 +24,7 @@ deleteNeverFollowsSymlinks	C1
 symlinkAliasCannotCopyIntoItself	C1	
 renamesNeverReplace	C1	
 failedCopyLeavesNothingBehind	C1	
-mimeRemovalOnlyAffectsLowerLevels	C4	
+mimeRemovalOnlyAffectsLowerLevels	C4	scout-core:desktop::tests::removals_only_affect_lower_lists
 filterKeepsRememberedCursor	APP	
 nameMatcherTakesSubstringsAndGlobs	C2	scout-core:matcher::tests::takes_substrings_and_globs
 filterTakesGlobs	U1	
@@ -65,7 +65,8 @@ actionIconsKeepTheirColors	C5
 actionsRunOnTheSelection	U5	
 actionOutputIsCopied	U5	
 failedActionsShowACard	U2	
-actionsOutliveTheirWindow	C4	
+# U5 adds an app test to the next row: a real window, closed while its action runs. The one listed only drops a stand-in.
+actionsOutliveTheirWindow	C4	scout-core:actions_outlive_their_window
 logWritesLinesAndRotates	C7	
 statusErrorsTasksAndClosesAreLogged	APP	
 crashHandlerLogsSignalAndBacktrace	C7	

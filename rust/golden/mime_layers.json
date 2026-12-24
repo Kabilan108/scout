@@ -1,0 +1,1738 @@
+{
+    "files": {
+        "globs2": "IyBUaGlzIGZpbGUgd2FzIGF1dG9tYXRpY2FsbHkgZ2VuZXJhdGVkIGJ5IHRoZQojIHVwZGF0ZS1taW1lLWRhdGFiYXNlIGNvbW1hbmQuIERPIE5PVCBFRElUIQowOnRleHQveC1jaGRyOl9fTk9HTE9CU19fCjgwOnRleHQvcGxhaW46Ki5hc2MKNjA6dGV4dC94LWxheWVyZWQ6Ki5yaWNoLmRvYwo1MDp0ZXh0L3gtbGF5ZXJlZDoqLnVua25vd25leHQKNTA6dGV4dC94LWxheWVyZWQtY2hpbGQ6Ki5jCjUwOnRleHQveC1sYXllcmVkLWNoaWxkOkEuQzpjcwo1MDp0ZXh0L3gtbGF5ZXJlZC1jaGlsZDpBLkMKNTA6dGV4dC94LWNoZHI6Ki5teWgK",
+        "image/png.xml": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1pbWUtdHlwZSB4bWxucz0iaHR0cDovL3d3dy5mcmVlZGVza3RvcC5vcmcvc3RhbmRhcmRzL3NoYXJlZC1taW1lLWluZm8iIHR5cGU9ImltYWdlL3BuZyI+CiAgPCEtLUNyZWF0ZWQgYXV0b21hdGljYWxseSBieSB1cGRhdGUtbWltZS1kYXRhYmFzZS4gRE8gTk9UIEVESVQhLS0+CiAgPGNvbW1lbnQ+TXkgcGljdHVyZTwvY29tbWVudD4KICA8c3ViLWNsYXNzLW9mIHR5cGU9InRleHQveC1sYXllcmVkIi8+CjwvbWltZS10eXBlPgo=",
+        "mime.cache": "AAEAAgAAAKwAAAC4AAAA4AAAAPwAAAKQAAAClAAAAzQAAAM4AAADPAAAA0B0ZXh0L3gtY3NyYwB0ZXh0L3gtbGF5ZXJlZC1jaGlsZAAAAABpbWFnZS9wbmcAAAB0ZXh0L3gtbGF5ZXJlZC1hbGlhcwAAAABfX05PR0xPQlNfXwB0ZXh0L3gtbGF5ZXJlZAAAdGV4dC94LWNoZHIAQS5DAHRleHQvcGxhaW4AAAAAAAEAAABcAAAAgAAAAAIAAABQAAAAzAAAADgAAADUAAAAAQAAAIAAAAACAAAAgAAAACwAAAACAAAAnAAAADgAAAEyAAAAdAAAAJAAAAAAAAAAAwAAAQQAAABjAAAAAwAAASgAAABoAAAAAQAAAUwAAAB0AAAAAQAAAVgAAAAuAAAAAQAAAWQAAABvAAAAAQAAAXAAAABzAAAAAQAAAXwAAAB5AAAAAQAAAYgAAAB4AAAAAQAAAZQAAAAAAAAAOAAAADIAAABkAAAAAQAAAaAAAABhAAAAAQAAAawAAABtAAAAAQAAAbgAAABlAAAAAQAAAcQAAAAuAAAAAQAAAdAAAAAuAAAAAQAAAdwAAAAuAAAAAQAAAegAAABuAAAAAQAAAfQAAABoAAAAAQAAAgAAAAAAAAAAoAAAAFAAAAAAAAAAkAAAADIAAAB3AAAAAQAAAgwAAABjAAAAAQAAAhgAAABvAAAAAQAAAiQAAABpAAAAAQAAAjAAAABuAAAAAQAAAjwAAAByAAAAAQAAAkgAAABrAAAAAQAAAlQAAAAuAAAAAQAAAmAAAABuAAAAAQAAAmwAAAAAAAAAgAAAADwAAAB1AAAAAQAAAngAAAAuAAAAAQAAAoQAAAAAAAAAgAAAADIAAAAAAAAAAgAAAEQAAAKgAAAAWgAAAIAAAAABAAACwAAAADIAAAA4AAAAAQAAAuAAAAAAAAAAAQAAAAEAAAALAAADIAAAAAAAAAAAAAAAAAAAAAAAAABBAAAAAQAAAAMAAAMsAAAAAAAAAAEAAAMAAAAABAAAAAEAAAABAAAAAQAAAzAAAAAAAAAAAAAAAABoZWxsbyB0aGVyZQB2IDAAMAAAAAAAAAAAAAAAAAAAAAAAAAUAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+        "text/plain.xml": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1pbWUtdHlwZSB4bWxucz0iaHR0cDovL3d3dy5mcmVlZGVza3RvcC5vcmcvc3RhbmRhcmRzL3NoYXJlZC1taW1lLWluZm8iIHR5cGU9InRleHQvcGxhaW4iPgogIDwhLS1DcmVhdGVkIGF1dG9tYXRpY2FsbHkgYnkgdXBkYXRlLW1pbWUtZGF0YWJhc2UuIERPIE5PVCBFRElUIS0tPgogIDxjb21tZW50Pk15IHRleHQ8L2NvbW1lbnQ+CiAgPGdsb2IgcGF0dGVybj0iKi5hc2MiIHdlaWdodD0iODAiLz4KPC9taW1lLXR5cGU+Cg==",
+        "text/x-chdr.xml": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1pbWUtdHlwZSB4bWxucz0iaHR0cDovL3d3dy5mcmVlZGVza3RvcC5vcmcvc3RhbmRhcmRzL3NoYXJlZC1taW1lLWluZm8iIHR5cGU9InRleHQveC1jaGRyIj4KICA8IS0tQ3JlYXRlZCBhdXRvbWF0aWNhbGx5IGJ5IHVwZGF0ZS1taW1lLWRhdGFiYXNlLiBETyBOT1QgRURJVCEtLT4KICA8Y29tbWVudD5NeSBoZWFkZXI8L2NvbW1lbnQ+CiAgPGdsb2ItZGVsZXRlYWxsLz4KICA8Z2xvYiBwYXR0ZXJuPSIqLm15aCIvPgo8L21pbWUtdHlwZT4K",
+        "text/x-layered-child.xml": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1pbWUtdHlwZSB4bWxucz0iaHR0cDovL3d3dy5mcmVlZGVza3RvcC5vcmcvc3RhbmRhcmRzL3NoYXJlZC1taW1lLWluZm8iIHR5cGU9InRleHQveC1sYXllcmVkLWNoaWxkIj4KICA8IS0tQ3JlYXRlZCBhdXRvbWF0aWNhbGx5IGJ5IHVwZGF0ZS1taW1lLWRhdGFiYXNlLiBETyBOT1QgRURJVCEtLT4KICA8Y29tbWVudD5MYXllcmVkIGNoaWxkPC9jb21tZW50PgogIDxzdWItY2xhc3Mtb2YgdHlwZT0idGV4dC94LWxheWVyZWQiLz4KICA8c3ViLWNsYXNzLW9mIHR5cGU9InRleHQveC1jc3JjIi8+CiAgPGdsb2IgcGF0dGVybj0iKi5jIiB3ZWlnaHQ9IjUwIi8+CiAgPGdsb2IgcGF0dGVybj0iQS5DIiBjYXNlLXNlbnNpdGl2ZT0idHJ1ZSIvPgo8L21pbWUtdHlwZT4K",
+        "text/x-layered.xml": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1pbWUtdHlwZSB4bWxucz0iaHR0cDovL3d3dy5mcmVlZGVza3RvcC5vcmcvc3RhbmRhcmRzL3NoYXJlZC1taW1lLWluZm8iIHR5cGU9InRleHQveC1sYXllcmVkIj4KICA8IS0tQ3JlYXRlZCBhdXRvbWF0aWNhbGx5IGJ5IHVwZGF0ZS1taW1lLWRhdGFiYXNlLiBETyBOT1QgRURJVCEtLT4KICA8Y29tbWVudD5MYXllcmVkICZsdDt0ZXh0Jmd0OyAmYW1wOyBtb3JlPC9jb21tZW50PgogIDxjb21tZW50IHhtbDpsYW5nPSJkZSI+R2VzY2hpY2h0ZXRlciBUZXh0PC9jb21tZW50PgogIDxhbGlhcyB0eXBlPSJ0ZXh0L3gtbGF5ZXJlZC1hbGlhcyIvPgogIDxnbG9iIHBhdHRlcm49IioudW5rbm93bmV4dCIvPgogIDxnbG9iIHBhdHRlcm49IioucmljaC5kb2MiIHdlaWdodD0iNjAiLz4KPC9taW1lLXR5cGU+Cg==",
+        "types": "aW1hZ2UvcG5nCnRleHQvcGxhaW4KdGV4dC94LWNoZHIKdGV4dC94LWxheWVyZWQKdGV4dC94LWxheWVyZWQtY2hpbGQK"
+    },
+    "rows": [
+        {
+            "aliases": [
+                "text/x-layered-alias"
+            ],
+            "comment": "Layered <text> & more",
+            "data": "aGVsbG8gdGhlcmUKc2Vjb25kIGxpbmUK",
+            "kind": "file",
+            "mime": "text/x-layered",
+            "name": "text",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "Y2Fmw6kg4oKsCg==",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "utf8",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "Y2Fm6Qo=",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "latin1",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "//5oAGkACgA=",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "utf16le",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "/v8AaABpAAo=",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "utf16be",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "aABpAAoA",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "utf16-no-bom",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "YQxiCg==",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "formfeed",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "YRtbMzFtYgo=",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "escape",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "YX9iCg==",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "delete",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhAWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "late-control",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "early-control",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "AAECAwQFBgc=",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "binary",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-shellscript",
+                "text/x-sh"
+            ],
+            "comment": "Shell script",
+            "data": "IyEvYmluL3NoCmVjaG8gaGkK",
+            "kind": "file",
+            "mime": "text/x-shellscript",
+            "name": "script-sh",
+            "parents": [
+                "application/x-executable",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-shellscript",
+                "text/x-sh"
+            ],
+            "comment": "Shell script",
+            "data": "IyEvdXNyL2Jpbi9lbnYgYmFzaAplY2hvIGhpCg==",
+            "kind": "file",
+            "mime": "text/x-shellscript",
+            "name": "script-bash",
+            "parents": [
+                "application/x-executable",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Python 3 script",
+            "data": "IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwpwcmludCgxKQo=",
+            "kind": "file",
+            "mime": "text/x-python3",
+            "name": "script-python",
+            "parents": [
+                "text/x-python",
+                "application/x-executable",
+                "text/x-cython",
+                "application/octet-stream",
+                "text/plain"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-perl"
+            ],
+            "comment": "Perl script",
+            "data": "IyEvdXNyL2Jpbi9wZXJsCg==",
+            "kind": "file",
+            "mime": "application/x-perl",
+            "name": "script-perl",
+            "parents": [
+                "application/x-executable",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "IyEvdXNyL2Jpbi9lbnYgbm9kZQo=",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "script-node",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "IyEvb3B0L3RoaW5nCg==",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "script-unknown",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My picture",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA=",
+            "kind": "file",
+            "mime": "image/png",
+            "name": "png",
+            "parents": [
+                "text/x-layered",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "image/pjpeg"
+            ],
+            "comment": "JPEG image",
+            "data": "/9j/4AAQSkZJRgA=",
+            "kind": "file",
+            "mime": "image/jpeg",
+            "name": "jpeg",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "GIF image",
+            "data": "R0lGODlhAQ==",
+            "kind": "file",
+            "mime": "image/gif",
+            "name": "gif",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "WebP image",
+            "data": "UklGRhAAAABXRUJQVlA4IA==",
+            "kind": "file",
+            "mime": "image/webp",
+            "name": "webp",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/acrobat",
+                "application/nappdf",
+                "application/x-pdf",
+                "image/pdf"
+            ],
+            "comment": "PDF document",
+            "data": "JVBERi0xLjcKJeLjz9MK",
+            "kind": "file",
+            "mime": "application/pdf",
+            "name": "pdf",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "PostScript document",
+            "data": "JSFQUy1BZG9iZS0zLjAK",
+            "kind": "file",
+            "mime": "application/postscript",
+            "name": "postscript",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Executable",
+            "data": "f0VMRgIBAQAAAAAAAAAAAAIAPgABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+            "kind": "file",
+            "mime": "application/x-executable",
+            "name": "elf",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Executable",
+            "data": "f0VMRgIBAQAAAAAAAAAAAAMAPgABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+            "kind": "file",
+            "mime": "application/x-executable",
+            "name": "elf-library",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-zip",
+                "application/x-zip-compressed"
+            ],
+            "comment": "Zip archive",
+            "data": "UEsDBBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYS50eHQ=",
+            "kind": "file",
+            "mime": "application/zip",
+            "name": "zip",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Electronic book document",
+            "data": "UEsDBBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcA==",
+            "kind": "file",
+            "mime": "application/epub+zip",
+            "name": "epub",
+            "parents": [
+                "application/zip",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-gzip"
+            ],
+            "comment": "Gzip archive",
+            "data": "H4sIAAAAAAAAA3g=",
+            "kind": "file",
+            "mime": "application/gzip",
+            "name": "gzip",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "XZ archive",
+            "data": "/Td6WFoAAA==",
+            "kind": "file",
+            "mime": "application/x-xz",
+            "name": "xz",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Zstandard archive",
+            "data": "KLUv/QAA",
+            "kind": "file",
+            "mime": "application/zstd",
+            "name": "zstd",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/bzip2",
+                "application/x-bzip"
+            ],
+            "comment": "Bzip2 archive",
+            "data": "QlpoOTFBWSZTWQ==",
+            "kind": "file",
+            "mime": "application/x-bzip2",
+            "name": "bzip2",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "7-zip archive",
+            "data": "N3q8ryccAAQ=",
+            "kind": "file",
+            "mime": "application/x-7z-compressed",
+            "name": "7z",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-gtar"
+            ],
+            "comment": "Tar archive",
+            "data": "YS50eHQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwMDA2NDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB1c3RhcgAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+            "kind": "file",
+            "mime": "application/x-tar",
+            "name": "tar",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-sqlite3"
+            ],
+            "comment": "SQLite3 database",
+            "data": "U1FMaXRlIGZvcm1hdCAzAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+            "kind": "file",
+            "mime": "application/vnd.sqlite3",
+            "name": "sqlite",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "SVG image",
+            "data": "PD94bWwgdmVyc2lvbj0iMS4wIj8+CjxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIi8+Cg==",
+            "kind": "file",
+            "mime": "image/svg+xml",
+            "name": "svg",
+            "parents": [
+                "application/xml",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "SVG image",
+            "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4K",
+            "kind": "file",
+            "mime": "image/svg+xml",
+            "name": "svg-bare",
+            "parents": [
+                "application/xml",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "SVG image",
+            "data": "PCFET0NUWVBFIHN2ZyBQVUJMSUMgIi0vL1czQy8vRFREIFNWRyAxLjEvL0VOIiAieCI+CjxzdmcvPgo=",
+            "kind": "file",
+            "mime": "image/svg+xml",
+            "name": "svg-doctype",
+            "parents": [
+                "application/xml",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/xml"
+            ],
+            "comment": "XML document",
+            "data": "PD94bWwgdmVyc2lvbj0iMS4wIj8+Cjxyb290Lz4K",
+            "kind": "file",
+            "mime": "application/xml",
+            "name": "xml",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "HTML document",
+            "data": "PCEtLSBoaSAtLT4KPHJvb3QvPgo=",
+            "kind": "file",
+            "mime": "text/html",
+            "name": "xml-comment",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "HTML document",
+            "data": "PCFET0NUWVBFIGh0bWw+CjxodG1sPjwvaHRtbD4K",
+            "kind": "file",
+            "mime": "text/html",
+            "name": "html",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-gnome-app-info"
+            ],
+            "comment": "Desktop entry",
+            "data": "W0Rlc2t0b3AgRW50cnldCk5hbWU9eAo=",
+            "kind": "file",
+            "mime": "application/x-desktop",
+            "name": "desktop",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-diff"
+            ],
+            "comment": "Differences between files",
+            "data": "ZGlmZiAtLWdpdCBhL3ggYi94Ci0tLSBhL3gKKysrIGIveAo=",
+            "kind": "file",
+            "mime": "text/x-patch",
+            "name": "diff",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Email message",
+            "data": "RnJvbTogYQpUbzogYgo=",
+            "kind": "file",
+            "mime": "message/rfc822",
+            "name": "mail",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "eyJhIjogMX0K",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "json",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "audio/vorbis",
+                "audio/x-vorbis"
+            ],
+            "comment": "Ogg Vorbis audio",
+            "data": "T2dnUwACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF2b3JiaXM=",
+            "kind": "file",
+            "mime": "audio/x-vorbis+ogg",
+            "name": "ogg",
+            "parents": [
+                "audio/ogg",
+                "application/ogg",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "audio/mp3",
+                "audio/x-mp3",
+                "audio/x-mpeg",
+                "audio/x-mpg"
+            ],
+            "comment": "MP3 audio",
+            "data": "SUQzBAAAAAAAAA==",
+            "kind": "file",
+            "mime": "audio/mpeg",
+            "name": "mp3-id3",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "audio/wav",
+                "audio/x-wav"
+            ],
+            "comment": "WAV audio",
+            "data": "UklGRiQAAABXQVZFZm10IA==",
+            "kind": "file",
+            "mime": "audio/vnd.wave",
+            "name": "wav",
+            "parents": [
+                "application/x-riff",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "video/mp4v-es",
+                "video/x-m4v"
+            ],
+            "comment": "MPEG-4 video",
+            "data": "AAAAGGZ0eXBtcDQyAAAAAA==",
+            "kind": "file",
+            "mime": "video/mp4",
+            "name": "mp4",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "AQgAAAAA",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "old-executable-0410-big",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "CAEAAAAA",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "old-executable-0410-little",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Executable",
+            "data": "ARAAAAAA",
+            "kind": "file",
+            "mime": "application/x-executable",
+            "name": "host16-0110-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "EAEAAAAA",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "host16-0110-little",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Executable",
+            "data": "AREAAAAA",
+            "kind": "file",
+            "mime": "application/x-executable",
+            "name": "host16-0111-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "EQEAAAAA",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "host16-0111-little",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "CPIO archive",
+            "data": "cccAAA==",
+            "kind": "file",
+            "mime": "application/x-cpio",
+            "name": "cpio-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "CPIO archive",
+            "data": "x3EAAA==",
+            "kind": "file",
+            "mime": "application/x-cpio",
+            "name": "cpio-little",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/pcap",
+                "application/x-pcap"
+            ],
+            "comment": "Network packet capture",
+            "data": "obLD1AAC",
+            "kind": "file",
+            "mime": "application/vnd.tcpdump.pcap",
+            "name": "pcap-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/pcap",
+                "application/x-pcap"
+            ],
+            "comment": "Network packet capture",
+            "data": "1MOyoQIA",
+            "kind": "file",
+            "mime": "application/vnd.tcpdump.pcap",
+            "name": "pcap-little",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "PCAPNG packet capture",
+            "data": "Cg0NCgAAABwaKzxN",
+            "kind": "file",
+            "mime": "application/x-pcapng",
+            "name": "pcapng-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "PCAPNG packet capture",
+            "data": "Cg0NChwAAABNPCsa",
+            "kind": "file",
+            "mime": "application/x-pcapng",
+            "name": "pcapng-little",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Empty document",
+            "data": "",
+            "kind": "file",
+            "mime": "application/x-zerosize",
+            "name": "empty",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "empty.txt",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-linguist",
+                "text/vnd.qt.linguist"
+            ],
+            "comment": "Message catalog",
+            "data": "",
+            "kind": "file",
+            "mime": "text/vnd.trolltech.linguist",
+            "name": "empty.ts",
+            "parents": [
+                "application/xml",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-layered-alias"
+            ],
+            "comment": "Layered <text> & more",
+            "data": "",
+            "kind": "file",
+            "mime": "text/x-layered",
+            "name": "empty.unknownext",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA=",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "png.txt",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My picture",
+            "data": "bm90IGEgcGljdHVyZQo=",
+            "kind": "file",
+            "mime": "image/png",
+            "name": "text.png",
+            "parents": [
+                "text/x-layered",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-zip",
+                "application/x-zip-compressed"
+            ],
+            "comment": "Zip archive",
+            "data": "JVBERi0xLjcK",
+            "kind": "file",
+            "mime": "application/zip",
+            "name": "pdf.zip",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-layered-alias"
+            ],
+            "comment": "Layered <text> & more",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA=",
+            "kind": "file",
+            "mime": "text/x-layered",
+            "name": "png.unknownext",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-layered-alias"
+            ],
+            "comment": "Layered <text> & more",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "text/x-layered",
+            "name": "text.unknownext",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-layered-alias"
+            ],
+            "comment": "Layered <text> & more",
+            "data": "AAEC",
+            "kind": "file",
+            "mime": "text/x-layered",
+            "name": "binary.unknownext",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My picture",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA=",
+            "kind": "file",
+            "mime": "image/png",
+            "name": "UPPER.PNG",
+            "parents": [
+                "text/x-layered",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-linguist",
+                "text/vnd.qt.linguist"
+            ],
+            "comment": "Message catalog",
+            "data": "ZXhwb3J0IGNvbnN0IGEgPSAxOwo=",
+            "kind": "file",
+            "mime": "text/vnd.trolltech.linguist",
+            "name": "code.ts",
+            "parents": [
+                "application/xml",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "MPEG-2 transport stream",
+            "data": "R0AAEP////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////9HQAAQ/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////0dAABD/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////R0AAEP////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////9HQAAQ/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////0dAABD/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////",
+            "kind": "file",
+            "mime": "video/mp2t",
+            "name": "video.ts",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-linguist",
+                "text/vnd.qt.linguist"
+            ],
+            "comment": "Message catalog",
+            "data": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPCFET0NUWVBFIFRTPgo8VFMgdmVyc2lvbj0iMi4xIi8+Cg==",
+            "kind": "file",
+            "mime": "text/vnd.trolltech.linguist",
+            "name": "translation.ts",
+            "parents": [
+                "application/xml",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-linguist",
+                "text/vnd.qt.linguist"
+            ],
+            "comment": "Message catalog",
+            "data": "AAEC",
+            "kind": "file",
+            "mime": "text/vnd.trolltech.linguist",
+            "name": "binary.ts",
+            "parents": [
+                "application/xml",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-octave"
+            ],
+            "comment": "MATLAB file",
+            "data": "eCA9IFsxIDIgM107Cg==",
+            "kind": "file",
+            "mime": "text/x-matlab",
+            "name": "matrix.m",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-octave"
+            ],
+            "comment": "MATLAB file",
+            "data": "JSBjb21tZW50CmZ1bmN0aW9uIHkgPSBmKHgpCg==",
+            "kind": "file",
+            "mime": "text/x-matlab",
+            "name": "octave.m",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Objective-C source code",
+            "data": "I2ltcG9ydCA8Rm91bmRhdGlvbi9Gb3VuZGF0aW9uLmg+CkBpbXBsZW1lbnRhdGlvbiBBCkBlbmQK",
+            "kind": "file",
+            "mime": "text/x-objcsrc",
+            "name": "object.m",
+            "parents": [
+                "text/x-objc++src",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-octave"
+            ],
+            "comment": "MATLAB file",
+            "data": "AAEC",
+            "kind": "file",
+            "mime": "text/x-matlab",
+            "name": "binary.m",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Devicetree source code",
+            "data": "I2luY2x1ZGUgPHN0ZGlvLmg+Cg==",
+            "kind": "file",
+            "mime": "text/x-devicetree-source",
+            "name": "c.h",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Objective-C++ source code",
+            "data": "I2ltcG9ydCA8Rm91bmRhdGlvbi9Gb3VuZGF0aW9uLmg+Cg==",
+            "kind": "file",
+            "mime": "text/x-objc++src",
+            "name": "objc.h",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "TypeScript program",
+            "data": "Y2xhc3MgQSB7fTsK",
+            "kind": "file",
+            "mime": "application/typescript",
+            "name": "cpp.h",
+            "parents": [
+                "application/x-executable",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Empty document",
+            "data": "",
+            "kind": "file",
+            "mime": "application/x-zerosize",
+            "name": "empty.h",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Windows object code",
+            "data": "diAwIDAgMAo=",
+            "kind": "file",
+            "mime": "application/x-coff",
+            "name": "model.obj",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Windows object code",
+            "data": "f0VMRgIBAQAAAAAAAAAAAAIAPgABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+            "kind": "file",
+            "mime": "application/x-coff",
+            "name": "elf.obj",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/vnd.ms-word",
+                "application/x-msword",
+                "zz-application/zz-winassoc-doc"
+            ],
+            "comment": "Word document",
+            "data": "cGxhaW4K",
+            "kind": "file",
+            "mime": "application/msword",
+            "name": "doc.doc",
+            "parents": [
+                "application/x-ole-storage",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/vnd.ms-word",
+                "application/x-msword",
+                "zz-application/zz-winassoc-doc"
+            ],
+            "comment": "Word document",
+            "data": "e1xydGYxIGhpfQo=",
+            "kind": "file",
+            "mime": "application/msword",
+            "name": "rich.doc",
+            "parents": [
+                "application/x-ole-storage",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/vnd.ms-word",
+                "application/x-msword",
+                "zz-application/zz-winassoc-doc"
+            ],
+            "comment": "Word document",
+            "data": "0M8R4KGxGuEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "kind": "file",
+            "mime": "application/msword",
+            "name": "ole.doc",
+            "parents": [
+                "application/x-ole-storage",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "video/x-theora"
+            ],
+            "comment": "Ogg Theora video",
+            "data": "T2dnUwACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIB0aGVvcmE=",
+            "kind": "file",
+            "mime": "video/x-theora+ogg",
+            "name": "a.ogg",
+            "parents": [
+                "video/ogg",
+                "application/ogg",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Detached OpenPGP signature",
+            "data": "LS0tLS1CRUdJTiBQR1AgU0lHTkFUVVJFLS0tLS0K",
+            "kind": "file",
+            "mime": "application/pgp-signature",
+            "name": "a.asc",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "PGP keys",
+            "data": "LS0tLS1CRUdJTiBQR1AgUFJJVkFURSBLRVkgQkxPQ0stLS0tLQo=",
+            "kind": "file",
+            "mime": "application/pgp-keys",
+            "name": "a.key",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-pot"
+            ],
+            "comment": "Translation template",
+            "data": "bXNnaWQgIiIK",
+            "kind": "file",
+            "mime": "text/x-gettext-translation-template",
+            "name": "a.pot",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "MicroDVD subtitles",
+            "data": "ezF9ezJ9aGVsbG8K",
+            "kind": "file",
+            "mime": "text/x-microdvd",
+            "name": "a.sub",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-perl"
+            ],
+            "comment": "Perl script",
+            "data": "IyEvdXNyL2Jpbi9wZXJsCg==",
+            "kind": "file",
+            "mime": "application/x-perl",
+            "name": "a.pl",
+            "parents": [
+                "application/x-executable",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Tar archive (gzip-compressed)",
+            "data": "H4sIAAAAAAAAA3g=",
+            "kind": "file",
+            "mime": "application/x-compressed-tar",
+            "name": "a.tar.gz",
+            "parents": [
+                "application/gzip",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": ".txt",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "txt",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "a.",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "..x",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Backup file",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "application/x-trash",
+            "name": "~",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Backup file",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "application/x-trash",
+            "name": "a~",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Program crash data",
+            "data": "f0VMRgIBAQAAAAAAAAAAAAIAPgABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+            "kind": "file",
+            "mime": "application/x-core",
+            "name": "core",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-layered-alias"
+            ],
+            "comment": "Layered <text> & more",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "text/x-layered",
+            "name": "README.unknownext",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Makefile build file",
+            "data": "YWxsOgo=",
+            "kind": "file",
+            "mime": "text/x-makefile",
+            "name": "makefile",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Makefile build file",
+            "data": "YWxsOgo=",
+            "kind": "file",
+            "mime": "text/x-makefile",
+            "name": "Makefile.am",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Layered child",
+            "data": "aW50IGE7Cg==",
+            "kind": "file",
+            "mime": "text/x-layered-child",
+            "name": "A.C",
+            "parents": [
+                "text/x-layered",
+                "text/x-csrc",
+                "text/plain",
+                "application/octet-stream",
+                "text/x-c++src",
+                "text/x-objcsrc",
+                "text/x-objc++src"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Layered child",
+            "data": "aW50IGE7Cg==",
+            "kind": "file",
+            "mime": "text/x-layered-child",
+            "name": "a.C",
+            "parents": [
+                "text/x-layered",
+                "text/x-csrc",
+                "text/plain",
+                "application/octet-stream",
+                "text/x-c++src",
+                "text/x-objcsrc",
+                "text/x-objc++src"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Layered child",
+            "data": "aW50IGE7Cg==",
+            "kind": "file",
+            "mime": "text/x-layered-child",
+            "name": "a.c",
+            "parents": [
+                "text/x-layered",
+                "text/x-csrc",
+                "text/plain",
+                "application/octet-stream",
+                "text/x-c++src",
+                "text/x-objcsrc",
+                "text/x-objc++src"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "text/plain",
+            "name": "café.TXT",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "text/x-layered-alias"
+            ],
+            "comment": "Layered <text> & more",
+            "data": "aGVsbG8K",
+            "kind": "file",
+            "mime": "text/x-layered",
+            "name": "ÉTÉ.unknownext",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "x-directory/normal"
+            ],
+            "comment": "Folder",
+            "data": "",
+            "kind": "folder",
+            "mime": "inode/directory",
+            "name": "folder.txt",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My picture",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA=",
+            "kind": "symlink",
+            "mime": "image/png",
+            "name": "link",
+            "parents": [
+                "text/x-layered",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA=",
+            "kind": "symlink",
+            "mime": "text/plain",
+            "name": "link.txt",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "",
+            "kind": "dangling",
+            "mime": "application/octet-stream",
+            "name": "dangling",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "",
+            "kind": "dangling",
+            "mime": "text/plain",
+            "name": "dangling.txt",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-linguist",
+                "text/vnd.qt.linguist"
+            ],
+            "comment": "Message catalog",
+            "data": "",
+            "kind": "dangling",
+            "mime": "text/vnd.trolltech.linguist",
+            "name": "dangling.ts",
+            "parents": [
+                "application/xml",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Pipe",
+            "data": "",
+            "kind": "fifo",
+            "mime": "inode/fifo",
+            "name": "fifo",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Pipe",
+            "data": "",
+            "kind": "fifo",
+            "mime": "inode/fifo",
+            "name": "fifo.txt",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA=",
+            "kind": "unreadable",
+            "mime": "application/octet-stream",
+            "name": "unreadable",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "My text",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA=",
+            "kind": "unreadable",
+            "mime": "text/plain",
+            "name": "unreadable.txt",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/x-linguist",
+                "text/vnd.qt.linguist"
+            ],
+            "comment": "Message catalog",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA=",
+            "kind": "unreadable",
+            "mime": "text/vnd.trolltech.linguist",
+            "name": "unreadable.ts",
+            "parents": [
+                "application/xml",
+                "text/plain",
+                "application/octet-stream"
+            ]
+        }
+    ],
+    "types": [
+        {
+            "aliases": [
+            ],
+            "asked": "text/plain",
+            "comment": "My text",
+            "mime": "text/plain",
+            "parents": [
+                "application/octet-stream"
+            ],
+            "valid": true
+        },
+        {
+            "aliases": [
+                "text/x-layered-alias"
+            ],
+            "asked": "text/x-layered",
+            "comment": "Layered <text> & more",
+            "mime": "text/x-layered",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ],
+            "valid": true
+        },
+        {
+            "aliases": [
+            ],
+            "asked": "text/x-layered-child",
+            "comment": "Layered child",
+            "mime": "text/x-layered-child",
+            "parents": [
+                "text/x-layered",
+                "text/x-csrc",
+                "text/plain",
+                "application/octet-stream",
+                "text/x-c++src",
+                "text/x-objcsrc",
+                "text/x-objc++src"
+            ],
+            "valid": true
+        },
+        {
+            "aliases": [
+                "text/x-layered-alias"
+            ],
+            "asked": "text/x-layered-alias",
+            "comment": "Layered <text> & more",
+            "mime": "text/x-layered",
+            "parents": [
+                "text/plain",
+                "application/octet-stream"
+            ],
+            "valid": true
+        },
+        {
+            "aliases": [
+            ],
+            "asked": "text/x-chdr",
+            "comment": "My header",
+            "mime": "text/x-chdr",
+            "parents": [
+                "text/x-csrc",
+                "text/x-c++src",
+                "text/x-objcsrc",
+                "text/x-objc++src",
+                "text/plain",
+                "application/octet-stream"
+            ],
+            "valid": true
+        },
+        {
+            "aliases": [
+            ],
+            "asked": "image/png",
+            "comment": "My picture",
+            "mime": "image/png",
+            "parents": [
+                "text/x-layered",
+                "text/plain",
+                "application/octet-stream"
+            ],
+            "valid": true
+        },
+        {
+            "aliases": [
+                "text/x-c"
+            ],
+            "asked": "text/x-csrc",
+            "comment": "C source code",
+            "mime": "text/x-csrc",
+            "parents": [
+                "text/x-c++src",
+                "text/x-objcsrc",
+                "text/x-objc++src",
+                "text/plain",
+                "application/octet-stream"
+            ],
+            "valid": true
+        },
+        {
+            "aliases": [
+            ],
+            "asked": "no/such-type",
+            "comment": "",
+            "mime": "",
+            "parents": [
+                "application/octet-stream"
+            ],
+            "valid": false
+        }
+    ]
+}

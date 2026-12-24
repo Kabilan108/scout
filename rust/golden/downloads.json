@@ -1,0 +1,138 @@
+[
+    {
+        "content": "XDG_DOWNLOAD_DIR=\n",
+        "folder": ""
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"\"\n",
+        "folder": "\"\""
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"\n",
+        "folder": "\""
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"x\n",
+        "folder": "\"x"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=x\"\n",
+        "folder": "x\""
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"$HOME\"\n",
+        "folder": "/home/you"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=$HOME\n",
+        "folder": "/home/you"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"$HOME/\"\n",
+        "folder": "/home/you"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"$HOME/a b\"\n",
+        "folder": "/home/you/a b"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"$HOMES/x\"\n",
+        "folder": "/home/youS/x"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"$HOMEx\"\n",
+        "folder": "/home/youx"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=x\n",
+        "folder": "x"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"x/y\"\n",
+        "folder": "x/y"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"./x/\"\n",
+        "folder": "./x"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"/\"\n",
+        "folder": "/"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"//\"\n",
+        "folder": "/"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"/a/\"\n",
+        "folder": "/a"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"/a//\"\n",
+        "folder": "/a/"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=/plain\n",
+        "folder": "/plain"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR='/single'\n",
+        "folder": "'/single'"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"${HOME}/x\"\n",
+        "folder": "${HOME}/x"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"~/x\"\n",
+        "folder": "~/x"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"/a\" # note\n",
+        "folder": "\"/a\" # note"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR= \"/a\"\n",
+        "folder": " \"/a\""
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"/a\\\"b\"\n",
+        "folder": "/a\\\"b"
+    },
+    {
+        "content": "",
+        "folder": "/home/you/Downloads"
+    },
+    {
+        "content": "XDG_DESKTOP_DIR=\"/d\"\n",
+        "folder": "/home/you/Downloads"
+    },
+    {
+        "content": "#XDG_DOWNLOAD_DIR=\"/a\"\n",
+        "folder": "/home/you/Downloads"
+    },
+    {
+        "content": " XDG_DOWNLOAD_DIR=\"/a\"\n",
+        "folder": "/home/you/Downloads"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR =\"/a\"\n",
+        "folder": "/home/you/Downloads"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"/a\"\r\n",
+        "folder": "/a"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"/a\"",
+        "folder": "/a"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"/a\"\nXDG_DOWNLOAD_DIR=\"/b\"\n",
+        "folder": "/b"
+    },
+    {
+        "content": "XDG_DOWNLOAD_DIR=\"/a\"\nXDG_DOWNLOAD_DIR=\n",
+        "folder": ""
+    }
+]

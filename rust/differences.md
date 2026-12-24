@@ -21,3 +21,8 @@ Each needs Tony's approval before the switch.
 - A shown folder that is renamed, deleted and made again, or reached through a symlink that now points elsewhere is noticed and watched again. Qt stops watching until something else reloads it.
 - A path given as `a/.` or `a/b/..` describes `a`. Qt gives `a`'s path with the size, times and permissions of the folder above it, and the name `.` or `..`.
 - Files in a folder that may be entered but not listed are described. Qt shows them as empty.
+- Pasting `file://localhost/a` gives `/a`, and a file URL with any other host is ignored. Qt makes `//localhost/a` and `//other/a`, which don't exist.
+- A paste that falls back to plain text always copies. Qt moves the files if another format on the clipboard said "cut", even though that format named none of them.
+- Relative folders in `PATH` are ignored. Qt looks in them from the folder scout runs in, then starts what it found from the folder being browsed.
+- An action or app that is a script without a `#!` line runs with `/bin/sh`. Qt says "Exec format error".
+- File types come only from shared-mime-info's `mime.cache` files. Qt also reads folders where update-mime-database never ran, and has a built-in copy for systems without shared-mime-info.
