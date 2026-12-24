@@ -85,7 +85,7 @@ pub fn compare(options: &Options, a: &OsString, b: &OsString, scripts: &[OsStrin
 }
 
 fn check(options: &Options, programs: &[Program; 2], common: &[Item], script: &Script) -> Result<Report> {
-    let workspace = Workspace::new()?;
+    let mut workspace = Workspace::new()?;
     let mut runs = Vec::new();
     for (program, name) in programs.iter().zip(["a", "b"]) {
         workspace.prepare()?;
@@ -135,7 +135,9 @@ fn check(options: &Options, programs: &[Program; 2], common: &[Item], script: &S
     }
     let files = workspace.differences(("a", *since_a), ("b", *since_b), "home")?;
     out.extend(files.into_iter().map(|d| format!("files at the end: {d}")));
-    workspace.finish(options.keep)?;
+    if options.keep {
+        workspace.keep();
+    }
     let answers = if options.verbose { a.iter().map(|s| Value::from(s.clone()).to_string()).collect() } else { Vec::new() };
     Ok(Report { answers, covered: format!("{} steps", script.steps.len()), differences: out })
 }

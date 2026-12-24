@@ -187,20 +187,23 @@ impl Workspace {
         Ok(out)
     }
 
-    /// Removes both folders, unless they are wanted.
-    pub fn finish(self, keep: bool) -> Result<()> {
-        if keep {
-            println!("  kept: {}", self.folder.keep().display());
-            if let Some(other) = self.other {
-                println!("  kept: {}", other.keep().display());
-            }
-            return Ok(());
+    /// Leaves both folders in place and says where they are.
+    pub fn keep(&mut self) {
+        for folder in std::iter::once(&mut self.folder).chain(&mut self.other) {
+            folder.disable_cleanup(true);
+            println!("  kept: {}", folder.path().display());
         }
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
         // A folder without permissions can't be emptied.
         for folder in std::iter::once(&self.folder).chain(&self.other) {
-            unlock(folder.path())?;
+            if let Err(e) = unlock(folder.path()) {
+                eprintln!("parity: {} may be left behind: {e}", folder.path().display());
+            }
         }
-        Ok(())
     }
 }
 
@@ -248,4 +251,22 @@ pub fn all<T: Sync>(inputs: &[(String, T)], check: impl Fn(&T) -> Result<Report>
     }
     println!("{same} of {} the same", inputs.len());
     if inputs.is_empty() || broken > 0 { Err(format!("{broken} could not be compared").into()) } else { Ok(same == inputs.len()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_workspace_with_locked_folders_is_removed() {
+        let workspace = Workspace::new().unwrap();
+        workspace.prepare().unwrap();
+        let locked = workspace.work().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::write(locked.join("file"), "x").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+        let folder = workspace.folder.path().to_owned();
+        drop(workspace);
+        assert!(!folder.exists());
+    }
 }

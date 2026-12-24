@@ -95,7 +95,7 @@ pub fn compare(options: &Options, a: &OsString, b: &OsString, lists: &[OsString]
 }
 
 fn check(options: &Options, programs: &[Program; 2], list: &List) -> Result<Report> {
-    let workspace = Workspace::new()?;
+    let mut workspace = Workspace::new()?;
     let (files, trash, other) = (workspace.home().join("files"), workspace.trash(), workspace.other());
     let path = |text: &str| -> Result<String> {
         let (root, rest) = text.split_once('/').unwrap_or((text, ""));
@@ -141,7 +141,9 @@ fn check(options: &Options, programs: &[Program; 2], list: &List) -> Result<Repo
         out.push(format!("operation {} {operation}: {one:?} in A, {two:?} in B", i + 1));
     }
     out.extend(workspace.differences(("a", *since_a), ("b", *since_b), "home")?);
-    workspace.finish(options.keep)?;
+    if options.keep {
+        workspace.keep();
+    }
     let done = a.iter().filter(|o| o.state == "done").count();
     let answers = if options.verbose { a.iter().map(|o| format!("{o:?}")).collect() } else { Vec::new() };
     Ok(Report { answers, covered: format!("{done} of {} operations succeeded", a.len()), differences: out })
