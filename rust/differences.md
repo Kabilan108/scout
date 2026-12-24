@@ -8,7 +8,6 @@ Each needs Tony's approval before the switch.
 - A tab in a folder whose name isn't valid UTF-8 is restored. `state.json` holds its exact path under `tab-urls`, which the Qt build ignores.
 - A `state.json` that can't be read, for example because of its permissions, is left alone and saving fails. The Qt build treats it as empty and replaces it.
 - A base16 color with an alpha channel (`#AARRGGBB`) is drawn opaque.
-||||||| 96d1884
 - File dialogs and "Show in folder" keep the bytes of names that aren't valid UTF-8. Qt replaced them and lost the file.
 - An "&" in a dialog's accept label or folder name is dropped from the button as in Qt, but makes no Alt shortcut.
 - Saving several files: when no free name is left the dialog says so (Qt returned an empty path), and a "%1" in a name stays as it is.
