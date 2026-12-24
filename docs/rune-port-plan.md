@@ -36,15 +36,20 @@ Raw data and proof programs: `/vault/userdata/cache/scout-rune/spikes/`.
   event loop for 12.8 ms at the median, 77 ms at worst on a loaded machine (52
   launches). No input was lost. The 1.7 s freeze was a debug build on software
   Vulkan.
-- **Scrolling.** 100,000 rows at 2560x1440: 3.8 ms from key to frame on the GPU,
-  8.7 ms CPU-only (medians, 25 keys/s). Queued keys can pile up, because Rune
-  rebuilds the view for each one.
-- **Memory.** 171 MB resident with the GPU, 61 MB CPU-only, against 113 MB for Qt
-  scout, but the spike holds 100,000 names and Qt scout held 200.
+- **Scrolling.** 100,000 rows at 2560x1440, held `j` at 25 keys/s: 3.8 ms from key
+  to frame submitted on the GPU, 8.3 ms to frame shown. CPU-only submits in 8.7 ms.
+  Two or three runs each, over the first 73 rows, with keys injected in the app. Qt
+  scout was not measured. Without batching, a loaded machine once fell to 4 fps.
+- **Memory.** Rune costs more. Proportional memory (PSS) is 102 MiB with the GPU and
+  56 MiB CPU-only, against 31 MiB for Qt scout. Resident: 171, 61 and 113 MiB. The
+  GPU version also holds 32 MiB of video memory. The 100,000 names in the spike
+  explain under 10 MiB of that.
 - **Service.** Portal dialogs, separate replies, xdg-foreign parents, activation
-  tokens and idle exit all work. With GPU windows the service grew to 579 MB over
-  8 dialogs and kept growing. CPU-only windows stayed flat at 42 MB.
-- **Transfer.** Clipboard bytes match Qt's. Drag in, out and within a window work.
+  tokens and idle exit all work. CPU-only windows stay flat at 41 MiB. GPU windows
+  leak when the process has no window open between them: about 5 MiB per cycle on a
+  working GPU. With one window kept open, ten more open/close cycles added nothing.
+- **Transfer.** Clipboard bytes match Qt's, except that Rune does not offer
+  `application/vnd.portal.filetransfer`, which sandboxed apps need. Drag in, out and within a window work.
   `rune_kit::context_menu` covers the right-click menu.
 - **Images.** PNG, JPEG, WebP, AVIF, JPEG XL, HEIC, SVG shapes and animated GIF and
   WebP decode. TIFF does not. SVG text needs a separate call with font bytes.
@@ -52,17 +57,33 @@ Raw data and proof programs: `/vault/userdata/cache/scout-rune/spikes/`.
 Decisions that follow:
 
 1. Ordinary windows use `CpuFirst::Auto`. Every window opened by `scout --service`
-   uses `CpuFirst::Only`.
-2. The key handler only records input (`Tx::live_only`, `Tx::request_poll`).
-   `AppSpec::poll` applies everything queued in one update.
+   uses `CpuFirst::Only`. `Ctrl-n` starts a separate process, as it does today, so no
+   GPU process ever drops to zero windows and opens another.
+2. Only plain cursor moves are batched: the handler adds to a pending count with
+   `Tx::live_only` and `Tx::request_poll`, and `AppSpec::poll` applies it. Every other
+   handler (keys, clicks, drops, paste) applies the pending count first and commits
+   normally. `spikes/checks` proves the order holds when `/` and typed letters, an IME
+   commit, a click or a command land in the same frame. Those tests move into the port.
+   Use `AppSpec::on_key`, not `App::on_key_capture`, which turns off Rune's
+   batching of text edits.
 3. The service runs `zbus` on its own thread without tokio. Each request opens a
    window that owns its reply; dropping the reply answers "failed". Export objects
-   first, take the bus names once the UI loop runs, exit non-zero if startup fails.
-4. Drops read `Tx::drag_mods()` at the drop. Drag-out items need `.within_app()`.
-   Encode file URLs ourselves, matching Qt.
+   first, take the bus names once the UI loop runs. Stay up if either name is ours;
+   exit non-zero if neither is, or D-Bus fails (the spike wrongly exits 0). No fixed
+   sleeps when retiring. `writable` is returned for open dialogs only.
+4. Drops read `Tx::drag_mods()` at the drop. Drag-out items need `.within_app()`, and
+   use Rune's own URL list, because supplying ours turns off its portal file transfer.
+   The clipboard encodes URLs as Qt does and must add the portal format itself.
 5. TIFF gets its own decoder.
 6. Use the dotfiles' nixpkgs revision, which has Rust 1.99.1. scout's lock has
    1.98.1.
+
+Still untested, each owned by a lane or checkpoint: `set font`, zoom and font memory
+(first interface step), fractional scaling, xdg-foreign and activation tokens on
+niri (U6), SVG text and highlighting speed on long lines (C5), clipboard ownership
+changes (U5), Nautilus and a sandboxed app (phase 4), transfer tests on the GPU
+renderer (phase 4), and Qt against Rune scrolling in one real 100,000-file folder
+(phase 4).
 
 ## Where Rune doesn't cover what scout uses
 
