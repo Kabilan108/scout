@@ -1,8 +1,8 @@
 # Qt test	owner	Rust tests that cover it (scout-core:module::tests::name, comma separated), or "n/a: reason"
-fuzzyRanksBasenameAndBoundaries	C2	
+fuzzyRanksBasenameAndBoundaries	C2	scout-core:fuzzy::tests::ranks_basename_and_boundaries
 keymapSequencesAndCounts	C3	
 keyEventTokens	C3	
-naturalSortAndSizes	C2	
+naturalSortAndSizes	C2	scout-core:listing::tests::natural_order, scout-core:entry::tests::sizes
 commandLineSplitting	C3	
 clipboardEncoding	C4	
 desktopExecExpansion	C4	
@@ -26,7 +26,7 @@ renamesNeverReplace	C1
 failedCopyLeavesNothingBehind	C1	
 mimeRemovalOnlyAffectsLowerLevels	C4	
 filterKeepsRememberedCursor	APP	
-nameMatcherTakesSubstringsAndGlobs	C2	
+nameMatcherTakesSubstringsAndGlobs	C2	scout-core:matcher::tests::takes_substrings_and_globs
 filterTakesGlobs	U1	
 searchBarCountsMatchesAndTakesGlobs	U1	
 paletteMergesHelpAndRunsArguments	U1	
