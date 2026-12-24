@@ -42,13 +42,13 @@ impl ClipboardFiles {
         formats
     }
 
-    /// `read` fetches one format, or `None` when it isn't offered.
+    /// `read` fetches one format, or `None` when it isn't offered. Only the format that names the
+    /// files can say they were cut, and plain text can't: a move nobody asked for loses files.
     /// Looks on the disk: plain text counts only when every line is an existing path.
     pub fn decode(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Self> {
-        let mut cut = false;
         if let Some(gnome) = read(GNOME_COPIED) {
             let mut lines = gnome.split(|&b| b == b'\n').map(<[u8]>::trim_ascii);
-            cut = lines.next() == Some(b"cut");
+            let cut = lines.next() == Some(b"cut");
             let paths: Vec<_> = lines.filter_map(path_from_url_bytes).collect();
             if !paths.is_empty() {
                 return Some(Self { paths, cut });
@@ -58,23 +58,24 @@ impl ClipboardFiles {
         if let Some(uris) = &uris {
             let lines = uris.split(|&b| b == b'\n').map(<[u8]>::trim_ascii);
             let paths: Vec<_> = lines.filter_map(path_from_url_bytes).collect();
-            cut = read(KDE_CUT).as_deref() == Some(b"1");
             if !paths.is_empty() {
-                return Some(Self { paths, cut });
+                return Some(Self { paths, cut: read(KDE_CUT).as_deref() == Some(b"1") });
             }
         }
+        // Some programs offer bare paths as text/uri-list, and Qt reads that as text when there is no other.
         let text = read(PLAIN).or_else(|| read(PLAIN_UTF8)).or(uris)?;
         let paths: Option<Vec<_>> = text.split(|&b| b == b'\n').filter(|line| !line.is_empty()).map(existing_path).collect();
-        paths.filter(|paths| !paths.is_empty()).map(|paths| Self { paths, cut })
+        paths.filter(|paths| !paths.is_empty()).map(|paths| Self { paths, cut: false })
     }
 }
 
 /// The path a line of plain text names, if it is there.
 fn existing_path(line: &[u8]) -> Option<PathBuf> {
     let line = std::str::from_utf8(line).map_or_else(|_| line.trim_ascii(), |text| text.trim().as_bytes());
-    let path = match line {
-        [b'/', ..] => PathBuf::from(OsString::from_vec(line.to_vec())),
-        _ => path_from_url_bytes(line)?,
+    let path = if line.starts_with(b"file://") {
+        path_from_url_bytes(line)?
+    } else {
+        Some(line).filter(|line| line.starts_with(b"/")).map(|line| PathBuf::from(OsString::from_vec(line.to_vec())))?
     };
     path.exists().then_some(path)
 }
@@ -94,7 +95,7 @@ pub(crate) fn push_url_byte(url: &mut String, byte: u8) {
     }
 }
 
-/// `None` for anything but a file URL on this machine.
+/// `None` for anything but the URL of a possible file on this machine.
 pub fn path_from_url(url: &str) -> Option<PathBuf> {
     path_from_url_bytes(url.as_bytes())
 }
@@ -130,7 +131,8 @@ fn path_from_url_bytes(url: &[u8]) -> Option<PathBuf> {
             }
         }
     }
-    Some(OsString::from_vec(out).into())
+    // No file name has one, and C would cut the path short there.
+    (!out.contains(&0)).then(|| OsString::from_vec(out).into())
 }
 
 #[cfg(test)]
@@ -149,7 +151,36 @@ mod tests {
         let formats: HashMap<_, _> = files.encode().into_iter().collect();
         assert_eq!(formats[URI_LIST].split(|&b| b == b'\n').filter(|l| !l.is_empty()).count(), 2);
         assert!(formats[GNOME_COPIED].starts_with(b"cut\nfile:///tmp/a%20b"));
-        assert_eq!(round_trip(&files, &[URI_LIST, GNOME_COPIED, KDE_CUT, PLAIN]), Some(files));
+        assert_eq!(round_trip(&files, &[GNOME_COPIED]), Some(files.clone()));
+        assert_eq!(round_trip(&files, &[URI_LIST, KDE_CUT]), Some(files.clone()));
+        assert_eq!(round_trip(&files, &[URI_LIST]).unwrap(), ClipboardFiles { cut: false, ..files.clone() });
+        // Plain text names only files that are there.
+        assert_eq!(round_trip(&files, &[PLAIN]), None);
+        let folder = tempfile::tempdir().unwrap();
+        let paths: Vec<_> = ["a b", "c"].map(|name| folder.path().join(name)).to_vec();
+        paths.iter().for_each(|p| std::fs::write(p, "x").unwrap());
+        let files = ClipboardFiles { paths, cut: true };
+        assert_eq!(round_trip(&files, &[PLAIN]), Some(ClipboardFiles { cut: false, ..files }));
+    }
+
+    #[test]
+    fn only_the_format_that_names_the_files_can_cut_them() {
+        let decode = |offered: &[(&str, &str)]| {
+            let find = |format: &str| offered.iter().find(|(name, _)| *name == format);
+            ClipboardFiles::decode(&mut |format| find(format).map(|(_, bytes)| bytes.as_bytes().to_vec())).unwrap()
+        };
+        let web = "https://x.example/a\r\n";
+        for offered in [
+            &[(GNOME_COPIED, "cut"), (PLAIN, "/")][..],
+            &[(GNOME_COPIED, "cut\nhttps://x.example/a"), (PLAIN, "/")],
+            &[(URI_LIST, web), (KDE_CUT, "1"), (PLAIN, "/")],
+            &[(GNOME_COPIED, "cut"), (URI_LIST, web), (KDE_CUT, "1"), (PLAIN, "/")],
+            &[(URI_LIST, "/\r\n"), (KDE_CUT, "1")],
+        ] {
+            assert_eq!(decode(offered), ClipboardFiles { paths: vec!["/".into()], cut: false }, "{offered:?}");
+        }
+        assert!(!decode(&[(GNOME_COPIED, "cut"), (URI_LIST, "file:///a")]).cut);
+        assert!(decode(&[(GNOME_COPIED, "copy"), (URI_LIST, "file:///a"), (KDE_CUT, "1")]).cut);
     }
 
     #[test]
@@ -179,9 +210,19 @@ mod tests {
         assert_eq!(path("FILE:/a").unwrap(), b"/a");
         assert_eq!(path("file://LocalHost/a").unwrap(), b"/a");
         assert_eq!(path("file:///100%/%zz%+f%e9%4").unwrap(), b"/100%/%zz%+f\xe9%4");
-        for url in
-            ["", "file:", "file://", "file:a", "file://other/a", "file://localhostess/a", "https://a/b", "/a", "f\u{e9}le:/a"]
-        {
+        for url in [
+            "",
+            "file:",
+            "file://",
+            "file:a",
+            "file://other/a",
+            "file://localhostess/a",
+            "https://a/b",
+            "/a",
+            "f\u{e9}le:/a",
+            "file:///a%00",
+            "file:///a%00/b",
+        ] {
             assert_eq!(path(url), None, "{url}");
         }
     }

@@ -64,6 +64,7 @@ actionIconsKeepTheirColors	C5
 actionsRunOnTheSelection	U5	
 actionOutputIsCopied	U5	
 failedActionsShowACard	U2	
+# U5 adds an app test to the next row: a real window, closed while its action runs. The one listed only drops a stand-in.
 actionsOutliveTheirWindow	C4	scout-core:actions_outlive_their_window
 logWritesLinesAndRotates	C7	
 statusErrorsTasksAndClosesAreLogged	APP	

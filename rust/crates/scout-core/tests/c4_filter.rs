@@ -30,23 +30,24 @@ fn the_filter_sees_and_stops_every_launch() {
     let _alone = alone();
     let seen = watch();
     let program = OsString::from("scout-no-such-program");
-    launcher::start_detached(&program, &["a b".into()], Path::new("/t")).unwrap();
-    launcher::open_url(Path::new(OsStr::from_bytes(b"/t/caf\xe9 #1"))).unwrap();
+    launcher::start_detached(&program, &["a b".into()], Path::new("/t"), Some("t1")).unwrap();
+    launcher::open_url(Path::new(OsStr::from_bytes(b"/t/caf\xe9 #1")), Some("t2")).unwrap();
     launcher::run(&program, &[], Path::new("/r"), |_| panic!("it must not run"));
     assert_eq!(launcher::running_count(), 0);
     let app = DesktopApp { exec: "viewer %f".into(), ..DesktopApp::default() };
-    app.launch(&["/a".into(), "/b".into()], Path::new("/f")).unwrap();
-    let launch = |program: &str, arguments: &[&str], folder: &str| Launch {
+    app.launch(&["/a".into(), "/b".into()], Path::new("/f"), Some("t3")).unwrap();
+    let launch = |program: &str, arguments: &[&str], folder: &str, token: Option<&str>| Launch {
         program: program.into(),
         arguments: arguments.iter().map(OsString::from).collect(),
         folder: PathBuf::from(folder),
+        activation_token: token.map(str::to_owned),
     };
     let expected = [
-        launch("scout-no-such-program", &["a b"], "/t"),
-        launch("open-url", &["file:///t/caf%E9%20%231"], ""),
-        launch("scout-no-such-program", &[], "/r"),
-        launch("viewer", &["/a"], "/f"),
-        launch("viewer", &["/b"], "/f"),
+        launch("scout-no-such-program", &["a b"], "/t", Some("t1")),
+        launch("open-url", &["file:///t/caf%E9%20%231"], "", Some("t2")),
+        launch("scout-no-such-program", &[], "/r", None),
+        launch("viewer", &["/a"], "/f", Some("t3")),
+        launch("viewer", &["/b"], "/f", Some("t3")),
     ];
     assert_eq!(*seen.lock().unwrap(), expected);
 }
@@ -56,7 +57,7 @@ fn an_app_that_cannot_start_is_named() {
     let _alone = alone();
     launcher::set_filter(|launch| launch.program == "scout-no-such-program");
     let app = |exec: &str| DesktopApp { exec: exec.into(), ..DesktopApp::default() };
-    let launch = |exec: &str| app(exec).launch(&[], Path::new("/"));
+    let launch = |exec: &str| app(exec).launch(&[], Path::new("/"), None);
     assert_eq!(launch("scout-no-such-program %f"), Err("could not start scout-no-such-program".into()));
     assert_eq!(launch(""), Ok(()));
 }
@@ -69,13 +70,13 @@ fn a_filter_may_launch_and_replace_itself() {
     launcher::set_filter(move |launch| {
         count.fetch_add(1, Ordering::SeqCst);
         if launch.program == "outer" {
-            launcher::start_detached(&"inner".into(), &[], Path::new("")).unwrap();
+            launcher::start_detached(&"inner".into(), &[], Path::new(""), None).unwrap();
             watch();
         }
         false
     });
-    launcher::start_detached(&"outer".into(), &[], Path::new("")).unwrap();
-    launcher::start_detached(&"after".into(), &[], Path::new("")).unwrap();
+    launcher::start_detached(&"outer".into(), &[], Path::new(""), None).unwrap();
+    launcher::start_detached(&"after".into(), &[], Path::new(""), None).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
@@ -83,7 +84,7 @@ fn a_filter_may_launch_and_replace_itself() {
 fn a_panicking_filter_breaks_nothing_for_others() {
     let _alone = alone();
     launcher::set_filter(|_| panic!("expected by this test"));
-    let start = || launcher::start_detached(&"x".into(), &[], Path::new(""));
+    let start = || launcher::start_detached(&"x".into(), &[], Path::new(""), None);
     assert!(std::thread::spawn(start).join().is_err());
     let seen = watch();
     start().unwrap();
@@ -107,7 +108,7 @@ fn filters_and_launches_mix_across_threads() {
         for _ in 0..4 {
             scope.spawn(|| {
                 for _ in 0..500 {
-                    launcher::start_detached(&"x".into(), &[], Path::new("")).unwrap();
+                    launcher::start_detached(&"x".into(), &[], Path::new(""), None).unwrap();
                     launcher::run(&"x".into(), &[], Path::new(""), |_| panic!("it must not run"));
                 }
             });

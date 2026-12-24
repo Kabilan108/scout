@@ -21,4 +21,7 @@ dump mime_content /nonexistent
 dump mime_layers "$scratch/data" "$scratch/data/mime"
 dump launch_urls /nonexistent
 dump failure_output /nonexistent
+dump pastes /nonexistent
+dump downloads /nonexistent
+dump start_failures /nonexistent
 dump associations /nonexistent "$data"

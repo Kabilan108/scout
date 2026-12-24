@@ -1,17 +1,22 @@
 // launchdump TOPIC [ARGS]: what the Qt build answers for file types, installed
-// apps, launch URLs and failure output, as JSON on stdout. launchdump.sh pins
+// apps, launching, pasted files and failure output, as JSON on stdout. launchdump.sh pins
 // the environment and writes the results to rust/golden.
+#include "clipboard.h"
 #include "desktopentry.h"
+#include "launcher.h"
 #include "overlays.h"
 
 #include <QApplication>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMimeData>
 #include <QMimeDatabase>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QUrl>
@@ -114,6 +119,19 @@ QList<Sample> samples() {
         {"mp3-id3", QByteArray("ID3\4\0\0\0\0\0\0", 10)},
         {"wav", QByteArray("RIFF\x24\0\0\0WAVEfmt ", 16)},
         {"mp4", QByteArray("\0\0\0\x18" "ftypmp42\0\0\0\0", 16)},
+        // Decided by magic rules on 16 and 32 bit words in the host's byte order.
+        {"old-executable-0410-big", QByteArray("\1\x8\0\0\0\0", 6)},
+        {"old-executable-0410-little", QByteArray("\x8\1\0\0\0\0", 6)},
+        {"host16-0110-big", QByteArray("\1\x10\0\0\0\0", 6)},
+        {"host16-0110-little", QByteArray("\x10\1\0\0\0\0", 6)},
+        {"host16-0111-big", QByteArray("\1\x11\0\0\0\0", 6)},
+        {"host16-0111-little", QByteArray("\x11\1\0\0\0\0", 6)},
+        {"cpio-big", QByteArray("\x71\xc7\0\0", 4)},
+        {"cpio-little", QByteArray("\xc7\x71\0\0", 4)},
+        {"pcap-big", QByteArray("\xa1\xb2\xc3\xd4\0\2", 6)},
+        {"pcap-little", QByteArray("\xd4\xc3\xb2\xa1\2\0", 6)},
+        {"pcapng-big", QByteArray("\x0a\x0d\x0d\x0a\0\0\0\x1c\x1a\x2b\x3c\x4d", 12)},
+        {"pcapng-little", QByteArray("\x0a\x0d\x0d\x0a\x1c\0\0\0\x4d\x3c\x2b\x1a", 12)},
         {"empty", ""},
         {"empty.txt", ""},
         {"empty.ts", ""},
@@ -346,6 +364,81 @@ QJsonObject associations(const QString &mimeData) {
     return {{"files", fixtures}, {"cases", cases}, {"all", all}};
 }
 
+// Pastes beyond those in clipboard_parsing.json: which branch answers, and what counts as a path in plain text.
+QJsonArray pastes() {
+    using Formats = QList<std::pair<QString, QByteArray>>;
+    const QString gnome = "x-special/gnome-copied-files", uris = "text/uri-list", kde = "application/x-kde-cutselection", plain = "text/plain";
+    QJsonArray out;
+    for (const Formats &formats : {
+             Formats{{gnome, "cut"}, {plain, "/"}}, Formats{{gnome, "cut\nhttps://x.example/a"}, {plain, "/"}}, Formats{{gnome, "cut"}, {uris, "file:///t/a\r\n"}},
+             Formats{{gnome, "cut"}, {uris, "https://x.example/a\r\n"}, {plain, "/"}}, Formats{{uris, "https://x.example/a\r\n"}, {kde, "1"}, {plain, "/"}},
+             Formats{{kde, "1"}, {plain, "/"}}, Formats{{gnome, "copy\nfile:///t/a"}, {uris, "file:///t/b\r\n"}, {kde, "1"}}, Formats{{uris, "/\r\n"}},
+             Formats{{uris, "/\r\n"}, {kde, "1"}}, Formats{{uris, "/\r\n/\r\n"}}, Formats{{uris, "/\r\nhttps://x.example/a\r\n"}}, Formats{{uris, "/\r\n"}, {plain, "hello"}},
+             Formats{{plain, "file:/"}}, Formats{{plain, "FILE:///"}}, Formats{{plain, "File:///"}}, Formats{{plain, "file:///"}}, Formats{{plain, "file:///?x"}},
+             Formats{{plain, "file:///#x"}}, Formats{{plain, "file:///usr/../"}}, Formats{{plain, "\t/\r\n/ "}}, Formats{{plain, " \n/"}}, Formats{{plain, "/\nfile:/"}},
+             Formats{{plain, "\xc2\xa0/\xc2\xa0"}}, Formats{{plain, "//"}}, Formats{{plain, "~"}}, Formats{{plain, "."}}, Formats{{plain, ""}}, Formats{{plain, "\n\n"}},
+             Formats{{plain, "'/'"}}, Formats{{plain, "https://x.example/"}}}) {
+        QMimeData data;
+        QJsonObject in;
+        for (const auto &[format, bytes] : formats) {
+            data.setData(format, bytes);
+            in.insert(format, QString::fromUtf8(bytes));
+        }
+        const ClipboardFiles files = parseFileMimeData(&data);
+        out << QJsonObject{{"formats", in}, {"paths", strings(files.paths)}, {"cut", files.cut}};
+    }
+    return out;
+}
+
+QJsonArray downloads() {
+    qputenv("HOME", "/home/you");
+    QTemporaryDir config;
+    qputenv("XDG_CONFIG_HOME", config.path().toUtf8());
+    QJsonArray out;
+    for (const QByteArray line : {"", "\"\"", "\"", "\"x", "x\"", "\"$HOME\"", "$HOME", "\"$HOME/\"", "\"$HOME/a b\"", "\"$HOMES/x\"", "\"$HOMEx\"", "x", "\"x/y\"", "\"./x/\"", "\"/\"", "\"//\"",
+                                  "\"/a/\"", "\"/a//\"", "/plain", "'/single'", "\"${HOME}/x\"", "\"~/x\"", "\"/a\" # note", " \"/a\"", "\"/a\\\"b\""}) {
+        const QByteArray content = "XDG_DOWNLOAD_DIR=" + line + "\n";
+        write(config.path() + u"/user-dirs.dirs"_s, content);
+        out << QJsonObject{{"content", QString::fromUtf8(content)}, {"folder", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)}};
+    }
+    for (const QByteArray content : {"", "XDG_DESKTOP_DIR=\"/d\"\n", "#XDG_DOWNLOAD_DIR=\"/a\"\n", " XDG_DOWNLOAD_DIR=\"/a\"\n", "XDG_DOWNLOAD_DIR =\"/a\"\n", "XDG_DOWNLOAD_DIR=\"/a\"\r\n",
+                                     "XDG_DOWNLOAD_DIR=\"/a\"", "XDG_DOWNLOAD_DIR=\"/a\"\nXDG_DOWNLOAD_DIR=\"/b\"\n", "XDG_DOWNLOAD_DIR=\"/a\"\nXDG_DOWNLOAD_DIR=\n"}) {
+        write(config.path() + u"/user-dirs.dirs"_s, content);
+        out << QJsonObject{{"content", QString::fromUtf8(content)}, {"folder", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)}};
+    }
+    return out;
+}
+
+// Programs that don't start. "%1" stands for a folder with these entries; it is never in a message.
+QJsonArray startFailures() {
+    QTemporaryDir root;
+    write(root.path() + u"/file"_s, "x");
+    write(root.path() + u"/program"_s, "x");
+    QFile::setPermissions(root.path() + u"/program"_s, QFile::ReadOwner | QFile::ExeOwner);
+    QDir(root.path()).mkdir(u"folder"_s);
+    QDir(root.path()).mkdir(u"closed"_s);
+    ::chmod(QFile::encodeName(root.path() + u"/closed"_s).constData(), 0600);
+    QJsonArray out;
+    for (const auto &[program, folder] : QList<std::pair<QString, QString>>{
+             {"scout-no-such-program", "%1"}, {"scout-no-such-program", "%1/missing"}, {"%1/missing", "%1"}, {"%1/missing", "%1/missing"}, {"%1/file", "%1"}, {"%1/folder", "%1"},
+             {"%1/program", "%1/missing"}, {"%1/program", "%1/file"}, {"%1/program", "%1/program"}, {"%1/program", "%1/closed"}, {"%1/program/x", "%1"}}) {
+        QEventLoop loop;
+        launcher::RunResult result;
+        bool done = false;
+        const auto real = [&](const QString &path) { return path.contains(u'%') ? path.arg(root.path()) : path; };
+        launcher::run(real(program), {}, real(folder), [&](const launcher::RunResult &r) {
+            result = r;
+            done = true;
+            loop.quit();
+        });
+        if (!done)
+            loop.exec();
+        out << QJsonObject{{"program", program}, {"folder", folder}, {"started", result.started}, {"error", QString::fromUtf8(result.err)}};
+    }
+    ::chmod(QFile::encodeName(root.path() + u"/closed"_s).constData(), 0700);
+    return out;
+}
+
 // Paths on stdin, "type<TAB>path" on stdout: for comparing real folders, which stay out of rust/golden.
 void typesOfPaths() {
     QMimeDatabase db;
@@ -369,6 +462,12 @@ int main(int argc, char **argv) {
         doc.setArray(urls());
     else if (topic == "failure_output"_L1)
         doc.setArray(failureOutput());
+    else if (topic == "pastes"_L1)
+        doc.setArray(pastes());
+    else if (topic == "downloads"_L1)
+        doc.setArray(downloads());
+    else if (topic == "start_failures"_L1)
+        doc.setArray(startFailures());
     else if (topic == "associations"_L1)
         doc.setObject(associations(args.value(2)));
     else if (topic == "paths"_L1)

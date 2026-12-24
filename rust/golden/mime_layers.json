@@ -655,6 +655,150 @@
         {
             "aliases": [
             ],
+            "comment": "Unknown",
+            "data": "AQgAAAAA",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "old-executable-0410-big",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "CAEAAAAA",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "old-executable-0410-little",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Executable",
+            "data": "ARAAAAAA",
+            "kind": "file",
+            "mime": "application/x-executable",
+            "name": "host16-0110-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "EAEAAAAA",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "host16-0110-little",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Executable",
+            "data": "AREAAAAA",
+            "kind": "file",
+            "mime": "application/x-executable",
+            "name": "host16-0111-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "Unknown",
+            "data": "EQEAAAAA",
+            "kind": "file",
+            "mime": "application/octet-stream",
+            "name": "host16-0111-little",
+            "parents": [
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "CPIO archive",
+            "data": "cccAAA==",
+            "kind": "file",
+            "mime": "application/x-cpio",
+            "name": "cpio-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "CPIO archive",
+            "data": "x3EAAA==",
+            "kind": "file",
+            "mime": "application/x-cpio",
+            "name": "cpio-little",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/pcap",
+                "application/x-pcap"
+            ],
+            "comment": "Network packet capture",
+            "data": "obLD1AAC",
+            "kind": "file",
+            "mime": "application/vnd.tcpdump.pcap",
+            "name": "pcap-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+                "application/pcap",
+                "application/x-pcap"
+            ],
+            "comment": "Network packet capture",
+            "data": "1MOyoQIA",
+            "kind": "file",
+            "mime": "application/vnd.tcpdump.pcap",
+            "name": "pcap-little",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "PCAPNG packet capture",
+            "data": "Cg0NCgAAABwaKzxN",
+            "kind": "file",
+            "mime": "application/x-pcapng",
+            "name": "pcapng-big",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
+            "comment": "PCAPNG packet capture",
+            "data": "Cg0NChwAAABNPCsa",
+            "kind": "file",
+            "mime": "application/x-pcapng",
+            "name": "pcapng-little",
+            "parents": [
+                "application/octet-stream"
+            ]
+        },
+        {
+            "aliases": [
+            ],
             "comment": "Empty document",
             "data": "",
             "kind": "file",

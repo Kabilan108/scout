@@ -144,7 +144,7 @@ fn file_names_are_recognized_as_in_qt() {
     for row in rows(&golden("mime")) {
         let ours = db.for_name(text(&row["name"]));
         check_type(&db, &ours, row, &mut wrong);
-        assert_eq!(ours.name == "text/plain" || db.ancestors(&ours.name).contains(&"text/plain".into()), row["text"], "{row}");
+        assert_eq!(db.inherits(&ours.name, "text/plain"), row["text"], "{row}");
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -257,6 +257,70 @@ fn pasted_files_match_qt() {
         assert_eq!((ours.paths, ours.cut), (theirs, row["cut"].as_bool().unwrap()), "{row}");
     }
     assert_eq!(with_a_host, URLS_WITH_A_HOST.len());
+}
+
+/// Qt keeps "cut" from a format that named no files and moves what the plain text names. See differences.md.
+const PASTES_QT_WOULD_MOVE: [&[(&str, &str)]; 4] = [
+    &[("x-special/gnome-copied-files", "cut"), ("text/plain", "/")],
+    &[("x-special/gnome-copied-files", "cut\nhttps://x.example/a"), ("text/plain", "/")],
+    &[("text/uri-list", "https://x.example/a\r\n"), ("application/x-kde-cutselection", "1"), ("text/plain", "/")],
+    &[("text/uri-list", "/\r\n"), ("application/x-kde-cutselection", "1")],
+];
+
+#[test]
+fn unusual_pastes_match_qt() {
+    let mut would_move = 0;
+    for row in rows(&golden("pastes")) {
+        let offered: HashMap<&str, &str> =
+            row["formats"].as_object().unwrap().iter().map(|(k, v)| (k.as_str(), text(v))).collect();
+        let ours = ClipboardFiles::decode(&mut |format| offered.get(format).map(|v| (*v).into())).unwrap_or_default();
+        let mut cut = row["cut"].as_bool().unwrap();
+        if PASTES_QT_WOULD_MOVE.iter().any(|paste| paste.iter().copied().collect::<HashMap<_, _>>() == offered) {
+            assert!(cut, "{row}");
+            would_move += 1;
+            cut = false;
+        }
+        assert_eq!((ours.paths, ours.cut), (paths(&row["paths"]), cut), "{row}");
+    }
+    assert_eq!(would_move, PASTES_QT_WOULD_MOVE.len());
+}
+
+#[test]
+fn the_downloads_folder_matches_qt() {
+    let config = tempfile::tempdir().unwrap();
+    for row in rows(&golden("downloads")) {
+        std::fs::write(config.path().join("user-dirs.dirs"), text(&row["content"])).unwrap();
+        let ours = desktop::downloads_folder_in(Path::new("/home/you"), config.path());
+        assert_eq!(ours.as_os_str(), text(&row["folder"]), "{row}");
+    }
+}
+
+#[test]
+fn programs_that_do_not_start_are_explained_as_in_qt() {
+    let root = tempfile::tempdir().unwrap();
+    let at = |name: &str| root.path().join(name);
+    for (name, mode) in [("file", 0o644), ("program", 0o500)] {
+        write(&at(name), b"x");
+        std::fs::set_permissions(at(name), Permissions::from_mode(mode)).unwrap();
+    }
+    std::fs::create_dir(at("folder")).unwrap();
+    std::fs::create_dir(at("closed")).unwrap();
+    std::fs::set_permissions(at("closed"), Permissions::from_mode(0o600)).unwrap();
+    let user_goes_anywhere = std::fs::metadata(at("closed/.")).is_ok();
+    for row in rows(&golden("start_failures")) {
+        if user_goes_anywhere && row["folder"] == "%1/closed" {
+            eprintln!("skipped {row}: this user can enter any folder");
+            continue;
+        }
+        let real = |value: &Value| text(value).replace("%1", root.path().to_str().unwrap());
+        let (send, receive) = std::sync::mpsc::channel();
+        launcher::run(&real(&row["program"]).into(), &[], real(&row["folder"]).as_ref(), move |result| {
+            send.send(result).unwrap()
+        });
+        let ours = receive.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+        assert_eq!((ours.started, String::from_utf8(ours.err).unwrap().as_str()), (false, text(&row["error"])), "{row}");
+    }
+    std::fs::set_permissions(at("closed"), Permissions::from_mode(0o700)).unwrap();
 }
 
 #[test]

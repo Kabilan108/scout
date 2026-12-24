@@ -8,27 +8,43 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, PoisonError, RwLock, mpsc};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock, mpsc};
 
-use rustix::fs::{Access, access};
+use rustix::fs::{Access, Mode, OFlags, access};
 use rustix::io::Errno;
+use rustix::process::{Resource, Rlimit, getrlimit};
 
 use crate::clipboard::file_url;
 
 const OUTPUT_LIMIT: u64 = 1024 * 1024;
 
-/// Starts a program that outlives scout.
-pub fn start_detached(program: &OsString, arguments: &[OsString], folder: &Path) -> io::Result<()> {
-    let launch = Launch { program: program.clone(), arguments: arguments.to_vec(), folder: folder.to_owned() };
+/// Starts a program that outlives scout. It keeps scout's output, so its messages end up in the same
+/// terminal or journal. `activation_token` is for that program only, and lets its window take the focus.
+pub fn start_detached(
+    program: &OsString,
+    arguments: &[OsString],
+    folder: &Path,
+    activation_token: Option<&str>,
+) -> io::Result<()> {
+    let launch = Launch {
+        program: program.clone(),
+        arguments: arguments.to_vec(),
+        folder: folder.to_owned(),
+        activation_token: activation_token.map(str::to_owned),
+    };
     if allowed(&launch) { spawn_detached(&launch) } else { Ok(()) }
 }
 
 /// Hands a file to the desktop's default handler. The filter sees the program "open-url" with the URL.
-pub fn open_url(path: &Path) -> io::Result<()> {
-    let url = OsString::from(file_url(path));
-    let mut launch = Launch { program: "open-url".into(), arguments: vec![url], folder: PathBuf::new() };
+pub fn open_url(path: &Path, activation_token: Option<&str>) -> io::Result<()> {
+    let mut launch = Launch {
+        program: "open-url".into(),
+        arguments: vec![file_url(path).into()],
+        folder: PathBuf::new(),
+        activation_token: activation_token.map(str::to_owned),
+    };
     if !allowed(&launch) {
         return Ok(());
     }
@@ -76,31 +92,64 @@ pub fn find_executable(program: &OsStr, path: Option<&OsStr>) -> Option<PathBuf>
         return None;
     }
     let folders = std::env::split_paths(path.unwrap_or(OsStr::new("/bin:/usr/bin")));
-    // An empty entry would mean the folder being browsed, whose programs nobody asked for.
-    folders.filter(|folder| !folder.as_os_str().is_empty()).map(|folder| folder.join(program)).find(runs)
+    // Any other entry depends on the folder being browsed, whose programs nobody asked for.
+    folders.filter(|folder| folder.is_absolute()).map(|folder| folder.join(program)).find(runs)
 }
 
-/// The launch as a command that shares neither files nor a terminal with scout.
-fn command(launch: &Launch) -> io::Result<Command> {
-    let program = if launch.program.as_bytes().contains(&b'/') {
-        PathBuf::from(&launch.program)
-    } else {
-        find_executable(&launch.program, std::env::var_os("PATH").as_deref()).ok_or(Errno::NOENT)?
-    };
+enum StartError {
+    NotOnPath,
+    Folder(io::Error),
+    Program(io::Error),
+}
+
+impl From<StartError> for io::Error {
+    fn from(error: StartError) -> Self {
+        match error {
+            StartError::NotOnPath => Errno::NOENT.into(),
+            StartError::Folder(error) | StartError::Program(error) => error,
+        }
+    }
+}
+
+fn program_file(launch: &Launch) -> Result<PathBuf, StartError> {
+    if launch.program.as_bytes().contains(&b'/') {
+        return Ok(PathBuf::from(&launch.program));
+    }
+    find_executable(&launch.program, std::env::var_os("PATH").as_deref()).ok_or(StartError::NotOnPath)
+}
+
+/// Starts `program` after `prepare` has set up its output and what else is special about it.
+fn spawn(program: PathBuf, launch: &Launch, prepare: impl FnOnce(&mut Command)) -> Result<Child, StartError> {
     let mut command = Command::new(program);
-    command.args(&launch.arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command.args(&launch.arguments).stdin(Stdio::null());
     if !launch.folder.as_os_str().is_empty() {
+        // Tells a bad folder from a bad program, which a failed start alone doesn't.
+        let folder = launch.folder.join(".");
+        rustix::fs::open(&folder, OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())
+            .map_err(|e| StartError::Folder(e.into()))?;
         command.current_dir(&launch.folder);
     }
-    Ok(command)
+    if let Some(token) = &launch.activation_token {
+        command.env("XDG_ACTIVATION_TOKEN", token);
+    }
+    prepare(&mut command);
+    child::keep_exit_statuses();
+    command.spawn().map_err(StartError::Program)
 }
 
 fn spawn_detached(launch: &Launch) -> io::Result<()> {
-    let mut command = command(launch)?;
-    child::leave_scout_for_good(&mut command);
-    // What is waited for is the child in between, which ends at once.
-    command.spawn()?.wait()?;
+    let mut between = spawn(program_file(launch)?, launch, child::leave_scout_for_good)?;
+    // The child in between ends at once.
+    between.wait()?;
     Ok(())
+}
+
+static FILE_LIMIT: OnceLock<Rlimit> = OnceLock::new();
+
+/// Records the limit on open files, for `main` to call before it raises scout's own. Programs then
+/// start with the one recorded: some break with a high limit, those that use select() for one.
+pub fn remember_file_limit() {
+    FILE_LIMIT.get_or_init(|| getrlimit(Resource::Nofile));
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -118,14 +167,31 @@ pub struct RunResult {
 
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
 
+/// Counts a program as running until it is dropped, by a panic too.
+struct Running;
+
+impl Running {
+    fn start() -> Self {
+        RUNNING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Runs a program with no shell, in a session of its own and writing to files, so it carries on when
 /// scout quits. `done` is called from another thread, and never if scout quits first.
 pub fn run(program: &OsString, arguments: &[OsString], folder: &Path, done: impl FnOnce(RunResult) + Send + 'static) {
-    let launch = Launch { program: program.clone(), arguments: arguments.to_vec(), folder: folder.to_owned() };
+    let launch =
+        Launch { program: program.clone(), arguments: arguments.to_vec(), folder: folder.to_owned(), activation_token: None };
     if !allowed(&launch) {
         return;
     }
-    RUNNING.fetch_add(1, Ordering::SeqCst);
+    let running = Running::start();
     // The work is sent once the thread is there, so without one `done` can still say why.
     let (work, next) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
     let thread = std::thread::Builder::new().name("scout-run".into()).spawn(move || {
@@ -138,7 +204,7 @@ pub fn run(program: &OsString, arguments: &[OsString], folder: &Path, done: impl
         let result = failure
             .map_or_else(|| run_to_the_end(&launch), Err)
             .unwrap_or_else(|why| RunResult { err: why.into_bytes(), ..RunResult::default() });
-        RUNNING.fetch_sub(1, Ordering::SeqCst);
+        drop(running);
         done(result);
     };
     if let Err(mpsc::SendError(work)) = work.send(Box::new(finish)) {
@@ -148,17 +214,19 @@ pub fn run(program: &OsString, arguments: &[OsString], folder: &Path, done: impl
 
 fn run_to_the_end(launch: &Launch) -> Result<RunResult, String> {
     let no_file = |_| "could not create a temporary file for the output".to_owned();
-    let setup_failed = |error: io::Error| {
-        let folder = launch.folder.as_os_str();
-        let step = if folder.is_empty() || access(folder, Access::EXEC_OK).is_ok() { "execve" } else { "chdir" };
-        format!("Child process set up failed: {step}: {}", crate::os_message(&error))
+    let explain = |error: StartError| match error {
+        StartError::NotOnPath => format!("{} isn't on scout's PATH", crate::display_name(&launch.program)),
+        StartError::Folder(error) => format!("Child process set up failed: chdir: {}", crate::os_message(&error)),
+        StartError::Program(error) => format!("Child process set up failed: execve: {}", crate::os_message(&error)),
     };
-    let mut command = command(launch).map_err(|_| format!("{} isn't on scout's PATH", crate::display_name(&launch.program)))?;
+    let program = program_file(launch).map_err(explain)?;
     let out = tempfile::tempfile().map_err(no_file)?;
     let err = tempfile::tempfile().map_err(no_file)?;
-    command.stdout(out.try_clone().map_err(no_file)?).stderr(err.try_clone().map_err(no_file)?);
-    child::start_a_session(&mut command);
-    let mut process = command.spawn().map_err(setup_failed)?;
+    let (its_out, its_err) = (out.try_clone().map_err(no_file)?, err.try_clone().map_err(no_file)?);
+    let mut process = spawn(program, launch, |command| {
+        child::start_a_session(command.stdout(its_out).stderr(its_err));
+    })
+    .map_err(explain)?;
     let status = process.wait().map_err(|e| crate::os_message(&e))?;
     let (out, out_truncated) = tail(&out).map_err(|e| crate::os_message(&e))?;
     let (err, _) = tail(&err).map_err(|e| crate::os_message(&e))?;
@@ -178,53 +246,113 @@ fn tail(file: &File) -> io::Result<(Vec<u8>, bool)> {
     let size = file.metadata()?.len();
     let start = size.saturating_sub(OUTPUT_LIMIT);
     let mut bytes = vec![0; usize::try_from(size - start).unwrap_or_default()];
-    let mut filled = 0;
-    while filled < bytes.len() {
-        match file.read_at(&mut bytes[filled..], start + filled as u64)? {
-            0 => break,
-            read => filled += read,
-        }
-    }
+    let filled = fill(&mut bytes, |rest, filled| file.read_at(rest, start + filled as u64))?;
     bytes.truncate(filled);
     Ok((bytes, start > 0))
+}
+
+/// Reads until the buffer is full or nothing is left, and says how much there was.
+/// `read` gets what is still empty and how much is filled.
+fn fill(bytes: &mut [u8], mut read: impl FnMut(&mut [u8], usize) -> io::Result<usize>) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < bytes.len() {
+        match read(&mut bytes[filled..], filled) {
+            Ok(0) => break,
+            Ok(more) => filled += more,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(filled)
 }
 
 pub fn running_count() -> usize {
     RUNNING.load(Ordering::SeqCst)
 }
 
-/// What a new process does between fork and exec, where only async-signal-safe calls are allowed:
-/// another thread may have held any lock, the allocator's included, at the moment of the fork.
+/// What a new process does between fork and exec. Another thread may have held any lock at the
+/// moment of the fork, the allocator's included, and here nobody is left to release it. So these
+/// functions make system calls and nothing else.
 #[allow(unsafe_code)]
 mod child {
     use std::io;
     use std::os::unix::process::CommandExt;
     use std::process::Command;
 
-    /// Keeps the program clear of scout's terminal and of any file scout has open.
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+
+    /// The highest signal Linux has.
+    const LAST_SIGNAL: libc::c_int = 64;
+
+    /// Keeps the program clear of scout's terminal, of files scout has open, and of what scout
+    /// changed for itself: ignored and blocked signals and the limit on open files.
     pub fn start_a_session(command: &mut Command) {
-        // SAFETY: `become_session` makes plain system calls and neither allocates nor locks.
-        unsafe { command.pre_exec(become_session) };
+        let limit = super::FILE_LIMIT.get().copied();
+        // SAFETY: `become_a_program` and what it calls allocate nothing and take no locks.
+        unsafe { command.pre_exec(move || become_a_program(limit)) };
     }
 
     /// Also makes it a grandchild, which init adopts and reaps.
     pub fn leave_scout_for_good(command: &mut Command) {
-        // SAFETY: as above, and the same goes for `fork_again`.
-        unsafe { command.pre_exec(|| become_session().and_then(|()| fork_again())) };
+        let limit = super::FILE_LIMIT.get().copied();
+        // SAFETY: as above, and `fork_again` is a system call or two.
+        unsafe { command.pre_exec(move || become_a_program(limit).and_then(|()| fork_again())) };
     }
 
-    fn become_session() -> io::Result<()> {
+    /// Whoever started scout may have ignored SIGCHLD. The kernel then throws exit statuses away, and
+    /// waiting for a program fails.
+    pub fn keep_exit_statuses() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        // SAFETY: the structure may be all zeros and outlives the calls. A handler is left alone.
+        ONCE.call_once(|| unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(libc::SIGCHLD, std::ptr::null(), &mut action) == 0 && action.sa_sigaction == libc::SIG_IGN {
+                action.sa_sigaction = libc::SIG_DFL;
+                libc::sigaction(libc::SIGCHLD, &action, std::ptr::null_mut());
+            }
+        });
+    }
+
+    fn become_a_program(limit: Option<Rlimit>) -> io::Result<()> {
         rustix::process::setsid()?;
+        reset_signals()?;
+        if let Some(limit) = limit {
+            let now = getrlimit(Resource::Nofile);
+            // Only a hard limit above the present one would be refused.
+            let current = limit.current.map_or(now.maximum, |soft| Some(now.maximum.map_or(soft, |hard| soft.min(hard))));
+            setrlimit(Resource::Nofile, Rlimit { current, maximum: now.maximum })?;
+        }
         // SAFETY: close_range takes no pointers. With this flag files stay open until exec, so
         // the pipe that reports a failed exec keeps working.
         let closed = unsafe { libc::syscall(libc::SYS_close_range, 3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC) };
         if closed == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
     }
 
+    fn reset_signals() -> io::Result<()> {
+        // SAFETY: both structures may be all zeros, which stands for the default action and an empty
+        // set, and they outlive the calls. sigaction and sigprocmask are async-signal-safe.
+        unsafe {
+            let default: libc::sigaction = std::mem::zeroed();
+            for signal in 1..=LAST_SIGNAL {
+                // Refused for SIGKILL, SIGSTOP and the two the C library keeps, which nobody can change.
+                libc::sigaction(signal, &default, std::ptr::null_mut());
+            }
+            let none: libc::sigset_t = std::mem::zeroed();
+            if libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut()) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok(())
+    }
+
+    /// fork() without the C library, which would run every library's atfork handlers and take the
+    /// allocator's locks, and those may be held for ever here.
     fn fork_again() -> io::Result<()> {
-        // SAFETY: this process has one thread. The new one goes on to exec, the old one leaves
-        // without running any of scout's exit handlers.
-        match unsafe { libc::fork() } {
+        let nothing: libc::c_long = 0;
+        // SAFETY: with SIGCHLD alone and no stack this is a plain fork: the new process has its own
+        // copy of all memory. It returns into exec, and in between needs nothing the C library
+        // would have updated. The old process leaves without running any of scout's exit handlers.
+        match unsafe { libc::syscall(libc::SYS_clone, libc::c_long::from(libc::SIGCHLD), nothing, nothing, nothing, nothing) } {
             -1 => Err(io::Error::last_os_error()),
             0 => Ok(()),
             _ => unsafe { libc::_exit(0) },
@@ -237,6 +365,8 @@ pub struct Launch {
     pub program: OsString,
     pub arguments: Vec<OsString>,
     pub folder: PathBuf,
+    /// XDG_ACTIVATION_TOKEN for this program. Never set for `run`.
+    pub activation_token: Option<String>,
 }
 
 type Filter = Arc<dyn Fn(&Launch) -> bool + Send + Sync>;
@@ -386,10 +516,50 @@ mod tests {
         assert_eq!(find("tool"), Some(tool.clone()));
         assert_eq!(find(tool.to_str().unwrap()), Some(tool));
         assert_eq!(find(root.path().join("a/tool").to_str().unwrap()), None);
-        // Cargo runs tests in the crate's folder, which an empty entry would search.
+        // Cargo runs tests in the crate's folder, which an empty or relative entry would search.
         for name in ["dir", "Cargo.toml", "", "missing"] {
             assert_eq!(find(name), None, "{name}");
         }
+    }
+
+    #[test]
+    fn relative_entries_in_the_path_are_ignored() {
+        use std::os::unix::fs::PermissionsExt;
+        // Under the folder the tests run in, so a relative entry can lead there.
+        let here = tempfile::tempdir_in(".").unwrap();
+        let tool = here.path().join("tool");
+        std::fs::write(&tool, "").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let folder = PathBuf::from(here.path().file_name().unwrap());
+        assert!(folder.join("tool").exists());
+        for entry in [folder.clone(), Path::new(".").join(&folder), Path::new("src/..").join(&folder)] {
+            assert_eq!(find_executable("tool".as_ref(), Some(entry.as_os_str())), None, "{entry:?}");
+        }
+        let absolute = folder.canonicalize().unwrap();
+        assert_eq!(find_executable("tool".as_ref(), Some(absolute.as_os_str())), Some(absolute.join("tool")));
+    }
+
+    #[test]
+    fn a_panic_ends_the_count() {
+        let panics = std::thread::spawn(|| {
+            let _running = Running::start();
+            assert_eq!(running_count(), 1);
+            panic!("expected by this test");
+        });
+        assert!(panics.join().is_err());
+        assert_eq!(running_count(), 0);
+    }
+
+    #[test]
+    fn interrupted_reads_are_tried_again() {
+        let mut answers = vec![Ok(2), Err(io::ErrorKind::Interrupted), Ok(1), Ok(0)].into_iter();
+        let mut asked = Vec::new();
+        let filled = fill(&mut [0; 5], |rest, filled| {
+            asked.push((rest.len(), filled));
+            answers.next().unwrap().map_err(io::Error::from)
+        });
+        assert_eq!((filled.unwrap(), asked), (3, vec![(5, 0), (3, 2), (3, 2), (2, 3)]));
+        assert!(fill(&mut [0; 5], |_, _| Err(io::ErrorKind::PermissionDenied.into())).is_err());
     }
 
     #[test]

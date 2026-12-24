@@ -59,10 +59,15 @@ fn run_script(body: &str) -> RunResult {
 
 /// Runs a script both ways. It writes to "$1.new", which is then moved to $1.
 fn both_ways(body: &str, check: impl Fn(&str, Vec<u8>)) {
+    both_ways_as(&format!("{{\n{body}}} > \"$1.new\"\n"), check);
+}
+
+/// The same for a script that opens "$1.new" itself.
+fn both_ways_as(body: &str, check: impl Fn(&str, Vec<u8>)) {
     let folder = tempfile::tempdir().unwrap();
-    let program = script(&folder, "program", &format!("{{\n{body}}} > \"$1.new\"\nmv \"$1.new\" \"$1\"\n"));
+    let program = script(&folder, "program", &format!("{body}mv \"$1.new\" \"$1\"\n"));
     let answer = |name: &str| folder.path().join(name);
-    launcher::start_detached(&program, &[answer("detached").into()], folder.path()).unwrap();
+    launcher::start_detached(&program, &[answer("detached").into()], folder.path(), None).unwrap();
     check("detached", read_when_there(&answer("detached")));
     assert!(run(&program, &[answer("run").into()], folder.path()).started);
     check("run", read_when_there(&answer("run")));
@@ -89,16 +94,25 @@ fn programs_get_none_of_scouts_open_files() {
     let secret = std::fs::File::create(folder.path().join("secret")).unwrap();
     // As a C library might leave one.
     rustix::io::fcntl_setfd(&secret, rustix::io::FdFlags::empty()).unwrap();
-    both_ways("ls -l /proc/$$/fd\n", |how, listing| {
+    // Only `ls` writes to the file, so the shell has nothing of its own open but its script.
+    let ours = |fd: u32| std::fs::read_link(format!("/proc/self/fd/{fd}")).unwrap().to_str().unwrap().to_owned();
+    both_ways_as("ls -l /proc/$$/fd > \"$1.new\"\n", |how, listing| {
         let listing = String::from_utf8(listing).unwrap();
-        for line in listing.lines().filter(|l| l.contains(" -> ")) {
-            let (_, target) = line.split_once(" -> ").unwrap();
-            let output = how == "run" && target.ends_with("(deleted)");
-            // The shell itself opens its script and the file it lists to.
-            let own = target.ends_with("/program") || target.ends_with(".new");
-            assert!(output || own || target == "/dev/null", "{how}: {listing}");
+        let open: Vec<(u32, &str)> = listing
+            .lines()
+            .filter_map(|line| line.split_once(" -> "))
+            .map(|(before, target)| (before.rsplit(' ').next().unwrap().parse().unwrap(), target))
+            .collect();
+        let target = |fd: u32| open.iter().find(|(own, _)| *own == fd).unwrap_or_else(|| panic!("{how}: {listing}")).1;
+        assert_eq!(target(0), "/dev/null", "{how}");
+        if how == "run" {
+            assert!(target(1).ends_with(" (deleted)") && target(2).ends_with(" (deleted)"), "{listing}");
+            assert_ne!(target(1), target(2));
+        } else {
+            assert_eq!([target(1), target(2)], [ours(1), ours(2)]);
         }
-        assert!(listing.contains("/dev/null"), "{how}: {listing}");
+        let others: Vec<_> = open.iter().filter(|(fd, _)| *fd > 2).collect();
+        assert!(matches!(others[..], [(_, script)] if script.ends_with("/program")), "{how}: {listing}");
     });
 }
 
@@ -125,16 +139,128 @@ fn finished_programs_leave_no_zombies() {
     });
 }
 
-/// Not a test: stands in for scout in the next one, which starts and kills it.
+/// Not a test: stands in for scout in those that start it, because they kill it, give it other
+/// signals or look at its output.
 #[test]
-#[ignore = "started by programs_outlive_scout_and_its_terminal"]
+#[ignore = "started by other tests"]
 fn scout_stand_in() {
     let Some(folder) = std::env::var_os("SCOUT_STAND_IN").map(PathBuf::from) else { return };
     let program = folder.join("program").into();
     let answer = |name: &str| folder.join(name).into();
-    launcher::start_detached(&program, &[answer("detached")], &folder).unwrap();
-    launcher::run(&program, &[answer("run")], &folder, |_| {});
-    std::thread::sleep(Duration::from_secs(60));
+    launcher::start_detached(&program, &[answer("detached")], &folder, None).unwrap();
+    let (send, receive) = mpsc::channel();
+    launcher::run(&program, &[answer("run")], &folder, move |result| send.send(result).unwrap());
+    let result = receive.recv_timeout(Duration::from_secs(60)).unwrap();
+    assert!(result.started && result.exit_code == 0, "{result:?}");
+    until("the test is done with it", || folder.join("quit").exists());
+}
+
+/// A command that runs it, with an optional shell line first.
+fn stand_in(folder: &TempDir, first: &str) -> Command {
+    let mut command = Command::new(script(folder, "scout", &format!("{first}\nexec \"$0.real\" \"$@\"\n")));
+    std::os::unix::fs::symlink(std::env::current_exe().unwrap(), folder.path().join("scout.real")).unwrap();
+    command.args(["--exact", "scout_stand_in", "--ignored", "--nocapture"]);
+    command.env("SCOUT_STAND_IN", folder.path()).stdout(Stdio::null()).stderr(Stdio::null());
+    command
+}
+
+#[test]
+fn programs_get_default_signals() {
+    let _alone = alone();
+    let folder = tempfile::tempdir().unwrap();
+    // The shell changes some of its own, but passes on to grep what it was started with.
+    script(&folder, "program", "grep '^Sig[BI]' /proc/self/status > \"$1.new\"\nmv \"$1.new\" \"$1\"\n");
+    // Ignored signals stay ignored across exec, so this scout ignores them from the start.
+    let mut scout = stand_in(&folder, "trap '' HUP INT USR1 PIPE CHLD").spawn().unwrap();
+    for name in ["detached", "run"] {
+        let signals = String::from_utf8(read_when_there(&folder.path().join(name))).unwrap();
+        let sets: Vec<&str> = signals.split_whitespace().collect();
+        assert_eq!(sets, ["SigBlk:", "0000000000000000", "SigIgn:", "0000000000000000"], "{name}");
+    }
+    std::fs::write(folder.path().join("quit"), "").unwrap();
+    assert!(scout.wait().unwrap().success());
+}
+
+#[test]
+fn detached_programs_keep_scouts_output() {
+    let _alone = alone();
+    let folder = tempfile::tempdir().unwrap();
+    script(&folder, "program", "echo \"${1##*/} says out\"\necho \"${1##*/} says err\" >&2\ntouch \"$1\"\n");
+    let log = |name: &str| folder.path().join(name);
+    let mut scout = stand_in(&folder, "")
+        .stdout(std::fs::File::create(log("out")).unwrap())
+        .stderr(std::fs::File::create(log("err")).unwrap())
+        .spawn()
+        .unwrap();
+    for name in ["detached", "run"] {
+        read_when_there(&log(name));
+    }
+    std::fs::write(log("quit"), "").unwrap();
+    assert!(scout.wait().unwrap().success());
+    for name in ["out", "err"] {
+        let text = std::fs::read_to_string(log(name)).unwrap();
+        assert!(text.contains(&format!("detached says {name}\n")), "{text}");
+        assert!(!text.contains("run says"), "{text}");
+    }
+}
+
+#[test]
+fn programs_get_the_file_limit_scout_started_with() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let _alone = alone();
+    let started_with = getrlimit(Resource::Nofile);
+    launcher::remember_file_limit();
+    let raised = started_with.current.map(|soft| if Some(soft) == started_with.maximum { soft - 1 } else { soft + 1 });
+    setrlimit(Resource::Nofile, Rlimit { current: raised, ..started_with }).unwrap();
+    // A later call changes nothing.
+    launcher::remember_file_limit();
+    let expected = started_with.current.map_or("unlimited".into(), |soft| soft.to_string());
+    both_ways("ulimit -S -n\n", |how, limit| assert_eq!(String::from_utf8(limit).unwrap().trim(), expected, "{how}"));
+    setrlimit(Resource::Nofile, started_with).unwrap();
+}
+
+#[test]
+fn an_activation_token_is_for_one_program_only() {
+    let _alone = alone();
+    let folder = tempfile::tempdir().unwrap();
+    let program = script(&folder, "program", "cat /proc/$$/environ > \"$1.new\"\nmv \"$1.new\" \"$1\"\n");
+    let ours: Vec<Vec<u8>> = std::env::vars_os()
+        .filter(|(key, _)| key != "XDG_ACTIVATION_TOKEN")
+        .map(|(key, value)| [key.as_bytes(), b"=", value.as_bytes()].concat())
+        .collect();
+    let mut with_token = [ours, vec![b"XDG_ACTIVATION_TOKEN=for you".to_vec()]].concat();
+    with_token.sort();
+    let answer = folder.path().join("answer");
+    launcher::start_detached(&program, &[answer.clone().into()], folder.path(), Some("for you")).unwrap();
+    let environment = read_when_there(&answer);
+    let mut theirs: Vec<_> = environment.split(|&b| b == 0).filter(|v| !v.is_empty()).map(<[u8]>::to_vec).collect();
+    theirs.sort();
+    assert_eq!(theirs, with_token);
+    assert_ne!(std::env::var_os("XDG_ACTIVATION_TOKEN"), Some("for you".into()));
+}
+
+#[test]
+fn scout_keeps_one_descriptor_per_output_file() {
+    let _alone = alone();
+    let folder = tempfile::tempdir().unwrap();
+    let program = script(
+        &folder,
+        "program",
+        "touch \"$1.started\"\ni=0; while [ ! -e \"$1\" ] && [ $i -lt 1000 ]; do sleep 0.02; i=$((i+1)); done\n",
+    );
+    let deleted_files = || {
+        let open = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
+        open.filter(|fd| std::fs::read_link(fd.path()).is_ok_and(|to| to.to_string_lossy().ends_with(" (deleted)"))).count()
+    };
+    let before = deleted_files();
+    let go = folder.path().join("go");
+    let (send, receive) = mpsc::channel();
+    launcher::run(&program, &[go.clone().into()], folder.path(), move |result| send.send(result).unwrap());
+    read_when_there(&folder.path().join("go.started"));
+    // The script may be faster than the thread that started it.
+    until("the copies for the program are closed", || deleted_files() == before + 2);
+    std::fs::write(go, "").unwrap();
+    assert!(receive.recv_timeout(Duration::from_secs(20)).unwrap().started);
 }
 
 #[test]
@@ -148,14 +274,7 @@ fn programs_outlive_scout_and_its_terminal() {
          i=0; while [ ! -e go ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done\n\
          echo out; echo err >&2\necho finished >> \"$1.log\"\nmv \"$1.log\" \"$1\"\n",
     );
-    let mut scout = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "scout_stand_in", "--ignored"])
-        .env("SCOUT_STAND_IN", folder.path())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .unwrap();
+    let mut scout = stand_in(&folder, "").process_group(0).spawn().unwrap();
     for name in ["detached.started", "run.started"] {
         read_when_there(&folder.path().join(name));
     }
@@ -231,11 +350,11 @@ fn failing_to_start_is_explained() {
     for (program, folder) in
         [(&"scout-no-such-program".into(), folder.path()), (&missing.clone().into(), folder.path()), (&program, &missing)]
     {
-        let error = launcher::start_detached(program, &[], folder).unwrap_err();
+        let error = launcher::start_detached(program, &[], folder, None).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(launcher::start_detached(&program, &[], folder.path()).is_err());
+    assert!(launcher::start_detached(&program, &[], folder.path(), None).is_err());
     assert_eq!(launcher::running_count(), 0);
 }
 
@@ -275,7 +394,7 @@ fn many_threads_can_start_programs_at_once() {
                     let word = format!("{thread}-{i}");
                     assert_eq!(run(program, &[word.clone().into()], folder).out, format!("{word}\n").as_bytes());
                     let file = folder.join(&word);
-                    launcher::start_detached(program, &[word.into(), file.clone().into()], folder).unwrap();
+                    launcher::start_detached(program, &[word.into(), file.clone().into()], folder, None).unwrap();
                     until("the detached program ran", || file.exists());
                 }
             });

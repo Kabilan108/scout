@@ -85,10 +85,11 @@ impl DesktopApp {
         out
     }
 
-    pub fn launch(&self, paths: &[PathBuf], folder: &Path) -> Result<(), String> {
+    /// `activation_token` lets the new window take the focus.
+    pub fn launch(&self, paths: &[PathBuf], folder: &Path, activation_token: Option<&str>) -> Result<(), String> {
         for argv in self.command_lines(paths) {
             if let Some((program, arguments)) = argv.split_first() {
-                launcher::start_detached(program, arguments, folder)
+                launcher::start_detached(program, arguments, folder, activation_token)
                     .map_err(|_| format!("could not start {}", crate::display_name(program)))?;
             }
         }
@@ -395,7 +396,8 @@ fn home_folder() -> PathBuf {
     std::env::var_os("HOME").filter(|h| !h.is_empty()).map_or_else(|| "/".into(), PathBuf::from)
 }
 
-/// The folder `gd` opens: XDG_DOWNLOAD_DIR from user-dirs.dirs.
+/// The folder `gd` opens: XDG_DOWNLOAD_DIR from user-dirs.dirs, as QStandardPaths reads it. Any
+/// value counts, even `""` or a relative one, and "$HOME" is replaced whatever follows it.
 pub fn downloads_folder() -> PathBuf {
     let home = home_folder();
     let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|c| c.is_absolute());
