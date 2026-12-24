@@ -6,7 +6,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{
-    AtFlags, FileType, Mode, OFlags, copy_file_range, fchmod, futimens, mkdirat, openat, readlinkat, symlinkat, unlinkat,
+    FileType, Mode, OFlags, copy_file_range, fchmod, fcntl_getfl, fcntl_setfl, futimens, mkdirat, openat, readlinkat, symlinkat,
 };
 use rustix::io::Errno;
 
@@ -77,8 +77,7 @@ pub(super) fn copy_into_place(run: &Run<'_>, from: &Place, into: &Path, exact: O
         made: OpenFolders::default(),
         levels: Vec::new(),
         copied: Copied::default(),
-        claimed: false,
-        staged_folder: None,
+        claimed: None,
         buffer: Vec::new(),
     };
     if walk(from, &mut copier) {
@@ -96,7 +95,9 @@ pub(super) fn copy_into_place(run: &Run<'_>, from: &Place, into: &Path, exact: O
             Err(error) => run.os_error(&from.path, error),
         }
     }
-    if copier.claimed && !remove(run, &staged, Which::Staged) {
+    if let Some(ours) = copier.claimed
+        && !remove(run, &staged, Which::Staged(&ours))
+    {
         run.error(&staged.path, "partial copy left behind");
     }
     None
@@ -111,9 +112,8 @@ struct Copier<'a> {
     /// The folders the walk is in, as they were when opened.
     levels: Vec<(EntryId, Stat)>,
     copied: Copied,
-    /// The hidden name is ours, and so is the duty to clean it up.
-    claimed: bool,
-    staged_folder: Option<Stat>,
+    /// What was made under the hidden name, and has to be cleaned up after a failure.
+    claimed: Option<Stat>,
     buffer: Vec<u8>,
 }
 
@@ -125,7 +125,7 @@ impl Visitor for Copier<'_> {
         self.run.working_on(path);
         self.run.step(Step::Copy, path);
         let copied = Stat::at(parent, name).map_err(|e| self.error(path, e)).and_then(|stat| match stat.kind {
-            FileType::Symlink => self.copy_symlink(parent, name, path).map(|()| (stat, None)),
+            FileType::Symlink => self.copy_symlink(parent, name, path).map(|stat| (stat, None)),
             FileType::Directory => self.copy_folder(parent, name, path, &stat).map(|(folder, stat)| (stat, Some(folder))),
             FileType::RegularFile => self.copy_file(parent, name, path).map(|stat| (stat, None)),
             _ => {
@@ -179,6 +179,13 @@ impl Copier<'_> {
         self.copied.entries.insert((parent, name.to_owned()), (id, stat));
     }
 
+    /// Remembers what was just made, if it is the top of the copy.
+    fn claim(&mut self, made: Stat) {
+        if self.levels.is_empty() {
+            self.claimed = Some(made);
+        }
+    }
+
     /// Where the copy of a source entry goes: the open folder and the name in it.
     fn target<'n>(&'n self, name: &'n OsStr) -> (BorrowedFd<'n>, &'n OsStr) {
         match self.made.current() {
@@ -198,29 +205,34 @@ impl Copier<'_> {
         move |error| self.run.os_error(&self.copy_of(path), error)
     }
 
-    fn copy_symlink(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Result<(), ()> {
-        let link = readlinkat(parent, name, Vec::new()).map_err(|e| self.error(path, e))?;
+    fn copy_symlink(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Result<Stat, ()> {
+        self.run.step(Step::Open, path);
+        // Through one descriptor, so that the record belongs to the link that was read.
+        let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let read = openat(parent, name, flags, Mode::empty())
+            .and_then(|link| Ok((Stat::of(&link)?, readlinkat(&link, c"", Vec::new())?)));
+        let (stat, link) = read.map_err(|e| self.error(path, e))?;
         let (folder, copy) = self.target(name);
         symlinkat(&link, folder, copy).map_err(self.target_error(path))?;
-        self.claimed = true;
-        Ok(())
+        let made = Stat::at(folder, copy).map_err(self.target_error(path))?;
+        self.claim(made);
+        Ok(stat)
     }
 
     fn copy_folder(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path, stat: &Stat) -> Result<(OwnedFd, Stat), ()> {
         // Owner access lets entries be added, and removed again after a failure. The real mode comes last.
         let (folder, copy) = self.target(name);
         mkdirat(folder, copy, stat.mode | Mode::RWXU).map_err(self.target_error(path))?;
+        let made_stat = Stat::at(folder, copy).map_err(self.target_error(path))?;
         let made = sys::open_folder(folder, copy);
-        self.claimed = true;
+        self.claim(made_stat);
         let made = made.map_err(self.target_error(path))?;
-        let made_stat = Stat::of(&made).map_err(self.target_error(path))?;
-        let staged_folder = *self.staged_folder.get_or_insert(made_stat);
 
         self.run.step(Step::Open, path);
         let opened = sys::open_folder(parent, name).and_then(|folder| Ok((Stat::of(&folder)?, folder)));
         let (stat, source) = opened.map_err(|e| self.error(path, e))?;
         // The destination can turn up below the source through a bind mount, or be moved there by now.
-        if stat.same_file(&staged_folder) {
+        if self.claimed.is_some_and(|staged| stat.same_file(&staged)) {
             self.run.error(path, INSIDE_ITSELF);
             return Err(());
         }
@@ -238,7 +250,8 @@ impl Copier<'_> {
         let (folder, copy) = self.target(name);
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
         let output = openat(folder, copy, flags, stat.mode).map_err(self.target_error(path))?;
-        self.claimed = true;
+        let made = Stat::of(&output).map_err(self.target_error(path))?;
+        self.claim(made);
 
         let mut buffer = std::mem::take(&mut self.buffer);
         let written = match self.copy_bytes(&input, &output, path, &mut buffer) {
@@ -258,7 +271,7 @@ impl Copier<'_> {
         if written.is_err() {
             let (folder, copy) = self.target(name);
             // If this fails, removing the whole partial copy reports it.
-            let _ = unlinkat(folder, copy, AtFlags::empty());
+            let _ = sys::remove_ours(folder, copy, &made);
         }
         written.map(|()| stat)
     }
@@ -299,14 +312,17 @@ impl Copier<'_> {
     }
 }
 
-fn open_file(parent: BorrowedFd<'_>, name: &OsStr) -> rustix::io::Result<OwnedFd> {
+pub(super) fn open_file(parent: BorrowedFd<'_>, name: &OsStr) -> rustix::io::Result<OwnedFd> {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     // A pipe that took the file's place would block the open for good.
-    match openat(parent, name, flags | OFlags::NONBLOCK, Mode::empty()) {
+    let file = match openat(parent, name, flags | OFlags::NONBLOCK, Mode::empty()) {
         // Another program holds a lease on the file. An ordinary open waits until it is given up.
-        Err(Errno::AGAIN) => openat(parent, name, flags, Mode::empty()),
-        other => other,
-    }
+        Err(Errno::AGAIN) => return openat(parent, name, flags, Mode::empty()),
+        other => other?,
+    };
+    // Reading should wait for the data, though.
+    fcntl_setfl(&file, fcntl_getfl(&file)? - OFlags::NONBLOCK)?;
+    Ok(file)
 }
 
 /// False for a type of file that is never copied.

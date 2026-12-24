@@ -34,11 +34,15 @@ pub fn from_text(paths: &[PathBuf], edited: &[u8], folder: &Path) -> Result<Vec<
     })?;
     // Some editors put a byte order mark in front.
     let marked = text.strip_prefix('\u{feff}').filter(|_| !originals.first().is_some_and(|name| name.starts_with('\u{feff}')));
-    let text = marked.unwrap_or(text).trim_end_matches('\n');
-    let mut edited: Vec<&str> = if text.is_empty() { Vec::new() } else { text.split('\n').collect() };
+    let mut edited: Vec<&str> = marked.unwrap_or(text).trim_end_matches('\n').split('\n').collect();
 
     // An editor set to CRLF adds a \r to every line, but on Linux a \r can also end a real name.
     let crlf = edited.iter().all(|line| line.ends_with('\r'));
+    while let Some(last) = edited.last()
+        && (last.is_empty() || crlf && *last == "\r" && originals.get(edited.len() - 1) != Some(last))
+    {
+        edited.pop();
+    }
     for (line, original) in edited.iter_mut().zip(&originals) {
         if line == original {
             continue;
@@ -49,9 +53,6 @@ pub fn from_text(paths: &[PathBuf], edited: &[u8], folder: &Path) -> Result<Vec<
         }
     }
 
-    while edited.len() > paths.len() && edited.last() == Some(&"\r") {
-        edited.pop();
-    }
     if edited.len() != paths.len() {
         return Err(format!("expected {} lines but got {}; nothing renamed", paths.len(), edited.len()));
     }
@@ -180,6 +181,10 @@ mod tests {
         // An edited name loses only the editor's \r.
         assert_eq!(edit(&names, "notes2.md\r\nodd\r\r\nz\r\n"), pairs(&[("notes.md", "notes2.md")]));
         assert_eq!(edit(&names, "notes.md\r\nodd2\r\r\nz\r\n\r\n"), pairs(&[("odd\r", "odd2\r")]));
+        assert_eq!(edit(&names, "notes.md\r\nodd\r\r\nz\r\n\r\n\r\n"), pairs(&[]));
+        // A name can be nothing but a \r.
+        assert_eq!(edit(&["a\r", "\r"], "a\r\n\r\n"), pairs(&[]));
+        assert_eq!(edit(&["a", "\r"], "b\r\n\r\r\n"), pairs(&[("a", "b")]));
         // Without CRLF, a \r is part of the name.
         assert_eq!(edit(&names, "notes.md\nodd\r\nz2\r\n"), pairs(&[("z", "z2\r")]));
     }
@@ -194,6 +199,11 @@ mod tests {
             ("a\n", "expected 2 lines but got 1; nothing renamed"),
             ("", "expected 2 lines but got 0; nothing renamed"),
             ("a\nb\nc\n", "expected 2 lines but got 3; nothing renamed"),
+            // A line with only a \r is blank for an editor that writes CRLF, and a line of its own otherwise.
+            ("a\nb\n\r\n", "expected 2 lines but got 3; nothing renamed"),
+            ("a\r\n\r\n", "expected 2 lines but got 1; nothing renamed"),
+            ("a\r\n\r\n\r\n\r\n", "expected 2 lines but got 1; nothing renamed"),
+            ("\r\n\r\n", "expected 2 lines but got 0; nothing renamed"),
             ("\nb\n", "line 1 is not a usable name; nothing renamed"),
             ("a\n..\n", "line 2 is not a usable name; nothing renamed"),
             ("a\nb\0c\n", "line 2 is not a usable name; nothing renamed"),

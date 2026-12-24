@@ -177,16 +177,110 @@ fn a_cancelled_copy_leaves_nothing_half_made() {
 }
 
 #[test]
-fn a_cancelled_single_file_leaves_nothing_but_says_otherwise() {
+fn a_cancelled_single_file_leaves_nothing_and_no_complaint() {
     let tree = tree();
     let (notes, beta) = (tree.path().join("notes.md"), tree.path().join("beta"));
     let p = run_with(copy(std::slice::from_ref(&notes), beta.clone()), at(Step::Bytes, &notes, Cancel::cancel));
-    assert_eq!((p.state, p.created), (TaskState::Cancelled, vec![]));
+    assert_eq!((p.state, p.created, p.errors), (TaskState::Cancelled, vec![], vec![]));
     assert_eq!(names(&beta), [""; 0]);
-    // A known bug: the file is gone before the cleanup looks for it, which is taken for a failed cleanup.
-    let [missing, left] = &p.errors[..] else { panic!("{:?}", p.errors) };
-    assert!(missing.contains("/beta/.notes.md.scout-partial-") && missing.ends_with(": No such file or directory"));
-    assert!(left.contains("/beta/.notes.md.scout-partial-") && left.ends_with(": partial copy left behind"));
+}
+
+/// The only name in a folder.
+fn only_name(folder: &Path) -> PathBuf {
+    let [name] = &names(folder)[..] else { panic!("{:?}", names(folder)) };
+    folder.join(name)
+}
+
+#[test]
+fn cleaning_up_spares_what_took_the_hidden_name() {
+    let tree = tree();
+    let base = tree.path().to_owned();
+    let beta = base.join("beta");
+    // The file being written is replaced, and then the copy is cancelled.
+    let step = {
+        let beta = beta.clone();
+        at(Step::Bytes, &base.join("notes.md"), move |cancel| {
+            let hidden = only_name(&beta);
+            fs::remove_file(&hidden).unwrap();
+            write(&hidden, "theirs");
+            cancel.cancel();
+        })
+    };
+    let p = run_with(copy(&[base.join("notes.md")], beta.clone()), step);
+    assert_eq!((p.state, p.errors), (TaskState::Cancelled, vec![]));
+    assert_eq!(read(only_name(&beta)), "theirs");
+    fs::remove_file(only_name(&beta)).unwrap();
+
+    // The whole hidden folder is replaced just before the cleanup.
+    let step = {
+        let (base, beta) = (base.clone(), beta.clone());
+        move |step: Step, path: &Path, cancel: &Cancel| match step {
+            Step::Copy if path.ends_with("alpha/one.md") => cancel.cancel(),
+            Step::Remove if path.parent() == Some(&beta) => {
+                fs::rename(path, base.join("aside")).unwrap();
+                write(path.join("keep"), "theirs");
+            }
+            _ => {}
+        }
+    };
+    let p = run_with(copy(&[base.join("alpha")], beta.clone()), step);
+    assert_eq!((p.state, p.errors), (TaskState::Cancelled, vec![]));
+    assert_eq!(read(only_name(&beta).join("keep")), "theirs");
+}
+
+#[test]
+fn cleaning_up_leaves_the_mode_of_a_swapped_folder() {
+    if is_root() {
+        return;
+    }
+    for mode in [0o500, 0o000] {
+        let tree = tree();
+        let base = tree.path().to_owned();
+        write(base.join("src/a/file"), "x");
+        write(base.join("src/z"), "secret");
+        chmod(base.join("src/z"), 0);
+        fs::create_dir(base.join("private")).unwrap();
+        let step = {
+            let base = base.clone();
+            let done = AtomicBool::new(false);
+            move |step: Step, path: &Path, _: &Cancel| {
+                if step == Step::Open
+                    && path.starts_with(base.join("beta"))
+                    && path.ends_with("a")
+                    && !done.swap(true, Ordering::Relaxed)
+                {
+                    fs::rename(path, base.join("aside")).unwrap();
+                    fs::rename(base.join("private"), path).unwrap();
+                    chmod(path, mode);
+                }
+            }
+        };
+        let p = run_with(copy(&[base.join("src")], base.join("beta")), step);
+        assert!(p.errors.iter().any(|error| error.ends_with("/a: changed while deleting")), "{:?}", p.errors);
+        let private = only_name(&base.join("beta")).join("a");
+        assert_eq!(private.metadata().unwrap().mode() & 0o777, mode);
+        chmod(private, 0o700);
+    }
+}
+
+#[test]
+fn a_symlink_swapped_while_it_is_moved_goes_as_one() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let link = other.path().join("link");
+    symlink("old", &link).unwrap();
+    let step = {
+        let link = link.clone();
+        at(Step::Open, &link.clone(), move |_| {
+            fs::remove_file(&link).unwrap();
+            symlink("new", &link).unwrap();
+        })
+    };
+    // What was copied is the new link, so that is what may be removed.
+    let p = run_with(move_to(std::slice::from_ref(&link), tree.path().join("beta")), step);
+    assert_eq!((p.state, p.errors), (TaskState::Done, vec![]));
+    assert_eq!(fs::read_link(tree.path().join("beta/link")).unwrap(), Path::new("new"));
+    assert!(!exists(&link));
 }
 
 #[test]
@@ -463,6 +557,10 @@ fn other_file_systems_have_their_own_trash() {
         write(&file, "file");
         write(folder.join("x"), "x");
     };
+    // A valid home trash that would show any attempt to use it first.
+    let used = |home: &Path| [home.to_owned(), home.join("files"), home.join("info")].map(|folder| times(&folder)[1]);
+    run(Job::Trash { sources: vec![tree.path().join("notes.md")], trash: home.clone() });
+    let unused = used(&home);
     let round = |trash: &Path| {
         fill();
         let p = trash_on(top, &[file.clone(), folder.clone()], &home);
@@ -492,20 +590,81 @@ fn other_file_systems_have_their_own_trash() {
     assert_eq!(names(&shared), [""; 0]);
     chmod(&shared, 0o1777);
     round(&shared.join(user.to_string()));
+    // Users need no right to list it, or to add to it once their own folder is there.
+    chmod(&shared, 0o1333);
+    round(&shared.join(user.to_string()));
+    chmod(&shared, 0o1111);
+    round(&shared.join(user.to_string()));
+    chmod(&shared, 0o1777);
     fs::remove_dir_all(&shared).unwrap();
-    symlink(tree.path().join("beta"), &shared).unwrap();
-    round(&own);
-    assert_eq!(names(tree.path().join("beta")), [""; 0]);
 
-    // The home trash only looks used.
-    assert_eq!((names(home.join("files")), names(home.join("info"))), (vec![], vec![]));
+    // A symlink would do in every other way: same mount, sticky, and owned by the user.
+    let trap = top.join("trap");
+    fs::create_dir(&trap).unwrap();
+    chmod(&trap, 0o1777);
+    symlink(&trap, &shared).unwrap();
+    round(&own);
+    assert_eq!(names(&trap), [""; 0]);
 
     // Without a place to go, the file stays.
+    let refused = || {
+        let p = trash_on(top, std::slice::from_ref(&file), &home);
+        assert_eq!(p.errors, [format!("{}: could not move to trash", file.display())]);
+        assert_eq!(read(&file), "file");
+        assert_eq!(names(&trap), [""; 0]);
+    };
+    for inside in ["files", "info"] {
+        fs::remove_dir_all(own.join(inside)).unwrap();
+        symlink(&trap, own.join(inside)).unwrap();
+        refused();
+        fs::remove_file(own.join(inside)).unwrap();
+        fs::create_dir(own.join(inside)).unwrap();
+    }
     fs::remove_dir_all(&own).unwrap();
-    symlink(tree.path().join("beta"), &own).unwrap();
-    let p = trash_on(top, std::slice::from_ref(&file), &home);
+    symlink(&trap, &own).unwrap();
+    refused();
+    assert_eq!(used(&home), unused);
+}
+
+#[test]
+fn a_broken_home_trash_does_not_block_other_mounts() {
+    if is_root() {
+        return;
+    }
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let locked = tree.path().join("locked");
+    fs::create_dir_all(locked.join("Trash/files")).unwrap();
+    for (home, name) in [("Trash", "a"), ("missing/Trash", "b")] {
+        let file = other.path().join(name);
+        write(&file, name);
+        chmod(locked.join("Trash"), 0o500);
+        chmod(&locked, 0o500);
+        let p = trash_on(other.path(), std::slice::from_ref(&file), &locked.join(home));
+        chmod(&locked, 0o700);
+        chmod(locked.join("Trash"), 0o700);
+        assert_eq!(p.errors, [""; 0], "{home}");
+        assert_eq!(read(&p.moved[0].1), name);
+        assert!(p.moved[0].1.starts_with(other.path()));
+    }
+}
+
+#[test]
+fn trashing_never_copies_to_another_mount() {
+    if is_root() {
+        return;
+    }
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let file = other.path().join("sub/file");
+    write(&file, "file");
+    // Nobody can make a trash at the top of this mount.
+    chmod(other.path(), 0o500);
+    let p = trash_on(other.path(), std::slice::from_ref(&file), &tree.path().join("Trash"));
+    chmod(other.path(), 0o700);
     assert_eq!(p.errors, [format!("{}: could not move to trash", file.display())]);
     assert_eq!(read(&file), "file");
+    assert!(!exists(tree.path().join("Trash")));
 }
 
 #[test]

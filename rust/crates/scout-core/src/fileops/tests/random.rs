@@ -267,8 +267,7 @@ impl World {
     fn check(&self, progress: &Progress, sources: usize, expected: &[Option<PathBuf>]) {
         let failed = expected.iter().any(Option::is_none);
         if progress.state == TaskState::Cancelled {
-            // Cancelling a single file reports a leftover that isn't there, as `compare` confirms.
-            assert!(failed || progress.errors.iter().all(|error| error.contains(".scout-partial-")));
+            assert!(failed || progress.errors.is_empty(), "{:?}", progress.errors);
             return;
         }
         assert_eq!(expected.len(), sources);

@@ -198,11 +198,13 @@ impl Task {
         let work = {
             let (shared, changed) = (Arc::clone(&inner), Arc::clone(&changed));
             move || {
-                turn.wait(&shared.cancel);
-                let run = Run { shared: &shared, host, changed: &*changed, told: Cell::new(None) };
-                let ended = catch_unwind(AssertUnwindSafe(|| run.job(&shared.job)));
+                let mut panicked = false;
+                if turn.wait(&shared.cancel) {
+                    let run = Run { shared: &shared, host, changed: &*changed, told: Cell::new(None) };
+                    panicked = catch_unwind(AssertUnwindSafe(|| run.job(&shared.job))).is_err();
+                }
                 drop(turn);
-                shared.end(ended.is_err().then(|| "scout failed unexpectedly; see scout.log".to_owned()));
+                shared.end(panicked.then(|| "scout failed unexpectedly; see scout.log".to_owned()));
                 changed();
             }
         };
@@ -279,6 +281,7 @@ impl Task {
     }
     pub fn cancel(&self) {
         self.inner.cancel.cancel();
+        queue::wake();
     }
     /// Blocks until it ends, or returns `None` after `limit`. Quitting must not hang on a dead network mount.
     pub fn wait(&self, limit: Duration) -> Option<Progress> {

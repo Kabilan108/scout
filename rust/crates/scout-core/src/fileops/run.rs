@@ -29,7 +29,7 @@ pub(super) enum Step {
     Rename,
     /// About to look at this entry and remove it.
     Remove,
-    /// Saw a folder here, and is about to open it.
+    /// Saw a folder or a symlink here, and is about to open it.
     Open,
 }
 
@@ -161,10 +161,11 @@ impl Run<'_> {
     }
 
     fn link(&self, source: &Path, into: &Path) {
+        let Some(name) = source.file_name() else { return self.os_error(source, Errno::INVAL) };
         let mut problem = Errno::EXIST;
         // Each try can lose the name to another program.
         for _ in 0..64 {
-            let Some(link) = source.file_name().and_then(|name| unique_destination(into, name)) else { break };
+            let Some(link) = unique_destination(into, name) else { break };
             self.step(Step::Rename, &link);
             match symlinkat(source, CWD, &link) {
                 Ok(()) => return self.update(|p| p.created.push(link)),

@@ -35,16 +35,37 @@ File operations (C1):
 
 - Names that aren't UTF-8 can be copied, moved, trashed, restored and renamed. The Qt build can't find such files.
 - Trees deeper than the longest path (4,096 bytes) or the open file limit are copied and deleted instead of failing.
+- Files with names of up to 255 bytes can be copied, moved to another file system and bulk renamed. The Qt build fails from 232 bytes.
 - Cleaning up a failed copy also removes finished read-only folders in it. The Qt build leaves the hidden partial copy behind.
-- A failed restore or undo removes the parent folders it had made.
+- A single file that fails halfway no longer adds "partial copy left behind" to its errors, since nothing is left.
+- A failed restore or undo, or a name that can't be created, leaves no new parent folders behind.
+- Creating something where a dangling symlink is says "already exists". The Qt build says "could not create".
 - Without RENAME_NOREPLACE, a rename that can't remove the old name takes the new one back. The Qt build leaves both.
-- Bulk rename refuses to rename a folder together with something inside it. The Qt build can leave the inner file under a hidden name.
-- Trashing never overwrites a trashed file that has lost its info file, and fails if the original can't be removed. Qt's
-  library does the first, and reports the second as done with the file in both places.
-- Trashing works for a named pipe on another file system, where Qt's library hangs, and for a dangling symlink whose name is
-  already in the trash, where it fails.
 - A folder that can't be read to the end fails the copy. The Qt build copies what it could read and reports success.
-- Bulk rename refuses names and edited lines that aren't UTF-8, where the Qt build puts U+FFFD into the new names.
-- Bulk rename keeps a carriage return at the end of a name. The Qt build strips it when it reads the edited file, and offers to
-  rename such files.
-- Copying "/" is refused as copying a folder into itself.
+- A file that reports size 0 but has contents is always read to its end. The Qt build trusts `copy_file_range` when that says there
+  is nothing to copy. Both copy /proc/version whole on Linux 6.18.
+- A symlink given with a trailing slash is copied or moved as the symlink. The Qt build copies the folder behind it.
+- Copying "/" is refused as copying a folder into itself, and linking to it as "Invalid argument". The Qt build links it as " (2)".
+
+Trash (C1). Where these differ, it is from Qt's library:
+
+- Trashing never overwrites a trashed file that has lost its info file, and fails if the original can't be removed. Qt does the
+  first, and reports the second as done with the file in both places.
+- Trashing works for a named pipe on another file system, where Qt hangs, and for a dangling symlink whose name is already in the
+  trash, where Qt fails.
+- The folders above the home trash are created, for example on a new profile. Qt fails.
+- A home trash that can't be opened doesn't stop files on other mounts from going to the trash there. In Qt it does.
+- On other mounts, `files` and `info` have to be real folders owned by the user, and a `.Trash` that can't be listed is used. Qt follows
+  symlinks for the first, and passes over the second.
+- Info files can only be read by the user (0600), and never record a path with "..".
+- An info file whose path has a NUL, or leads out of its mount through "..", counts as unknown.
+
+Bulk rename (C1):
+
+- Renaming a folder together with something inside it is refused, also when a symlink leads there. The Qt build can leave the inner
+  file under a hidden name.
+- Names and edited lines that aren't UTF-8 are refused, where the Qt build puts U+FFFD into the new names. A line with a NUL is
+  refused, where the Qt build cuts the name off there.
+- A byte order mark at the start is ignored as in the Qt build, unless the first name really starts with one.
+- A carriage return at the end of a name is kept. The Qt build strips it when it reads the edited file, and offers to rename such
+  files.

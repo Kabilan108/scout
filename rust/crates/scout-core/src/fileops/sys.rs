@@ -14,6 +14,7 @@ use rustix::path::Arg;
 
 use crate::undo::FileStamp;
 
+const LONGEST_NAME: usize = 255;
 const FOLDER: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
 
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +27,7 @@ pub(crate) struct Stat {
     pub accessed: Timespec,
     pub modified: Timespec,
     mount: Option<u64>,
+    has_birth_time: bool,
 }
 
 impl Stat {
@@ -56,6 +58,7 @@ impl Stat {
             accessed: timespec(raw.stx_atime),
             modified: timespec(raw.stx_mtime),
             mount: has(StatxFlags::MNT_ID).then_some(raw.stx_mnt_id),
+            has_birth_time: has(StatxFlags::BTIME),
         })
     }
 
@@ -64,6 +67,10 @@ impl Stat {
     }
     pub fn same_file(&self, other: &Self) -> bool {
         (self.stamp.dev, self.stamp.ino) == (other.stamp.dev, other.stamp.ino)
+    }
+    /// Whether this is the entry `ours` described when scout made it. Writing to it changed its other times.
+    pub fn is_still(&self, ours: &Self) -> bool {
+        self.same_file(ours) && (self.stamp.born_ns == ours.stamp.born_ns || !self.has_birth_time)
     }
     pub fn same_mount(&self, other: &Self) -> bool {
         (self.stamp.dev, self.mount) == (other.stamp.dev, other.mount)
@@ -100,24 +107,31 @@ pub(crate) fn open_path(folder: &Path) -> Result<OwnedFd> {
     openat(CWD, folder, OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())
 }
 
+/// Like [`open_path`], but fails for a symlink.
+pub(crate) fn open_real_path(parent: impl AsFd, name: impl Arg) -> Result<OwnedFd> {
+    openat(parent, name, OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())
+}
+
 /// Never follows a symlink that took the folder's place.
 pub(crate) fn open_folder(parent: impl AsFd, name: impl Arg) -> Result<OwnedFd> {
     openat(parent, name, FOLDER | OFlags::NOFOLLOW, Mode::empty())
 }
 
-/// Opens a folder scout made itself so that its entries can be removed, whatever its mode.
-pub(crate) fn open_own_folder(parent: BorrowedFd<'_>, name: &OsStr) -> Result<OwnedFd> {
+/// Opens a folder scout made itself so that its entries can be removed, whatever its mode. `Errno::STALE`
+/// means that another one has taken the place of `ours`, whose mode is then left as it is.
+pub(crate) fn open_own_folder(parent: BorrowedFd<'_>, name: &OsStr, ours: &Stat) -> Result<OwnedFd> {
+    let check = |folder: &OwnedFd| Stat::of(folder).and_then(|now| if now.is_still(ours) { Ok(now) } else { Err(Errno::STALE) });
     let folder = match open_folder(parent, name) {
         Err(Errno::ACCESS) => {
-            let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-            let closed = openat(parent, name, flags, Mode::empty())?;
+            let closed = open_real_path(parent, name)?;
+            check(&closed)?;
             // A path descriptor can't be passed to fchmod, and chmodat would follow a symlink.
             rustix::fs::chmod(format!("/proc/self/fd/{}", closed.as_raw_fd()), Mode::RWXU)?;
             open_folder(parent, name)?
         }
         other => other?,
     };
-    if !Stat::of(&folder)?.mode.contains(Mode::RWXU) {
+    if !check(&folder)?.mode.contains(Mode::RWXU) {
         fchmod(&folder, Mode::RWXU)?;
     }
     Ok(folder)
@@ -159,23 +173,30 @@ pub(crate) fn close(file: OwnedFd) -> Result<()> {
     unsafe { rustix::io::try_close(file.into_raw_fd()) }
 }
 
-/// Removes `name` if it is still the entry that `ours` describes. An error leaves it in place.
-pub(crate) fn remove_ours(folder: impl AsFd, name: &OsStr, ours: &Stat) {
-    if Stat::at(&folder, name).is_ok_and(|now| now.same_file(ours)) {
-        let flags = if ours.is_folder() { AtFlags::REMOVEDIR } else { AtFlags::empty() };
-        let _ = unlinkat(&folder, name, flags);
+/// Removes `name` if it is still the entry that `ours` describes. An error means that it is still there.
+pub(crate) fn remove_ours(folder: impl AsFd, name: &OsStr, ours: &Stat) -> Result<()> {
+    match Stat::at(&folder, name) {
+        Ok(now) if now.is_still(ours) => {
+            unlinkat(&folder, name, if ours.is_folder() { AtFlags::REMOVEDIR } else { AtFlags::empty() })
+        }
+        Ok(_) | Err(Errno::NOENT) => Ok(()),
+        Err(error) => Err(error),
     }
 }
 
-/// ".NAME.scout-PURPOSE-1a2b3c4d"
+/// ".NAME.scout-PURPOSE-1a2b3c4d", with NAME cut short where the whole would be too long for a file name.
 pub(crate) fn hidden_name(name: &OsStr, purpose: &str) -> OsString {
     use std::hash::{BuildHasher, Hasher};
     // Each RandomState has new random keys.
     let random = std::hash::RandomState::new().build_hasher().finish() as u32;
-    let mut hidden = OsString::from(".");
-    hidden.push(name);
-    hidden.push(format!(".scout-{purpose}-{random:08x}"));
-    hidden
+    let ending = format!(".scout-{purpose}-{random:08x}");
+    let name = name.as_bytes();
+    let mut kept = name.len().min(LONGEST_NAME - 1 - ending.len());
+    // Not in the middle of a character: some file systems only take valid UTF-8.
+    for _ in 0..3 {
+        kept -= usize::from(name.get(kept).is_some_and(|b| b & 0xC0 == 0x80));
+    }
+    OsString::from_vec([b".", &name[..kept], ending.as_bytes()].concat())
 }
 
 pub(crate) fn is_absolute(path: &OsStr) -> bool {

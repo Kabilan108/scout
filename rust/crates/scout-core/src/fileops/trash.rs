@@ -1,8 +1,10 @@
 //! The freedesktop trash: <https://specifications.freedesktop.org/trash-spec/1.0/>
 
 use std::ffi::{OsStr, OsString};
+use std::fs::DirBuilder;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, mkdirat, openat, unlinkat};
@@ -47,13 +49,16 @@ pub fn trash_original_path(trashed: &Path) -> Option<PathBuf> {
         line.strip_prefix(b"Path=").filter(|_| in_section)
     })?;
     let recorded = PathBuf::from(OsString::from_vec(percent_decoded(recorded)));
-    if recorded.as_os_str().is_empty() {
+    if recorded.as_os_str().is_empty() || recorded.as_os_str().as_bytes().contains(&0) {
         return None;
     }
     if recorded.is_absolute() {
         return Some(clean(&recorded));
     }
-    // A trash on another mount stores paths relative to the top of that mount.
+    // A trash on another mount stores paths relative to the top of that mount, and none may lead out of it.
+    if recorded.components().any(|part| part == Component::ParentDir) {
+        return None;
+    }
     let trash = trashed.parent()?.parent()?;
     let above = trash.parent()?;
     let top = if trash.file_name()?.as_bytes().starts_with(b".Trash-") {
@@ -116,32 +121,56 @@ fn percent_decoded(text: &[u8]) -> Vec<u8> {
 /// Moves `source` into `home`, or into the trash of its own mount if `home` is on another one.
 /// Returns where it went. Nothing is ever copied, so a failure leaves the source as it was.
 pub(super) fn trash(source: &Path, home: &Path, mount_top: &dyn Fn(&Path) -> Option<PathBuf>) -> Result<PathBuf> {
-    let source = std::path::absolute(source).map_err(|e| Errno::from_io_error(&e).unwrap_or(Errno::INVAL))?;
+    let errno = |e: std::io::Error| Errno::from_io_error(&e).unwrap_or(Errno::INVAL);
+    let source = std::path::absolute(source).map_err(errno)?;
     let place = Place::find(&source)?;
     let stat = Stat::at(&place.folder, &place.name)?;
-    // The home trash may be a symlink. Below a shared mount, one could be somebody's trap.
-    match Trash::open(CWD, home, home, OFlags::empty())?.take(&place, &stat, &source) {
-        Err(Errno::XDEV) => {}
-        other => return other,
+    let parent = source.parent().ok_or(Errno::INVAL)?;
+    let real = || Ok(parent.canonicalize().map_err(errno)?.join(&place.name));
+
+    // A home trash on another mount can't take the file, and whatever is wrong with it doesn't matter.
+    if on_same_mount(home, &Stat::of(&place.folder)?) {
+        if let Some(above) = home.parent() {
+            DirBuilder::new().recursive(true).mode(0o700).create(above).map_err(errno)?;
+        }
+        let climbs = source.components().any(|part| part == Component::ParentDir);
+        let recorded = if climbs { real()? } else { source.clone() };
+        match Trash::open(CWD, home, home, Owner::Home)?.take(&place, &stat, &recorded) {
+            Err(Errno::XDEV) => {}
+            other => return other,
+        }
     }
 
-    let parent = source.parent().ok_or(Errno::INVAL)?;
     let top = mount_top(parent).ok_or(Errno::XDEV)?;
-    // The source as seen from the mount, whose own path may lead through symlinks.
-    let real_parent = parent.canonicalize().map_err(|e| Errno::from_io_error(&e).unwrap_or(Errno::INVAL))?;
-    let real = real_parent.join(&place.name);
+    // The path as seen from the mount, since the source's own may lead through symlinks.
+    let real = real()?;
     let recorded = if top == Path::new("/") { &real } else { real.strip_prefix(&top).map_err(|_| Errno::XDEV)? };
     let user = rustix::process::getuid().as_raw();
     let shared = top.join(".Trash");
-    if let Ok(folder) = sys::open_folder(CWD, &shared)
-        && Stat::of(&folder)?.mode.contains(Mode::SVTX)
-        && let Ok(trash) = Trash::open(&folder, Path::new(&user.to_string()), &shared.join(user.to_string()), OFlags::NOFOLLOW)
+    // Users may lack the right to list it.
+    if let Ok(folder) = sys::open_real_path(CWD, &shared)
+        && Stat::of(&folder).is_ok_and(|stat| stat.mode.contains(Mode::SVTX))
+        && let Ok(trash) = Trash::open(&folder, Path::new(&user.to_string()), &shared.join(user.to_string()), Owner::Mount)
         && let Ok(trashed) = trash.take(&place, &stat, recorded)
     {
         return Ok(trashed);
     }
     let own = top.join(format!(".Trash-{user}"));
-    Trash::open(CWD, &own, &own, OFlags::NOFOLLOW)?.take(&place, &stat, recorded)
+    Trash::open(CWD, &own, &own, Owner::Mount)?.take(&place, &stat, recorded)
+}
+
+/// Judged by the closest folder above `home` that exists.
+fn on_same_mount(home: &Path, folder: &Stat) -> bool {
+    let closest = home.ancestors().find_map(|path| sys::open_path(path).ok());
+    closest.and_then(|path| Stat::of(path).ok()).is_some_and(|stat| stat.same_mount(folder))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    /// In the user's own folder, who may have put symlinks there.
+    Home,
+    /// At the top of a mount, where others can write as well, so a symlink could be a trap.
+    Mount,
 }
 
 struct Trash {
@@ -151,13 +180,17 @@ struct Trash {
 }
 
 impl Trash {
-    fn open(parent: impl AsFd, name: &Path, path: &Path, flags: OFlags) -> Result<Self> {
-        let trash = open_or_create(parent, name, flags)?;
-        if Stat::of(&trash)?.uid != rustix::process::getuid().as_raw() {
+    fn open(parent: impl AsFd, name: &Path, path: &Path, owner: Owner) -> Result<Self> {
+        let trash = open_or_create(parent, name, owner)?;
+        let user = rustix::process::getuid().as_raw();
+        if Stat::of(&trash)?.uid != user {
             return Err(Errno::PERM);
         }
-        let files = open_or_create(&trash, Path::new("files"), OFlags::empty())?;
-        let info = open_or_create(&trash, Path::new("info"), OFlags::empty())?;
+        let files = open_or_create(&trash, Path::new("files"), owner)?;
+        let info = open_or_create(&trash, Path::new("info"), owner)?;
+        if owner == Owner::Mount && (Stat::of(&files)?.uid != user || Stat::of(&info)?.uid != user) {
+            return Err(Errno::PERM);
+        }
         Ok(Self { path: path.to_owned(), files, info })
     }
 
@@ -183,7 +216,7 @@ impl Trash {
     fn try_name(&self, place: &Place, name: &OsStr, text: &str) -> Result<()> {
         let info = info_name(name);
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-        let file = openat(&self.info, &info, flags, Mode::from_raw_mode(0o666))?;
+        let file = openat(&self.info, &info, flags, Mode::RUSR | Mode::WUSR)?;
         sys::write_all(&file, text.as_bytes())
             .and_then(|()| sys::close(file))
             .and_then(|()| rename_at(&place.folder, &place.name, &self.files, name))
@@ -193,8 +226,9 @@ impl Trash {
     }
 }
 
-fn open_or_create(parent: impl AsFd, name: &Path, flags: OFlags) -> Result<OwnedFd> {
-    let flags = flags | OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+fn open_or_create(parent: impl AsFd, name: &Path, owner: Owner) -> Result<OwnedFd> {
+    let follow = if owner == Owner::Home { OFlags::empty() } else { OFlags::NOFOLLOW };
+    let flags = follow | OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     match openat(&parent, name, flags, Mode::empty()) {
         Err(Errno::NOENT) => {}
         other => return other,

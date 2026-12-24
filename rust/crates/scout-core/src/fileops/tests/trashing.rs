@@ -55,6 +55,9 @@ fn trash_info_is_read_as_the_specification_says() {
     assert_eq!(original("Trash", "[Trash Info]\nPath=relative\n"), None);
     assert_eq!(original(".Trash-1000", "[Trash Info]\nPath=a/b\n"), Some(base.join("a/b")));
     assert_eq!(original(".Trash/1000", "[Trash Info]\nPath=a/b\n"), Some(base.join("a/b")));
+    // Restoring these would lead out of the mount, or to another name than the one shown.
+    assert_eq!(original(".Trash-1000", "[Trash Info]\nPath=a/../../b\n"), None);
+    assert_eq!(original("Trash", "[Trash Info]\nPath=/a%00b\n"), None);
     assert_eq!(trash_original_path(&base.join("notes.md")), None);
 }
 
@@ -124,4 +127,33 @@ fn the_top_of_a_mount() {
     if Path::new("/proc/self/mountinfo").exists() {
         assert_eq!(trash::mount_top(Path::new("/proc/self")), Some("/proc".into()));
     }
+}
+
+#[test]
+fn a_new_profile_gets_a_home_trash() {
+    let tree = tree();
+    let base = tree.path();
+    let trash = base.join("new/share/Trash");
+    let p = run(Job::Trash { sources: vec![base.join("notes.md")], trash: trash.clone() });
+    assert_eq!(p.moved, [(base.join("notes.md"), trash.join("files/notes.md"))]);
+    let mode = |path: &Path| path.metadata().unwrap().mode() & 0o777;
+    for folder in ["new", "new/share", "new/share/Trash", "new/share/Trash/files", "new/share/Trash/info"] {
+        assert_eq!(mode(&base.join(folder)), 0o700, "{folder}");
+    }
+    // Names and places of trashed files are nobody else's business.
+    assert_eq!(mode(&trash.join("info/notes.md.trashinfo")), 0o600);
+}
+
+#[test]
+fn recorded_paths_never_climb() {
+    let tree = tree();
+    let base = tree.path();
+    symlink(base.join("alpha/inner"), base.join("alias")).unwrap();
+    // "alias/.." is alpha, not the folder that alias is in.
+    let source = base.join("alias/../one.md");
+    let p = run(Job::Trash { sources: vec![source.clone()], trash: base.join("Trash") });
+    let real = base.canonicalize().unwrap().join("alpha/one.md");
+    assert_eq!(p.moved[0].0, source);
+    assert!(read(base.join("Trash/info/one.md.trashinfo")).contains(&format!("\nPath={}\n", real.display())));
+    assert_eq!(trash_original_path(&p.moved[0].1), Some(real));
 }

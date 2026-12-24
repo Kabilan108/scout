@@ -1,10 +1,10 @@
 //! Renames that never replace anything, and creating new entries.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{DirBuilder, OpenOptions};
 use std::io;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, RenameFlags, linkat, mkdirat, openat, renameat, renameat_with, unlinkat};
@@ -34,24 +34,42 @@ pub(super) fn rename_by_reservation(from_folder: impl AsFd, from: &OsStr, to_fol
     let source = Stat::at(&from_folder, from)?;
     if source.is_folder() {
         mkdirat(&to_folder, to, Mode::RWXU)?;
-    } else {
-        match linkat(&from_folder, from, &to_folder, to, AtFlags::empty()) {
-            Ok(()) => {
-                return unlinkat(&from_folder, from, AtFlags::empty()).inspect_err(|_| sys::remove_ours(&to_folder, to, &source));
-            }
-            Err(Errno::EXIST) => return Err(Errno::EXIST),
-            // No hard links here either.
-            Err(_) => {
-                let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-                openat(&to_folder, to, flags, Mode::RUSR | Mode::WUSR)?;
-            }
+        let reserved = sys::open_real_path(&to_folder, to)?;
+        return rename_over(from_folder, from, to_folder, to, &reserved);
+    }
+    match linkat(&from_folder, from, &to_folder, to, AtFlags::empty()) {
+        Ok(()) => unlinkat(&from_folder, from, AtFlags::empty()).inspect_err(|_| {
+            // Then both names stay, which loses nothing, and the first error is the one to report.
+            let _ = sys::remove_ours(&to_folder, to, &source);
+        }),
+        // No hard links here either, or no more of them for this file.
+        Err(Errno::PERM | Errno::OPNOTSUPP | Errno::NOSYS | Errno::INVAL | Errno::MLINK) => {
+            let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+            let reserved = openat(&to_folder, to, flags, Mode::RUSR | Mode::WUSR)?;
+            rename_over(from_folder, from, to_folder, to, &reserved)
         }
+        Err(error) => Err(error),
     }
-    let reserved = Stat::at(&to_folder, to)?;
-    if !source.is_folder() && reserved.size > 0 {
-        return Err(Errno::EXIST);
+}
+
+/// Renames over the empty entry that `reserved` has open, unless another one has taken its place or
+/// somebody has written to it. While it is open, no other entry can get its inode.
+pub(super) fn rename_over(
+    from_folder: impl AsFd,
+    from: &OsStr,
+    to_folder: impl AsFd,
+    to: &OsStr,
+    reserved: &OwnedFd,
+) -> Result<()> {
+    let ours = Stat::of(reserved)?;
+    match Stat::at(&to_folder, to) {
+        Ok(now) if now.same_file(&ours) && (now.is_folder() || now.size == 0) => {}
+        _ => return Err(Errno::EXIST),
     }
-    renameat(from_folder, from, &to_folder, to).inspect_err(|_| sys::remove_ours(&to_folder, to, &reserved))
+    renameat(from_folder, from, &to_folder, to).inspect_err(|_| {
+        // An empty entry stays at worst, and the first error is the one to report.
+        let _ = sys::remove_ours(&to_folder, to, &ours);
+    })
 }
 
 /// Renames to the first free variant of `name` in `into`, which `folder` has open.
@@ -87,7 +105,8 @@ struct Staged<'a> {
 /// Moves everything out of the way, or puts it all back.
 fn staged(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<Vec<Staged<'_>>, Vec<String>> {
     let sources: HashSet<&Path> = renames.iter().map(|(from, _)| from.as_path()).collect();
-    let moving: HashSet<&Path> = renames.iter().filter(|(from, to)| from != to).map(|(from, _)| from.as_path()).collect();
+    let moving: HashMap<PathBuf, &Path> =
+        renames.iter().filter(|(from, to)| from != to).map(|(from, _)| (with_real_parent(from), from.as_path())).collect();
     let mut targets = HashSet::new();
     for (from, to) in renames {
         if let Err(error) = from.symlink_metadata() {
@@ -101,7 +120,7 @@ fn staged(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<Vec<Staged<'_>>
         }
         // Its staged name would stop working once the folder around it is renamed.
         if from != to
-            && let Some(folder) = from.ancestors().skip(1).find(|folder| moving.contains(folder))
+            && let Some(folder) = with_real_parent(from).ancestors().skip(1).find_map(|folder| moving.get(folder))
         {
             return Err(vec![format!("{} is inside {}, which is being renamed too", base_name(from), base_name(folder))]);
         }
@@ -128,6 +147,12 @@ fn staged(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<Vec<Staged<'_>>
     Ok(staged)
 }
 
+/// One path for each entry, however it is reached. The entry itself may be a symlink.
+fn with_real_parent(path: &Path) -> PathBuf {
+    let parent = path.parent().and_then(|parent| parent.canonicalize().ok());
+    parent.zip(path.file_name()).map_or_else(|| path.to_owned(), |(parent, name)| parent.join(name))
+}
+
 fn finish(staged: Vec<Staged<'_>>) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
     let mut done = Vec::new();
     let mut errors = Vec::new();
@@ -149,13 +174,18 @@ fn put_back(item: &Staged<'_>) -> Option<String> {
 }
 
 /// Creates a file or a folder, and its missing parents. Fails with `AlreadyExists` for anything already
-/// there, a dangling symlink included.
+/// there, a dangling symlink included. A failure leaves no new parents behind.
 pub fn create(path: &Path, folder: bool) -> io::Result<()> {
     if path.symlink_metadata().is_ok() {
         return Err(Errno::EXIST.into());
     }
-    path.parent().map_or(Ok(Vec::new()), make_folders)?;
-    if folder { DirBuilder::new().create(path) } else { OpenOptions::new().write(true).create_new(true).open(path).map(drop) }
+    let parents = path.parent().map_or(Ok(Vec::new()), make_folders)?;
+    let created = if folder {
+        DirBuilder::new().create(path)
+    } else {
+        OpenOptions::new().write(true).create_new(true).open(path).map(drop)
+    };
+    created.inspect_err(|_| remove_empty(&parents))
 }
 
 /// Creates a folder and its missing parents. Returns the ones it made, topmost first.

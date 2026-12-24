@@ -2,7 +2,6 @@
 
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use super::TaskId;
 use crate::Cancel;
@@ -37,23 +36,28 @@ impl Turn {
         Self { id, running: false }
     }
 
-    /// Returns when it is this task's turn, or when the task is cancelled.
-    pub fn wait(&mut self, cancel: &Cancel) {
+    /// Returns true when it is this task's turn, and false as soon as the task is cancelled.
+    pub fn wait(&mut self, cancel: &Cancel) -> bool {
         let mut state = state();
         while !cancel.is_cancelled() {
             if state.running < AT_ONCE && state.waiting.front() == Some(&self.id) {
                 state.waiting.pop_front();
                 state.running += 1;
                 self.running = true;
-                break;
+                QUEUE.changed.notify_all();
+                return true;
             }
-            // Cancelling wakes nobody up.
-            let woken = QUEUE.changed.wait_timeout(state, Duration::from_millis(50));
-            state = woken.unwrap_or_else(PoisonError::into_inner).0;
+            state = QUEUE.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
         }
-        drop(state);
-        QUEUE.changed.notify_all();
+        false
     }
+}
+
+/// Makes waiting tasks look again whether they have been cancelled.
+pub(super) fn wake() {
+    // With the lock held, no task is between looking and going back to sleep.
+    let _state = state();
+    QUEUE.changed.notify_all();
 }
 
 impl Drop for Turn {

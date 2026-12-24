@@ -3,6 +3,7 @@ mod random;
 mod trashing;
 
 use std::fs;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
@@ -11,7 +12,7 @@ use rustix::fs::{CWD, Mode, OFlags};
 use rustix::io::Errno;
 use tempfile::TempDir;
 
-use super::rename::rename_by_reservation;
+use super::rename::{rename_by_reservation, rename_over};
 use super::run::Step;
 use super::*;
 
@@ -211,6 +212,50 @@ fn a_failed_reservation_leaves_one_name() {
 }
 
 #[test]
+fn a_reservation_taken_by_someone_else_is_not_replaced() {
+    let tree = tree();
+    let base = tree.path();
+    let to = base.join("beta/new");
+    let source = base.join("notes.md");
+    let reserve = || fs::File::create_new(&to).unwrap().into();
+    let rename = |reserved: OwnedFd| rename_over(CWD, source.as_os_str(), CWD, to.as_os_str(), &reserved);
+    // Another file of the same name, as empty as the reservation was.
+    let reserved = reserve();
+    fs::remove_file(&to).unwrap();
+    write(&to, "");
+    let theirs = to.metadata().unwrap().ino();
+    assert_eq!(rename(reserved), Err(Errno::EXIST));
+    assert_eq!(to.metadata().unwrap().ino(), theirs);
+    fs::remove_file(&to).unwrap();
+    // Somebody opened the reservation and wrote to it.
+    let reserved = reserve();
+    fs::write(&to, "theirs").unwrap();
+    assert_eq!(rename(reserved), Err(Errno::EXIST));
+    assert_eq!(read(&to), "theirs");
+    fs::remove_file(&to).unwrap();
+
+    assert_eq!(rename(reserve()), Ok(()));
+    assert_eq!(read(&to), "# Notes\n");
+    // A failure takes the reservation back.
+    let again = base.join("beta/again");
+    let reserved = fs::File::create_new(&again).unwrap().into();
+    let missing = base.join("missing");
+    assert_eq!(rename_over(CWD, missing.as_os_str(), CWD, again.as_os_str(), &reserved), Err(Errno::NOENT));
+    assert!(!exists(again));
+}
+
+#[test]
+fn no_name_is_reserved_on_another_device() {
+    let tree = tree();
+    let base = tree.path();
+    let Some(other) = other_device(&tree) else { return };
+    write(other.path().join("far"), "far");
+    let before = times(&base.join("beta"));
+    assert_eq!(reserve(&other.path().join("far"), &base.join("beta/far")), Err(Errno::XDEV));
+    assert_eq!(times(&base.join("beta")), before);
+}
+
+#[test]
 fn failed_copy_leaves_nothing_behind() {
     if is_root() {
         return;
@@ -346,6 +391,57 @@ fn copies_keep_modes_times_and_symlinks() {
     assert_eq!(fs::read_link(base.join("beta/src/dangling")).unwrap(), Path::new("/nonexistent/\u{fc}"));
 }
 
+#[test]
+fn a_trailing_slash_does_not_follow_a_symlink() {
+    let tree = tree();
+    let base = tree.path();
+    symlink(base.join("alpha"), base.join("alias")).unwrap();
+    assert_eq!(run(copy(&[base.join("alias/")], base.join("beta"))).errors, [""; 0]);
+    assert_eq!(fs::read_link(base.join("beta/alias")).unwrap(), base.join("alpha"));
+}
+
+#[test]
+fn files_that_report_no_size_are_copied_whole() {
+    let version = Path::new("/proc/version");
+    if !version.exists() {
+        return println!("skipped: needs /proc");
+    }
+    assert_eq!(version.metadata().unwrap().len(), 0);
+    let tree = tree();
+    assert_eq!(run(copy(&[version.to_owned()], tree.path().join("beta"))).errors, [""; 0]);
+    assert_eq!(read(tree.path().join("beta/version")), read(version));
+}
+
+#[test]
+fn reading_waits_although_opening_does_not() {
+    let tree = tree();
+    let folder = sys::open_path(tree.path()).unwrap();
+    let file = copy::open_file(folder.as_fd(), OsStr::new("notes.md")).unwrap();
+    assert!(!rustix::fs::fcntl_getfl(file).unwrap().contains(OFlags::NONBLOCK));
+}
+
+#[test]
+fn the_longest_names_can_be_copied_and_renamed() {
+    let tree = tree();
+    let base = tree.path();
+    let longest = ["x".repeat(255), "\u{fc}".repeat(127), format!("a{}", "\u{1f600}".repeat(63))];
+    for name in &longest {
+        write(base.join("long").join(name), name);
+        // Some file systems refuse half a character.
+        assert!(sys::hidden_name(OsStr::new(name), "partial").to_str().is_some_and(|hidden| hidden.len() <= 255));
+    }
+    assert_eq!(sys::hidden_name(&OsString::from_vec(vec![0x80; 255]), "partial").len(), 252);
+    let sources: Vec<PathBuf> = longest.iter().map(|name| base.join("long").join(name)).collect();
+    assert_eq!(run(copy(&sources, base.join("beta"))).errors, [""; 0]);
+    let swap = [(sources[0].clone(), sources[1].clone()), (sources[1].clone(), sources[0].clone())];
+    assert_eq!(rename_all(&swap).1, [""; 0]);
+    assert_eq!(read(&sources[0]), longest[1]);
+    if let Some(other) = other_device(&tree) {
+        assert_eq!(run(move_to(&sources, other.path().to_owned())).errors, [""; 0]);
+        assert_eq!(names(other.path()).len(), 3);
+    }
+}
+
 fn fifo(path: &Path) {
     rustix::fs::mkfifoat(CWD, path, Mode::from_raw_mode(0o600)).unwrap();
 }
@@ -376,6 +472,8 @@ fn links_point_at_the_source() {
     assert_eq!(linked.created, [base.join("beta/notes (2).md"), base.join("beta/alpha")]);
     assert_eq!(linked.moved, []);
     assert_eq!(fs::read_link(base.join("beta/notes (2).md")).unwrap(), base.join("notes.md"));
+    let nameless = run(Job::Link { sources: vec!["/".into()], into: base.join("beta") });
+    assert_eq!((nameless.created, nameless.errors), (vec![], vec!["/: Invalid argument".to_owned()]));
     let failed = run(Job::Link { sources: vec![base.join("notes.md")], into: base.join("missing") });
     assert_eq!(failed.errors, [format!("{}: No such file or directory", base.join("notes.md").display())]);
 }
@@ -413,7 +511,16 @@ fn rename_all_handles_swaps_and_refuses_collisions() {
     // A name staged inside a folder that is renamed as well would be lost under its hidden name.
     refused(&[pair("alpha/one.md", "alpha/1.md"), pair("alpha", "omega")], "one.md is inside alpha, which is being renamed too");
     refused(&[pair("alpha", "omega"), pair("alpha/one.md", "alpha/1.md")], "one.md is inside alpha, which is being renamed too");
-    assert_eq!(rename_all(&[pair("alpha", "alpha"), pair("alpha/one.md", "alpha/1.md")]).1, [""; 0]);
+    // The same through a symlink to that folder, or to one inside it.
+    symlink(base.join("alpha"), base.join("alias")).unwrap();
+    symlink(base.join("alpha/inner"), base.join("inner")).unwrap();
+    let inside = |name: &str| format!("{name} is inside alpha, which is being renamed too");
+    refused(&[pair("alias/one.md", "alias/1.md"), pair("alpha", "omega")], &inside("one.md"));
+    refused(&[pair("inner/deep.txt", "inner/d"), pair("alpha", "omega")], &inside("deep.txt"));
+    // Renaming the symlink itself moves nothing else.
+    let both = [pair("alpha/one.md", "alpha/1.md"), pair("alias", "alias2")];
+    assert_eq!(rename_all(&both), (both.to_vec(), vec![]));
+    assert_eq!(rename_all(&[pair("alpha", "alpha"), pair("alpha/1.md", "alpha/one.md")]).1, [""; 0]);
 }
 
 #[test]
@@ -451,6 +558,9 @@ fn creating_never_replaces() {
         assert_eq!(create(&base.join(name), folder).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
     }
     assert_eq!(read(base.join("notes.md")), "# Notes\n");
+    // The name is too long, which only shows once its parents exist.
+    assert!(create(&base.join("made/for").join("x".repeat(300)), false).is_err());
+    assert!(!exists(base.join("made")));
     assert!(create(&base.join("notes.md/below"), true).is_err());
 }
 
@@ -479,10 +589,12 @@ fn two_tasks_run_at_once_in_order() {
     let tree = tree();
     let (sender, started) = std::sync::mpsc::channel();
     let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let calls = Arc::new(AtomicU64::new(0));
     let start = |name: &'static str| {
         let source = tree.path().join(name);
         write(&source, name);
         let (sender, gate) = (sender.clone(), Arc::clone(&gate));
+        let calls = Arc::clone(&calls);
         let step = move |step: Step, _: &Path, _: &Cancel| {
             if step == Step::Copy {
                 sender.send(name).unwrap();
@@ -490,7 +602,10 @@ fn two_tasks_run_at_once_in_order() {
             }
         };
         let host = Host { step: Box::new(step), mount_top: Box::new(|_| None) };
-        Task::start_on(host, copy(&[source], tree.path().join("beta")), || {})
+        let changed = move || {
+            calls.fetch_add(u64::from(name == "4"), Ordering::SeqCst);
+        };
+        Task::start_on(host, copy(&[source], tree.path().join("beta")), changed)
     };
     let tasks: Vec<Task> = ["1", "2", "3", "4", "5"].map(start).into();
     let mut order: Vec<&str> = (0..2).map(|_| started.recv_timeout(LIMIT).unwrap()).collect();
@@ -498,10 +613,11 @@ fn two_tasks_run_at_once_in_order() {
     // Other tests share the queue, so these two may not be the very first, but the third can't start yet.
     assert_eq!(order, ["1", "2"]);
     assert!(started.recv_timeout(Duration::from_millis(150)).is_err());
-    // A waiting task ends as soon as it is cancelled.
+    // A waiting task ends as soon as it is cancelled, without having looked at its files.
     tasks[3].cancel();
-    let cancelled = tasks[3].wait(LIMIT).unwrap();
-    assert_eq!((cancelled.state, cancelled.done_items), (TaskState::Cancelled, 0));
+    let cancelled = tasks[3].wait(Duration::from_secs(5)).expect("it ends without its turn");
+    let nothing = Progress { state: TaskState::Cancelled, total_items: 1, ..Progress::default() };
+    assert_eq!(cancelled, nothing);
     assert!(tasks[0].wait(Duration::from_millis(10)).is_none());
     *gate.0.lock().unwrap() = true;
     gate.1.notify_all();
@@ -510,6 +626,8 @@ fn two_tasks_run_at_once_in_order() {
         assert_eq!(state, if i == 3 { TaskState::Cancelled } else { TaskState::Done });
     }
     assert_eq!(names(tree.path().join("beta")), ["1", "2", "3", "5"]);
+    // Only the call that says it has ended.
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[test]

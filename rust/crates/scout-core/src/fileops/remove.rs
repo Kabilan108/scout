@@ -18,8 +18,9 @@ pub(super) enum Which<'a> {
     Everything,
     /// Only what was copied and hasn't changed since, so that anything added or edited meanwhile survives.
     Copied(&'a Copied),
-    /// An unfinished copy of scout's own, whose folders may already have restrictive modes.
-    Staged,
+    /// An unfinished copy, which looked like this when scout made it. Its folders may already have
+    /// restrictive modes. Anything that has taken its name since stays.
+    Staged(&'a Stat),
 }
 
 /// False if anything is left. The errors have been reported.
@@ -54,7 +55,13 @@ impl Visitor for Remover<'_> {
             return Visit::Done(Outcome::Stop);
         }
         self.run.step(Step::Remove, path);
+        let staged = match self.which {
+            Which::Staged(ours) if self.levels.is_empty() => Some(ours),
+            _ => None,
+        };
         let stat = match Stat::at(parent, name) {
+            Ok(stat) if staged.is_some_and(|ours| !stat.is_still(ours)) => return Visit::Done(Outcome::Ok),
+            Err(Errno::NOENT) if staged.is_some() => return Visit::Done(Outcome::Ok),
             Ok(stat) => stat,
             Err(error) => return Visit::Done(self.failed(path, error)),
         };
@@ -71,7 +78,7 @@ impl Visitor for Remover<'_> {
         }
         self.run.step(Step::Open, path);
         let opened = match self.which {
-            Which::Staged => sys::open_own_folder(parent, name),
+            Which::Staged(_) => sys::open_own_folder(parent, name, &stat),
             Which::Everything | Which::Copied(_) => sys::open_folder(parent, name),
         };
         match opened.and_then(|folder| Ok((Stat::of(&folder)?, folder))) {
@@ -79,7 +86,7 @@ impl Visitor for Remover<'_> {
                 self.levels.push(id);
                 Visit::Enter(folder, opened)
             }
-            Ok(_) => {
+            Ok(_) | Err(Errno::STALE) => {
                 self.run.error(path, "changed while deleting");
                 Visit::Done(Outcome::Failed)
             }
