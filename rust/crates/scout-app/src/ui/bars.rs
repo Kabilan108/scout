@@ -1,6 +1,6 @@
 //! The header and the status bar. Qt source: HeaderBar and StatusBar in overlays.cpp.
 
-use rune::{El, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 use scout_core::display_name;
 
 use crate::look::color;
@@ -14,13 +14,57 @@ pub fn header(s: &Scout) -> El {
         folder.push('/');
     }
     let name = s.current.at_cursor().map(|e| display_name(&e.name)).unwrap_or_default();
+    // The folder gives way first, down to a few characters, and then the name.
+    let least = if folder.chars().count() > 8 { 40.0 } else { 0.0 };
     let path = row()
+        .key("path")
+        .w(0.0)
         .grow(1.0)
-        .min_w(0.0)
-        .child(text(folder).font(s.look.font()).color(color(p.accent)).min_w(0.0).shrink().truncate_head())
-        .child(text(name).font(s.look.bold()).color(color(p.text)).min_w(0.0).truncate_middle());
-    let bar = row().key("header").w_full().h(s.look.bar_height() - 1.0).px(12.0).center_y().child(path);
-    col().w_full().child(bar).child(rule(s))
+        .min_w(60.0)
+        .h(s.look.bar_height() - 1.0)
+        .center_y()
+        .child(text(folder).font(s.look.font()).color(color(p.accent)).shrink_by(10_000.0).min_w(least).truncate_head())
+        .child(text(name).font(s.look.bold()).color(color(p.text)).shrink().truncate_middle());
+    row()
+        .key("header")
+        .w_full()
+        .h(s.look.bar_height())
+        .pl(12.0)
+        .child(rule(s).absolute(0.0, s.look.bar_height() - 1.0))
+        .child(path)
+        .child(tabs(s).ml(12.0))
+}
+
+const LONGEST_LABEL: f32 = 140.0;
+
+fn tabs(s: &Scout) -> El {
+    let p = s.look.palette();
+    let height = s.look.bar_height();
+    let tab = |(i, label): (usize, String)| {
+        let active = i == s.tabs.active();
+        let (font, c) = if active { (s.look.bold(), p.text) } else { (s.look.font(), p.subtext) };
+        let mut words = row()
+            .h(height)
+            .pb(1.0)
+            .center_y()
+            .child(text(format!("{} ", i + 1)).font(s.look.font()).color(color(p.muted)).nowrap())
+            .child(text(label).font(font).color(color(c)).max_w(LONGEST_LABEL).truncate_middle());
+        if active {
+            words = words.child(el().absolute(0.0, height - 2.0).w_full().h(2.0).fill(color(p.accent)));
+        }
+        let tab = row().key(format!("tab-{}", i + 1)).px(10.0).child(words);
+        tab.press_on_down().on_press(move |s: &mut Scout, tx: &mut Tx| s.press_tab(i, tx))
+    };
+    // With more tabs than fit, the first ones are cut off.
+    row()
+        .key("tabs")
+        .h(height)
+        .pr(8.0)
+        .gap(2.0)
+        .shrink()
+        .justify_end()
+        .clip_x()
+        .children(s.tab_labels().into_iter().enumerate().map(tab))
 }
 
 pub fn status(s: &Scout) -> El {

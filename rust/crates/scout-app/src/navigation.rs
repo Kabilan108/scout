@@ -76,7 +76,7 @@ impl Scout {
         self.cd(&path, None, true, tx)
     }
 
-    fn folder(&mut self, slot: Slot) -> &mut Folder {
+    pub(crate) fn folder(&mut self, slot: Slot) -> &mut Folder {
         match slot {
             Slot::Parent => &mut self.parent,
             Slot::Current => &mut self.current,

@@ -13,7 +13,8 @@ use scout_core::state::StateFile;
 
 use crate::folder::Folder;
 use crate::look::Look;
-use crate::status::Message;
+use crate::status::{Message, count};
+use crate::tabs::Tabs;
 use crate::ui;
 
 /// Where the user's things are. Tests point every one at a temporary folder.
@@ -77,15 +78,22 @@ pub struct Scout {
     pub(crate) trigger: String,
     pub message: Option<Message>,
 
+    // Tabs and the session.
+    pub tabs: Tabs,
+    /// No window ever showed, so there is no session to save.
+    never_opened: bool,
+
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
-    pub(crate) closing: Option<String>,
+    /// Why the window is about to close.
+    pub closing: Option<String>,
 }
 
 pub const SIZE: (f32, f32) = (1200.0, 720.0);
 
-/// The app for one window, ready to run or to test headless.
-pub fn app(places: Places, start: &Path) -> App<Scout> {
+/// The app for one window, ready to run or to test headless. Without a path to start at, it opens the tabs of the
+/// window closed last.
+pub fn app(places: Places, start: Option<&Path>) -> App<Scout> {
     let spec = AppSpec {
         on_key: Some(Scout::on_key),
         poll: Some(Scout::poll),
@@ -94,9 +102,9 @@ pub fn app(places: Places, start: &Path) -> App<Scout> {
     };
     let app = App::new(spec).app_id("scout");
     let handle = app.handle();
-    let start = start.to_owned();
-    handle.update(move |s, tx| s.start(&start, tx));
-    app.with_state(Scout::new(places, handle)).on_close(Scout::on_close)
+    let start = start.map(Path::to_owned);
+    handle.update(move |s, tx| s.start(start.as_deref(), tx));
+    app.with_state(Scout::new(places, handle)).on_open_failed(|s, _, _| s.never_opened = true).on_close(Scout::on_close)
 }
 
 pub fn default_keymap(downloads: &Path) -> KeyMap {
@@ -138,15 +146,21 @@ impl Scout {
             keys,
             trigger: String::new(),
             message: None,
+            tabs: Tabs::default(),
+            never_opened: false,
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,
         }
     }
 
-    fn start(&mut self, path: &Path, tx: &mut Tx) {
+    fn start(&mut self, path: Option<&Path>, tx: &mut Tx) {
         self.load_config(tx);
-        if !self.cd(path, None, false, tx) {
+        if path.is_none() && self.restore_session(tx) {
+            return;
+        }
+        let here = self.places.here.clone();
+        if !self.cd(path.unwrap_or(&here), None, false, tx) {
             let home = self.places.home.clone();
             self.cd(&home, None, false, tx);
         }
@@ -169,9 +183,14 @@ impl Scout {
         tx.close_window();
     }
 
-    fn on_close(&mut self, _: &mut Tx) {
+    /// The window is gone from the screen.
+    pub fn on_close(&mut self, tx: &mut Tx) {
         let reason = self.closing.take().unwrap_or_else(|| "the window manager".into());
-        scout_core::logging::info(&format!("window closed by {reason}: {} (1 tab)", self.current.path.display()));
+        let tabs = count(self.tabs.count(), "tab");
+        scout_core::logging::info(&format!("window closed by {reason}: {} ({tabs})", self.current.path.display()));
+        if !self.never_opened {
+            self.save_session(tx);
+        }
     }
 
     /// Every folder on screen is listed and nothing waits to be applied.

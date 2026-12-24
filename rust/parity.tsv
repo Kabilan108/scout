@@ -32,11 +32,11 @@ searchBarCountsMatchesAndTakesGlobs	U1
 paletteMergesHelpAndRunsArguments	U1	
 keyMapSheetFollowsTheBindings	U2	
 propertiesShelfFollowsTheCursor	U3	
-tabsShowEvenWhenThereIsOne	U4	
+tabsShowEvenWhenThereIsOne	U4	scout-app:the_strip_shows_even_one_tab_and_takes_clicks
 crossDeviceMoveCopiesThenRemoves	C1	
 unreadableFolderCopyCleansUp	C1	
 dropCopiesIntoFolder	U5	
-tabsKeepTheirOwnPlace	U4	
+tabsKeepTheirOwnPlace	U4	scout-app:tabs_keep_their_own_place
 whichKeySkipsCountsAndFitsSmallWindows	U2	
 visualModeMarksARange	U4	
 visualModeSurvivesRandomUse	U4	
@@ -54,7 +54,8 @@ chooserOpenSaveAndFolders	U6
 portalOptionsAndResults	C6	scout-service:portal::tests::options_and_results, scout-core:chooser::tests::filters_match_qt, scout-service:options_and_results_on_the_wire, scout-service:cancelled_withdrawn_and_dropped_dialogs
 goKeysAndRemovedBindings	APP	
 zoomIsRememberedAndReset	APP	
-tabsRestoredOnlyWithoutAPath	U4	
+# The Qt test also closes a file chooser, which must leave the saved tabs alone. U6 adds that to this row.
+tabsRestoredOnlyWithoutAPath	U4	scout-app:tabs_are_restored_only_without_a_path, scout-service:tests::items_are_grouped_by_folder
 defaultBindingsNeverShadowEachOther	C3	scout-core:keymap::tests::default_bindings_never_shadow_each_other
 # The Qt test also runs `scout --check-config` for real. The app lane must add that test to this row.
 configCheckFindsErrorsAndOverrides	C3	scout-core:config::tests::finds_errors_and_overrides, scout-core:config::tests::check_prints_a_report_and_a_status

@@ -50,3 +50,6 @@ Each needs Tony's approval before the switch.
   Agda, Stan, log files, SRT and VTT subtitles, email, vCard and iCalendar, Debian control and changelog files.
 - Scripts with no telling name or type are highlighted by their `#!` line, which Qt doesn't look at.
 - Icons for actions follow a photo's EXIF orientation.
+- With more tabs than fit, the first ones are cut off beside the path. Qt draws the path over them.
+- Going back to a tab shows the files it had at once and then lists its folder again. Qt keeps the other tab's files on screen
+  until the listing is there.

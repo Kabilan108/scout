@@ -86,7 +86,9 @@ impl Scout {
                 self.look.zoom.reset();
                 self.remember_zoom(tx);
             }
-            Id::Quit | Id::CloseTab => self.close(self.reason(id), tx),
+            Id::CloseTab if self.tabs.count() > 1 => self.close_tab(&self.trigger("close-tab"), tx),
+            Id::CloseTab => self.close(self.trigger("close-tab on the last tab"), tx),
+            Id::Quit => self.close(self.trigger("quit"), tx),
             Id::OpenWith => self.open_with(tx),
             Id::Command | Id::Help => self.open_palette("", tx),
             Id::Find => self.open_finder(tx),
@@ -105,8 +107,8 @@ impl Scout {
             Id::PreviewUp => self.scroll_preview(-n, tx),
             Id::Properties => self.toggle_properties(tx),
             Id::NewTab => self.new_tab((!rest.is_empty()).then_some(rest.as_str()), tx),
-            Id::NextTab => self.step_tab(1, tx),
-            Id::PrevTab => self.step_tab(-1, tx),
+            Id::NextTab => self.next_tab(count, tx),
+            Id::PrevTab => self.previous_tab(count.unwrap_or(1), tx),
             Id::Tab => self.go_to_tab(args.first().map_or("", String::as_str), tx),
             Id::ReopenTab => self.reopen_tab(tx),
             Id::Visual => self.toggle_visual(tx),
@@ -142,9 +144,8 @@ impl Scout {
     }
 
     /// How a command was started, for the log: "quit (key <C-q>)".
-    fn reason(&self, id: Id) -> String {
-        let name = if id == Id::CloseTab { "close-tab on the last tab" } else { name_of(id) };
-        if self.trigger.is_empty() { name.into() } else { format!("{name} (key {})", self.trigger) }
+    fn trigger(&self, name: &str) -> String {
+        if self.trigger.is_empty() { format!("{name} (command)") } else { format!("{name} (key {})", self.trigger) }
     }
 
     fn zoom(&mut self, points: f64, tx: &mut Tx) {
@@ -160,8 +161,4 @@ impl Scout {
         }
         self.set_cursor(self.current.cursor as i64, tx);
     }
-}
-
-fn name_of(id: Id) -> &'static str {
-    scout_core::commands::COMMANDS.iter().find(|c| c.id == id).map_or("", |c| c.name)
 }

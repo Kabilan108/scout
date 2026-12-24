@@ -36,7 +36,13 @@ pub fn places(root: &Path) -> Places {
 impl Window {
     /// `start` is relative to the test's root.
     pub fn open(root: tempfile::TempDir, start: &str) -> Self {
-        let app = app(places(root.path()), &root.path().join(start));
+        let start = root.path().join(start);
+        Self::open_at(root, Some(&start))
+    }
+
+    /// Without a path, it restores the saved session.
+    pub fn open_at(root: tempfile::TempDir, start: Option<&Path>) -> Self {
+        let app = app(places(root.path()), start);
         let rt = app.headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
         let mut window = Self { rt, root, clock: 0.0 };
         window.settle();
@@ -63,6 +69,17 @@ impl Window {
             self.frame();
         }
         self.frame();
+    }
+
+    /// Draws until something done in the background shows.
+    pub fn wait_for(&mut self, what: &str, there: impl Fn(&Scout) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !there(&self.rt.state) {
+            assert!(Instant::now() < deadline, "still waiting for {what}");
+            std::thread::sleep(Duration::from_millis(2));
+            self.frame();
+        }
+        self.settle();
     }
 
     /// Types characters, then settles.
