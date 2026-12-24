@@ -1,0 +1,105 @@
+mod common;
+
+use std::fs;
+
+use common::{Window, root};
+use rune::{Key, Mods};
+
+fn tree() -> tempfile::TempDir {
+    let root = root();
+    let home = root.path().join("home");
+    fs::create_dir_all(home.join("alpha/deep")).unwrap();
+    fs::create_dir(home.join("beta")).unwrap();
+    fs::write(home.join("alpha/one.txt"), "1").unwrap();
+    fs::write(home.join("alpha/two.txt"), "22").unwrap();
+    fs::write(home.join("file.txt"), "x").unwrap();
+    fs::write(home.join(".hidden"), "x").unwrap();
+    root
+}
+
+#[test]
+fn moving_entering_and_leaving() {
+    let mut w = Window::open(tree(), "home");
+    assert_eq!(w.names(), ["alpha", "beta", "file.txt"]);
+    assert_eq!(w.under_cursor(), "alpha");
+    assert_eq!(w.rt.state.inside.len(), 3);
+    w.keys("jj");
+    assert_eq!(w.under_cursor(), "file.txt");
+    w.keys("kkl");
+    assert_eq!((w.rt.state.current.path.clone(), w.under_cursor()), (w.path("home/alpha"), "deep".into()));
+    assert_eq!(w.rt.state.parent.at_cursor().unwrap().name, "alpha");
+    w.keys("jj");
+    w.keys("hjl");
+    assert_eq!(w.rt.state.current.path, w.path("home/beta"));
+    w.keys("hkl");
+    assert_eq!(w.under_cursor(), "two.txt", "a folder remembers its cursor");
+}
+
+#[test]
+fn history_and_jumps() {
+    let mut w = Window::open(tree(), "home/alpha/deep");
+    w.keys("gh");
+    assert_eq!(w.rt.state.current.path, w.path("home"));
+    w.keys("H");
+    assert_eq!(w.rt.state.current.path, w.path("home/alpha/deep"));
+    w.keys("L");
+    assert_eq!(w.rt.state.current.path, w.path("home"));
+    w.keys("G");
+    assert_eq!(w.under_cursor(), "file.txt");
+    w.keys("gg");
+    assert_eq!(w.under_cursor(), "alpha");
+    w.keys("2j");
+    assert_eq!(w.under_cursor(), "file.txt");
+}
+
+#[test]
+fn hidden_files_sorting_and_marks() {
+    let mut w = Window::open(tree(), "home");
+    w.press(Key::Command('h'), Mods { ctrl: true, cmd: true, ..Mods::NONE });
+    assert_eq!(w.names(), ["alpha", "beta", ".hidden", "file.txt"]);
+    w.keys("zhsr");
+    assert_eq!(w.names(), ["beta", "alpha", "file.txt"]);
+    w.keys("sr*");
+    assert_eq!(w.rt.state.marks.len(), 3);
+    w.press(Key::Escape, Mods::NONE);
+    assert!(w.rt.state.marks.is_empty());
+    w.keys("gg ");
+    assert_eq!((w.rt.state.marks.len(), w.under_cursor()), (1, "beta".into()));
+}
+
+#[test]
+fn a_file_as_the_start_is_selected_and_changes_are_noticed() {
+    let mut w = Window::open(tree(), "home/alpha/two.txt");
+    assert_eq!((w.rt.state.current.path.clone(), w.under_cursor()), (w.path("home/alpha"), "two.txt".into()));
+    fs::write(w.path("home/alpha/aaa"), "").unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while w.names().len() < 4 {
+        assert!(std::time::Instant::now() < deadline, "the new file never showed");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        w.frame();
+    }
+    assert_eq!(w.under_cursor(), "two.txt", "the cursor stays on its file");
+}
+
+#[test]
+fn a_held_key_scrolls_with_context() {
+    let root = root();
+    for i in 0..500 {
+        fs::write(root.path().join(format!("home/{i:03}")), "").unwrap();
+    }
+    let mut w = Window::open(root, "home");
+    w.keys(&"j".repeat(100));
+    assert_eq!(w.under_cursor(), "100");
+    let row = w.rt.state.look.row_height();
+    let view = &w.rt.state.current.viewport;
+    let below = view.offset.get() + view.height.get() - 101.0 * row;
+    assert!((below - 3.0 * row).abs() < 1.0, "three rows of context below, got {below}");
+}
+
+#[test]
+fn a_missing_folder_says_so() {
+    let mut w = Window::open(tree(), "home/nope");
+    assert_eq!(w.rt.state.current.path, w.path("home"));
+    assert_eq!(w.rt.state.message.as_ref().unwrap().text, "no such directory: ~/nope");
+    w.frame();
+}

@@ -303,7 +303,7 @@ pub fn contrast(a: Rgb, b: Rgb) -> f64 {
 }
 
 /// `fg` moved toward `toward` just far enough to be readable on every background.
-fn readable(fg: Rgb, backgrounds: &[Rgb], toward: Rgb) -> Rgb {
+pub fn readable(fg: Rgb, backgrounds: &[Rgb], toward: Rgb) -> Rgb {
     (0..=50)
         .map(|step| mix(fg, toward, f64::from(step) / 50.0))
         .find(|color| backgrounds.iter().all(|bg| contrast(*color, *bg) >= READABLE))
