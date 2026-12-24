@@ -1532,6 +1532,8 @@ dependencies = [
 name = "scout-core"
 version = "0.5.0"
 dependencies = [
+ "libc",
+ "rustix",
  "serde_json",
  "tempfile",
 ]

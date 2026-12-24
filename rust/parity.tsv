@@ -4,8 +4,8 @@ keymapSequencesAndCounts	C3
 keyEventTokens	C3	
 naturalSortAndSizes	C2	
 commandLineSplitting	C3	
-clipboardEncoding	C4	
-desktopExecExpansion	C4	
+clipboardEncoding	C4	scout-core:clipboard::tests::files_are_encoded_for_nautilus_and_dolphin
+desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
 fileOperations	C1	
 textPreviewsShowLineNumbers	U3	
 switchingHighlightedPreviewsIsSafe	U3	
@@ -24,7 +24,7 @@ deleteNeverFollowsSymlinks	C1
 symlinkAliasCannotCopyIntoItself	C1	
 renamesNeverReplace	C1	
 failedCopyLeavesNothingBehind	C1	
-mimeRemovalOnlyAffectsLowerLevels	C4	
+mimeRemovalOnlyAffectsLowerLevels	C4	scout-core:desktop::tests::removals_only_affect_lower_lists
 filterKeepsRememberedCursor	APP	
 nameMatcherTakesSubstringsAndGlobs	C2	
 filterTakesGlobs	U1	
@@ -64,7 +64,7 @@ actionIconsKeepTheirColors	C5
 actionsRunOnTheSelection	U5	
 actionOutputIsCopied	U5	
 failedActionsShowACard	U2	
-actionsOutliveTheirWindow	C4	
+actionsOutliveTheirWindow	C4	scout-core:actions_outlive_their_window
 logWritesLinesAndRotates	C7	
 statusErrorsTasksAndClosesAreLogged	APP	
 crashHandlerLogsSignalAndBacktrace	C7	
