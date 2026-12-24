@@ -29,19 +29,26 @@ each lie is caught.
 
 ## Safety
 
-Both programs run in a temporary folder, one after the other at the same path.
-Landlock confines them: they can write only there (and in a folder in `/dev/shm`,
-the other file system), and execute only themselves. `parity` checks this with a
-probe file before each start, and the Qt programs refuse to run without it. The
-environment is scrubbed: no display or session bus, and a home, config, state,
-trash and `PATH` of its own. A program that is a wrapper script needs
-`--allow-exec` for what it starts.
+Both programs run in a temporary folder, one after the other at the same path,
+with a home, config, state, trash and `PATH` of their own.
+
+- Bubblewrap gives them a file system that holds nothing else: that folder, one
+  in `/dev/shm` (the other file system), and read-only `/nix/store` and `/etc`.
+  The user's files, the session bus and the compositor aren't there, so they
+  can't be changed or connected to. There is no network either.
+- Landlock lets them write only in those two folders, and execute only
+  themselves, the preview helpers and the fixture's own `~/bin`.
+- `parity` checks both before each start, and the Qt programs refuse to run
+  without them.
+
+`bwrap` comes from `PATH`, or nix builds it. A program that is a wrapper script
+needs `--allow-exec` for what it starts.
 
 A program started through `parity` also gets:
 
 - `SCOUT_PARITY_ROOT`: the folder it works in.
 - `TZ=UTC`, `LC_ALL=C.UTF-8`, `TERMINAL=foot`, `EDITOR=nvim`. `foot` and `nvim`
-  exist on `PATH`, but can't be run.
+  exist on `PATH`, but can't be run. `pdftoppm` and `pdfinfo` do run.
 
 ## File operations: what lane C1 implements
 
@@ -73,7 +80,11 @@ every millisecond.
 and `state` is `failed` if there are errors. `errors` is compared without regard
 to order, since folders list their entries in none. Two things that are random in
 Qt are ignored: the digits in `.scout-partial-…`, and the inode number Qt adds to
-a name that is taken in the trash (`note.txt-82462217`).
+a name that is taken in the trash (`note.txt-82462217`). Files left under such
+names are matched by where they came from and what they hold.
+
+An operation with `cancel_at_bytes` has to end as `cancelled` in both. If one
+finished first, the whole list is tried again, up to three times.
 
 Lists in `fileops/` use `files/…`, `other/…` (another file system) and
 `trash/…` instead of absolute paths. A `tree` entry is one of:
@@ -90,6 +101,10 @@ Lists in `fileops/` use `files/…`, `other/…` (another file system) and
 `%ff` in a path is that byte. Without `modified`, times are fixed and a minute
 apart.
 
+Random lists also cancel copies halfway, swap names, and include unreadable
+entries, pipes, hard links and symlinked target folders. Every fourth has names
+that aren't UTF-8 inside a folder, and then no copies: Qt can't copy those.
+
 Not covered: a full disk, files that appear during a copy, trashing from another
 file system (Qt would use a trash there, outside the workspace), and the source
 paths themselves not being UTF-8, which Qt can't express.
@@ -104,16 +119,24 @@ the window the usual way, so that the session is saved, and exit with 0.
 `STEPS.json` is an array of steps:
 
 - `{"keys": "gg<C-d>"}`: these keys, in the notation of `map` in scout.conf
-  (`KeyMap::parseSequence`). Send each through the handler a real key press
-  reaches, prompts included.
+  (`KeyMap::parseSequence`). Send each to whatever has the focus, the way a real
+  key press arrives.
+- `{"menu": true}`: a right click on the row under the cursor. Later keys go to
+  the menu until it closes.
 - `{"editor": ["one", "two"]}`: the editor for a bulk rename is done. The last
   two arguments of the last program launched are the names file and the done file.
   Write these lines to the first, each with a line break, then `0` to the second.
 
-A step is over when nothing is running (listing, finder walk, tasks, timers that
-change the state) and the state has held still long enough for the folder
-watcher to report what the step changed. The Qt program waits for 150 ms. The
-which-key delay doesn't count: the popup isn't in the state.
+A step is over when nothing that can change the state is running, and the state
+has held still long enough for the folder watcher to report what the step
+changed (150 ms in the Qt program). Running means: listings, previews and their
+helper programs, file tasks, the finder's walk, counting a folder's size, a key
+sequence that could go on, actions, and a finished editor whose names haven't
+been read. Never wait for a fixed time instead: give up with an error after 20
+seconds. The which-key delay doesn't count: the popup isn't in the state.
+
+Start nothing but actions (`launcher::run`) whose program is in `~/bin`. Those
+run for real, so that their output and failures can be compared.
 
 Exactly these fields, in any order:
 
@@ -124,13 +147,34 @@ Exactly these fields, in any order:
 | `marks` | marked paths, absolute, in any order |
 | `tabs` | each tab's folder |
 | `active_tab` | from 0 |
-| `mode` | `normal`, `visual`, `confirm` (y/N questions), `palette` (command palette, find and open-with), `prompt` and the label the bar shows (`prompt rename`, `prompt create`, `prompt filter`, `prompt /`, `prompt ?`), `tasks`, `keymap`, or `closed` once the window is closed |
+| `mode` | the first that applies: `closed` (the window), `menu` (right click), `confirm` (y/N questions), `find`, `open-with`, `palette`, `prompt` and the label the bar shows (`prompt rename`, `prompt create`, `prompt filter`, `prompt /`, `prompt ?`), `tasks`, `keymap`, `failure` (the card of a failed action), `visual`, `normal` |
+| `focus` | what gets the next key: `list`, `prompt` (questions included) or `menu` |
+| `title` | the window's title |
+| `header` | the path in the header as two strings: the folder, and the name under the cursor or `""` |
 | `prompt` | text in the prompt or palette, `null` when there is none or it is a question |
+| `picker` | `null`, or what the palette, find, open-with, a question or the menu lists: `selected`, the text of the selected row (`null` in a question, or with nothing selected), and `items`, their number without dividers |
+| `search` | `text`: the pattern lit up in the folder, `null` for none. `match`: what the search bar says on its right (`"3 of 41"`, `"no matches"`), `null` when it is closed or empty |
+| `preview` | see below |
+| `properties` | whether the properties are open |
+| `text_size` | in points, zoom included |
+| `failure` | `null`, or the card's title, its right-hand text and its lines, as one array |
 | `message` | the last message in the status bar. It must not time out here |
 | `status` | the other texts in the status bar, left to right: permissions, size, time, link target, then marks, clipboard, sort, `hidden`, filter, tasks, actions, pending keys, position. The VISUAL badge and drag chip are left out |
 | `names` | every name in the current folder's list, in order, after filtering and hiding, scrolled out of view or not |
 | `undo_depth` | how many steps `uu` can take back |
 | `launched` | every program scout would have started so far, as `[program, arguments...]`. A new window's program is `scout`. A file handed to the desktop is `["open-url", URL]` |
+
+`preview` has seven fields. All but `shown` are `null` where they don't apply, and
+always when the preview is hidden.
+
+| Field | Meaning |
+| --- | --- |
+| `shown` | whether the preview is visible |
+| `kind` | `none`, `folder`, `text` (also hex dumps and archive listings), `image` (also PDF pages and video frames) or `info` (the card) |
+| `name` | name of the entry it shows |
+| `page`, `pages` | of a PDF, from 1 |
+| `line` | first visible line of a text or row of a folder, from 1 |
+| `text` | that line, or that row's name |
 
 Names that aren't UTF-8 have U+FFFD where a byte is invalid. Lay the window out
 so that exactly 20 rows fit, since `Ctrl-d` and `PageDown` move by what fits.
@@ -141,7 +185,8 @@ so that exactly 20 rows fit, since `Ctrl-d` and `PageDown` move by what fits.
 
 A script in `keys/` starts from the files in `keys/tree.json` and may add
 `tree`, `config` (the text of scout.conf) and `open` (a path below home; without
-it scout restores its session). Every step must change the state in program A, so
+it scout restores its session). In a file's `text`, `@HOME@` is the home folder
+and `@SH@` a shell. Every step must change the state in program A, so
 that a script can't pass by doing nothing. Write `{"keys": "x", "same": true}`
 where nothing should change.
 
@@ -149,6 +194,8 @@ where nothing should change.
 
 Compares names as bytes, types, permission bits, modification times to the
 nanosecond, sizes, contents, link targets, and which names are hard links of each
-other. It doesn't compare owners, extended attributes, or access, change and birth
-times. With `--since-a SECONDS --since-b SECONDS`, times from then on count as
-"during the run" and equal each other, and so do the dates in trash info files.
+other. It doesn't compare owners, extended attributes, access, change and birth
+times, or sparseness: a file with holes equals one full of zeros. With
+`--since-a SECONDS --since-b SECONDS`, times between then and now count as
+"during the run" and equal each other. So do the dates in trash info files, read
+as UTC, and any other date there is a difference even if both sides have it.

@@ -19,5 +19,14 @@
   {"path": "other/far/deep/big.bin", "bytes": 2000000},
   {"path": "other/two.txt", "text": "over there", "mode": "0640"},
   {"path": "other/same", "same_as": "other/two.txt"},
-  {"path": "other/link", "link": "far"}
+  {"path": "other/link", "link": "far"},
+  {"path": "files/secret", "text": "no", "mode": "0000"},
+  {"path": "files/locked/in.txt", "text": "in"},
+  {"path": "files/locked/", "mode": "0000"},
+  {"path": "files/pipe", "pipe": true},
+  {"path": "files/a/deep/pipe", "pipe": true},
+  {"path": "files/pairs/x", "text": "pair"},
+  {"path": "files/pairs/y", "same_as": "files/pairs/x"},
+  {"path": "files/pairs/in/z", "same_as": "files/pairs/x"},
+  {"path": "files/folder link", "link": "b"}
 ]

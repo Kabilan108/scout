@@ -12,9 +12,9 @@
     "h",
     "<C-f>",
     "e",
-    {"keys": "<Down>", "same": true},
-    {"keys": "<Down>", "same": true},
-    {"keys": "<Up>", "same": true},
+    "<Down>",
+    "<Down>",
+    "<Up>",
     "<CR>"
   ]
 }

@@ -12,8 +12,29 @@ use crate::run::{self, Finished, Program, Report, Workspace};
 use crate::{Options, Result, tree};
 
 /// What a state has to contain, no more and no less. README.md says what each means.
-const FIELDS: [&str; 12] =
-    ["active_tab", "cursor", "folder", "launched", "marks", "message", "mode", "names", "prompt", "status", "tabs", "undo_depth"];
+const FIELDS: [&str; 21] = [
+    "active_tab",
+    "cursor",
+    "failure",
+    "focus",
+    "folder",
+    "header",
+    "launched",
+    "marks",
+    "message",
+    "mode",
+    "names",
+    "picker",
+    "preview",
+    "prompt",
+    "properties",
+    "search",
+    "status",
+    "tabs",
+    "text_size",
+    "title",
+    "undo_depth",
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +63,9 @@ enum Step {
 struct Checked {
     keys: Option<String>,
     editor: Option<Vec<String>>,
+    /// Opens the right-click menu on the row under the cursor.
+    #[serde(default)]
+    menu: bool,
     /// Nothing in the state may change. Every other step must change something, or the script proves nothing.
     #[serde(default)]
     same: bool,
@@ -54,9 +78,12 @@ impl Step {
     /// As the program reads it.
     fn to_json(&self) -> Result<Value> {
         match self {
-            Step::Keys(keys) | Step::Checked(Checked { keys: Some(keys), editor: None, .. }) => Ok(json!({ "keys": keys })),
-            Step::Checked(Checked { keys: None, editor: Some(lines), .. }) => Ok(json!({ "editor": lines })),
-            Step::Checked(_) => Err("a step has either keys or editor".into()),
+            Step::Keys(keys) | Step::Checked(Checked { keys: Some(keys), editor: None, menu: false, .. }) => {
+                Ok(json!({ "keys": keys }))
+            }
+            Step::Checked(Checked { keys: None, editor: Some(lines), menu: false, .. }) => Ok(json!({ "editor": lines })),
+            Step::Checked(Checked { keys: None, editor: None, menu: true, .. }) => Ok(json!({ "menu": true })),
+            Step::Checked(_) => Err("a step has one of keys, editor and menu".into()),
         }
     }
     fn describe(&self) -> String {
@@ -90,10 +117,11 @@ fn check(options: &Options, programs: &[Program; 2], common: &[Item], script: &S
     for (program, name) in programs.iter().zip(["a", "b"]) {
         workspace.prepare()?;
         let mut items: Vec<Item> = common.iter().chain(&script.tree).cloned().collect();
-        // The state file holds absolute paths.
+        // The state file holds absolute paths, and so does the first line of a script.
+        let shell = run::shell()?.to_string_lossy().into_owned();
         let home = workspace.home().to_string_lossy().into_owned();
         for text in items.iter_mut().filter_map(|i| i.text.as_mut()) {
-            *text = text.replace("@HOME@", &home);
+            *text = text.replace("@HOME@", &home).replace("@SH@", &shell);
         }
         fixture::build(&workspace.home(), &items)?;
         if !script.config.is_empty() {
@@ -107,9 +135,9 @@ fn check(options: &Options, programs: &[Program; 2], common: &[Item], script: &S
         let finished = workspace.run(options, program, &arguments)?;
         let states = read_states(&finished, &workspace, script.steps.len()).map_err(|e| format!("program {name}: {e}"))?;
         workspace.set_aside(name)?;
-        runs.push((states, finished.since));
+        runs.push((states, finished.during));
     }
-    let [(a, since_a), (b, since_b)] = runs.as_slice() else { return Err("two runs".into()) };
+    let [(a, during_a), (b, during_b)] = runs.as_slice() else { return Err("two runs".into()) };
 
     let mut out = Vec::new();
     for (i, step) in script.steps.iter().enumerate() {
@@ -133,7 +161,7 @@ fn check(options: &Options, programs: &[Program; 2], common: &[Item], script: &S
             out.push(format!("and {} later steps differ", differing.len() - 1));
         }
     }
-    let files = workspace.differences(("a", *since_a), ("b", *since_b), "home")?;
+    let files = workspace.differences(("a", *during_a), ("b", *during_b), "home")?;
     out.extend(files.into_iter().map(|d| format!("files at the end: {d}")));
     if options.keep {
         workspace.keep();
@@ -143,7 +171,7 @@ fn check(options: &Options, programs: &[Program; 2], common: &[Item], script: &S
 }
 
 fn read_states(finished: &Finished, workspace: &Workspace, steps: usize) -> Result<Vec<Map<String, Value>>> {
-    let since = &tree::stamp(finished.since)[..16];
+    let since = &tree::stamp(finished.during.since)[..16];
     let temporary = format!("{}/", workspace.temporary().display());
     let mut states = Vec::new();
     for line in finished.output.lines() {
@@ -168,6 +196,7 @@ fn normal(value: Value, since: &str, temporary: &str) -> Value {
     match value {
         Value::String(text) => Value::String(without_random_names(&without_times(&text, since), temporary)),
         Value::Array(items) => Value::Array(items.into_iter().map(|v| normal(v, since, temporary)).collect()),
+        Value::Object(fields) => Value::Object(fields.into_iter().map(|(k, v)| (k, normal(v, since, temporary))).collect()),
         other => other,
     }
 }
