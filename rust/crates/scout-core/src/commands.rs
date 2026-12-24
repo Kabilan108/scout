@@ -1,6 +1,7 @@
 //! The command table and default key bindings, as plain data. Owner: C3.
 //! `tests/golden.rs` holds both to what the Qt build has.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 macro_rules! commands {
@@ -230,15 +231,91 @@ pub fn find(name: &str) -> Option<&'static CommandDef> {
 }
 
 /// Splits a command line with shell-like quoting: 'single', "double", \escapes. `#` is an ordinary character.
-pub fn split(_line: &str) -> Vec<String> {
-    todo!("C3")
+pub fn split(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote = None;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        // A backslash at the end of the line stands for itself.
+        let escaped = if c == '\\' && quote != Some('\'') { chars.next_if(|_| true) } else { None };
+        if let Some(next) = escaped {
+            word.get_or_insert_default().push(next);
+        } else if quote == Some(c) {
+            quote = None;
+        } else if quote.is_none() && matches!(c, '\'' | '"') {
+            quote = Some(c);
+            word.get_or_insert_default();
+        } else if quote.is_none() && c.is_whitespace() {
+            words.extend(word.take());
+        } else {
+            word.get_or_insert_default().push(c);
+        }
+    }
+    words.extend(word);
+    words
 }
 
-pub fn quote(_argument: &str) -> String {
-    todo!("C3")
+pub fn quote(argument: &str) -> String {
+    if !argument.is_empty() && !argument.contains(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '\\')) {
+        return argument.to_owned();
+    }
+    format!("'{}'", argument.replace('\'', r"'\''"))
 }
 
 /// `~` and `~/...` under `home`; anything else unchanged.
-pub fn expand_home(_path: &str, _home: &Path) -> PathBuf {
-    todo!("C3")
+pub fn expand_home(path: &str, home: &Path) -> PathBuf {
+    match path.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+            let mut full = home.as_os_str().to_owned();
+            full.push(rest);
+            full.into()
+        }
+        _ => path.into(),
+    }
+}
+
+/// `$HOME`, or `/` without one.
+pub fn home_dir() -> PathBuf {
+    match std::env::var_os("HOME") {
+        Some(home) if !home.is_empty() => Path::new(&home).components().collect(),
+        _ => "/".into(),
+    }
+}
+
+/// The folder an XDG variable names. Relative values don't count, as the specification says.
+pub(crate) fn xdg_dir(value: Option<OsString>, home: &Path, fallback: &str) -> PathBuf {
+    value.map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(fallback))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_command_lines() {
+        assert_eq!(split("cd \"my dir\""), ["cd", "my dir"]);
+        assert_eq!(split("map gw 'cd ~/work'"), ["map", "gw", "cd ~/work"]);
+        let tricky = "it's here";
+        assert_eq!(split(&format!("x {}", quote(tricky)))[1], tricky);
+    }
+
+    #[test]
+    fn home_is_expanded_only_at_the_start() {
+        let home = Path::new("/home/you");
+        assert_eq!(expand_home("~", home), home);
+        assert_eq!(expand_home("~//a", home).as_os_str(), "/home/you//a");
+        for same in ["~you/a", "/a/~", "a", ""] {
+            assert_eq!(expand_home(same, home), Path::new(same));
+        }
+    }
+
+    #[test]
+    fn relative_xdg_folders_are_ignored() {
+        let home = Path::new("/home/you");
+        assert_eq!(xdg_dir(Some("/c".into()), home, ".config"), Path::new("/c"));
+        for value in [None, Some("".into()), Some("c".into())] {
+            assert_eq!(xdg_dir(value, home, ".config"), Path::new("/home/you/.config"));
+        }
+    }
 }

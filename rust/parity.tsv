@@ -1,9 +1,9 @@
 # Qt test	owner	Rust tests that cover it (scout-core:module::tests::name, comma separated), or "n/a: reason"
 fuzzyRanksBasenameAndBoundaries	C2	
-keymapSequencesAndCounts	C3	
-keyEventTokens	C3	
+keymapSequencesAndCounts	C3	scout-core:keymap::tests::sequences_and_counts, scout-core:key_feeds_match_qt
+keyEventTokens	C3	scout-core:keymap::tests::key_press_tokens
 naturalSortAndSizes	C2	
-commandLineSplitting	C3	
+commandLineSplitting	C3	scout-core:commands::tests::splits_command_lines
 clipboardEncoding	C4	
 desktopExecExpansion	C4	
 fileOperations	C1	
@@ -19,7 +19,7 @@ copyPasteRenameCreate	APP
 paletteMarksKeysFromConfig	U1	
 filterFindAndCommands	U1	
 themeSwitchRepaintsColumns	APP	
-textMeetsContrastInEveryTheme	C3	
+textMeetsContrastInEveryTheme	C3	scout-core:theme::tests::text_meets_contrast_in_every_theme
 deleteNeverFollowsSymlinks	C1	
 symlinkAliasCannotCopyIntoItself	C1	
 renamesNeverReplace	C1	
@@ -55,10 +55,10 @@ portalOptionsAndResults	C6
 goKeysAndRemovedBindings	APP	
 zoomIsRememberedAndReset	APP	
 tabsRestoredOnlyWithoutAPath	U4	
-defaultBindingsNeverShadowEachOther	C3	
-configCheckFindsErrorsAndOverrides	C3	
+defaultBindingsNeverShadowEachOther	C3	scout-core:keymap::tests::default_bindings_never_shadow_each_other
+configCheckFindsErrorsAndOverrides	C3	scout-core:config::tests::finds_errors_and_overrides, scout-core:config::tests::check_prints_a_report_and_a_status
 configErrorsReachStatusBarAndLog	APP	
-configChecksActionsAndMenus	C3	
+configChecksActionsAndMenus	C3	scout-core:config::tests::checks_actions_and_menus, scout-core:actions::tests::options_end_where_the_program_starts
 contextMenuFollowsTheConfig	U5	
 actionIconsKeepTheirColors	C5	
 actionsRunOnTheSelection	U5	
