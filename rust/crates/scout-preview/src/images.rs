@@ -1,21 +1,18 @@
-//! Still pictures, drawn no larger than the pane needs.
+//! Pictures, drawn no larger than the pane needs.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageFormat};
 use rune::image::native_svg::svg_rgba_with_size_and_limits;
 use rune::{
     ImageLimits, RasterFormat, SvgRasterOptions, downsample_rgba, probe_raster_with_format, raster_rgba_contain,
     svg_rgba_with_options,
 };
 use scout_core::Cancel;
-use tiff::ColorType;
-use tiff::decoder::{Decoder, DecodingResult};
-use tiff::tags::Tag;
 
-use crate::{Frame, animation, read_file, worker};
+use crate::{Frame, animation, jpeg, raster, read_file, worker};
 
 pub const UNSUPPORTED: &str = "Unsupported image format";
 pub const UNREADABLE: &str = "Unable to read image data";
@@ -23,10 +20,10 @@ const NOT_OPENED: &str = "File not found";
 
 /// The largest file read whole, to decode from memory.
 const MOST_ENCODED: u64 = 256 * 1024 * 1024;
-/// What a decoder may hold when it can't scale while it reads. A 100-megapixel RGBA image takes 400 MB.
-const MOST_DECODED: u64 = 512 * 1024 * 1024;
-const MOST_PIXELS: u64 = 200_000_000;
-const MOST_SIDE: u32 = 65_535;
+/// What decoding may take besides the file itself.
+pub const MOST_DECODED: u64 = 512 * 1024 * 1024;
+pub const MOST_PIXELS: u64 = 200_000_000;
+pub const MOST_SIDE: u32 = 65_535;
 
 /// The types drawn here.
 const DRAWN: [&str; 19] = [
@@ -145,9 +142,18 @@ impl Loaded {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Format {
-    Rune,
+    Jpeg,
+    Png,
+    Gif,
+    Webp,
+    Bmp,
+    Ico,
     Icns,
+    Avif,
+    Heif,
+    Jxl,
     Svg,
+    /// One the `image` crate decodes.
     Other(ImageFormat),
 }
 
@@ -174,17 +180,25 @@ fn sniff(bytes: &[u8], mime: &str) -> Option<Format> {
     if bytes.starts_with(b"icns") {
         return Some(Format::Icns);
     }
-    let brand = bytes.get(4..12).is_some_and(|b| b.starts_with(b"ftyp") || b == b"JXL \r\n\x87\n");
-    if brand || bytes.starts_with(&[0xFF, 0x0A]) {
-        return Some(Format::Rune);
+    if bytes.get(4..8) == Some(b"ftyp") {
+        let brands = bytes.get(8..32).unwrap_or_default();
+        let avif = brands.as_chunks::<4>().0.iter().any(|brand| matches!(brand, b"avif" | b"avis"));
+        return Some(if avif { Format::Avif } else { Format::Heif });
+    }
+    if bytes.get(4..12) == Some(b"JXL \r\n\x87\n") || bytes.starts_with(&[0xFF, 0x0A]) {
+        return Some(Format::Jxl);
     }
     match image::guess_format(bytes) {
-        Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Bmp | ImageFormat::Ico) => {
-            Some(Format::Rune)
-        }
+        Ok(ImageFormat::Png) => Some(Format::Png),
+        Ok(ImageFormat::Jpeg) => Some(Format::Jpeg),
+        Ok(ImageFormat::Gif) => Some(Format::Gif),
+        Ok(ImageFormat::WebP) => Some(Format::Webp),
+        Ok(ImageFormat::Bmp) => Some(Format::Bmp),
+        Ok(ImageFormat::Ico) => Some(Format::Ico),
         Ok(format @ (ImageFormat::Tiff | ImageFormat::Pnm | ImageFormat::Qoi | ImageFormat::Hdr)) => Some(Format::Other(format)),
-        _ if bytes.starts_with(&[0, 0, 2, 0]) => Some(Format::Rune),
+        // Most start like a cursor file.
         _ if mime == TGA => Some(Format::Other(ImageFormat::Tga)),
+        _ if bytes.starts_with(&[0, 0, 2, 0]) => Some(Format::Ico),
         _ if mime.starts_with("image/svg+xml") => Some(Format::Svg),
         // Action icons come without a type.
         _ if mime.is_empty() && (bytes.starts_with(&[0x1F, 0x8B]) || contains(bytes, b"<svg")) => Some(Format::Svg),
@@ -206,27 +220,24 @@ pub fn load(
     early: &mut dyn FnMut(Loaded),
 ) -> Option<Result<Loaded, String>> {
     let bytes = match read_file(path, MOST_ENCODED, cancel)? {
-        Ok(Some(bytes)) => Arc::<[u8]>::from(bytes),
+        Ok(Some(bytes)) => bytes,
         Ok(None) => return Some(Err(UNREADABLE.into())),
         Err(_) => return Some(Err(NOT_OPENED.into())),
     };
     let Some(format) = sniff(&bytes, mime) else { return Some(Err(UNSUPPORTED.into())) };
-    if format == Format::Rune
-        && let Some(result) = animation::load(&bytes, target, cancel, early)
-    {
-        return result.map(|loaded| loaded.map_err(|()| UNREADABLE.into()));
-    }
-    let decoded = worker::run(cancel, move || decode(&bytes, format, Fit::Pane(target), font))?;
-    Some(decoded.flatten().ok_or_else(|| UNREADABLE.into()))
+    let decoded = decode(bytes, format, Fit::Pane(target), font, cancel, early)?;
+    Some(decoded.ok_or_else(|| UNREADABLE.into()))
 }
 
 /// Pixels a helper program printed as PNG, at the size it chose.
 pub fn decode_png(bytes: Vec<u8>, cancel: &Cancel) -> Option<Option<Frame>> {
-    let decoded = worker::run(cancel, move || {
-        let (width, height, rgba) = raster_rgba_contain(&bytes, MOST_SIDE, MOST_SIDE, limits()).ok()?;
+    // The longest side asked for, squared, with room to spare.
+    const MOST: u64 = 4096 * 4096;
+    let decoded = worker::run(cancel, worker::SMALL, &mut |_| {}, move |_| {
+        let (width, height, rgba) = raster_rgba_contain(&bytes, 4096, 4096, ImageLimits::new().with_max_pixels(MOST)).ok()?;
         Some(frame(width, height, rgba))
     })?;
-    Some(decoded.flatten())
+    Some(decoded)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -259,27 +270,84 @@ pub fn frame(width: u32, height: u32, rgba: Vec<u8>) -> Frame {
     Frame { rgba: rgba.into(), width, height, delay_ms: 0 }
 }
 
-fn decode(bytes: &[u8], format: Format, fit: Fit, font: Option<Arc<[u8]>>) -> Option<Loaded> {
-    match format {
-        Format::Svg => decode_svg(bytes, fit, font),
-        Format::Other(format) => decode_other(bytes, format, fit),
-        Format::Rune | Format::Icns => {
-            let first_icon = first_icon(bytes);
-            let bytes = first_icon.as_deref().unwrap_or(bytes);
-            let side = fit.raster_side();
-            let Ok((width, height, rgba)) = raster_rgba_contain(bytes, side, side, limits()) else {
-                // Rune refuses a photo that was cut short. This decoder draws the part that's there.
-                return bytes.starts_with(&[0xFF, 0xD8]).then(|| decode_other(bytes, ImageFormat::Jpeg, fit)).flatten();
-            };
-            let original = match probe_raster_with_format(bytes, limits()) {
-                // An AVIF's rotation is part of its stated size. Other formats keep theirs in metadata.
-                Ok((info, RasterFormat::Avif)) => Some(info.upright_size.unwrap_or(info.encoded_size)),
-                Ok((info, _)) => Some(info.encoded_size),
-                Err(_) => None,
-            };
-            Some(Loaded::still(frame(width, height, rgba), original.map(|[w, h]| (w, h))))
-        }
+/// `None` once cancelled, `Some(None)` for a picture that can't be decoded within the limits.
+fn decode(
+    bytes: Arc<[u8]>,
+    format: Format,
+    fit: Fit,
+    font: Option<Arc<[u8]>>,
+    cancel: &Cancel,
+    early: &mut dyn FnMut(Loaded),
+) -> Option<Option<Loaded>> {
+    let size = stated_size(&bytes);
+    let need = decoding_bytes(&bytes, format, size);
+    if need > MOST_DECODED {
+        return Some(None);
     }
+    let inner = cancel.clone();
+    worker::run(cancel, need + bytes.len() as u64, early, move |early| {
+        let side = fit.raster_side();
+        match format {
+            Format::Svg => decode_svg(&bytes, fit, font),
+            Format::Other(format) => raster::other(&bytes, format, side, &inner),
+            Format::Jxl => raster::jxl(&bytes, side, size, &inner),
+            Format::Jpeg => jpeg::decode(&bytes, side, &inner)
+                .or_else(|| Some(Loaded::still(raster::rune_cancellable(&bytes, side, &inner)?, size))),
+            Format::Png => Some(Loaded::still(raster::rune_cancellable(&bytes, side, &inner)?, size)),
+            Format::Icns => {
+                // They stay small, and nothing else tells the size.
+                let (width, height, rgba) = raster_rgba_contain(&bytes, 4096, 4096, limits()).ok()?;
+                Some(Loaded::still(shrink(width, height, &rgba, side)?, Some((width, height))))
+            }
+            Format::Ico => {
+                let first = first_icon(&bytes);
+                let bytes = first.as_deref().unwrap_or(&bytes);
+                contain(bytes, side, stated_size(bytes))
+            }
+            Format::Gif | Format::Webp => match animation::load(&bytes, side, &inner, early) {
+                Some(animated) => animated,
+                None => contain(&bytes, side, size),
+            },
+            Format::Bmp | Format::Avif | Format::Heif => contain(&bytes, side, size),
+        }
+    })
+}
+
+fn contain(bytes: &[u8], side: u32, size: Option<(u32, u32)>) -> Option<Loaded> {
+    let (width, height, rgba) = raster_rgba_contain(bytes, side, side, limits()).ok()?;
+    Some(Loaded::still(frame(width, height, rgba), size))
+}
+
+/// The size the file gives for itself.
+pub fn stated_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    // Without `limits`' cap on memory: decoders that scale while they read need far less than a whole picture.
+    let limits = ImageLimits::new().with_max_source_side(MOST_SIDE).with_max_source_pixels(MOST_PIXELS);
+    let (info, format) = probe_raster_with_format(bytes, limits).ok()?;
+    // An AVIF's rotation is part of its stated size. Other formats keep theirs in metadata.
+    let upright = info.upright_size.filter(|_| format == RasterFormat::Avif);
+    let [width, height] = upright.unwrap_or(info.encoded_size);
+    Some((width, height))
+}
+
+/// What decoding takes besides the file, measured for each format with room to spare.
+fn decoding_bytes(bytes: &[u8], format: Format, size: Option<(u32, u32)>) -> u64 {
+    let pixels = size.map_or(0, |(width, height)| u64::from(width) * u64::from(height));
+    let each = match format {
+        Format::Jpeg if jpeg::is_progressive(bytes) => 7,
+        Format::Png if bytes.get(28) != Some(&0) => 8,
+        // Scaled while they are read.
+        Format::Jpeg | Format::Png => return worker::SMALL / 2,
+        Format::Gif | Format::Webp => {
+            return animation::decoding_bytes(size).max(pixels * 9);
+        }
+        Format::Bmp | Format::Heif => 9,
+        Format::Avif => 12,
+        // Up to 1024 pixels a side.
+        Format::Ico | Format::Icns => return worker::SMALL / 2,
+        Format::Svg => return MOST_DECODED / 2,
+        Format::Jxl | Format::Other(_) => return MOST_DECODED,
+    };
+    pixels * each + worker::SMALL / 4
 }
 
 /// An icon file cut down to its first picture, the one shown, since Rune would pick the best.
@@ -315,94 +383,13 @@ fn decode_svg(bytes: &[u8], fit: Fit, font: Option<Arc<[u8]>>) -> Option<Loaded>
     Some(Loaded::still(frame(w, h, rgba), Some((width as u32, height as u32))))
 }
 
-fn decode_other(bytes: &[u8], format: ImageFormat, fit: Fit) -> Option<Loaded> {
-    if format == ImageFormat::Tiff
-        && let Some(palette) = decode_palette_tiff(bytes, fit)
-    {
-        return Some(palette);
+pub fn upright(small: Frame, orientation: Orientation) -> Option<Frame> {
+    if orientation == Orientation::NoTransforms {
+        return Some(small);
     }
-    let mut reader = ImageReader::with_format(std::io::Cursor::new(bytes), format);
-    let mut allowed = image::Limits::default();
-    allowed.max_image_width = Some(MOST_SIDE);
-    allowed.max_image_height = Some(MOST_SIDE);
-    allowed.max_alloc = Some(MOST_DECODED);
-    reader.limits(allowed);
-    let mut decoder = reader.into_decoder().ok()?;
-    let original = decoder.dimensions();
-    if u64::from(original.0) * u64::from(original.1) > MOST_DECODED / 4 {
-        return None;
-    }
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let rgba = DynamicImage::from_decoder(decoder).ok()?.into_rgba8();
-    upright(rgba, orientation, original, fit)
-}
-
-/// The `tiff` crate, which `image` uses too, has no palettes. Called grey, the same file reads as its color numbers.
-fn decode_palette_tiff(bytes: &[u8], fit: Fit) -> Option<Loaded> {
-    let mut allowed = tiff::decoder::Limits::default();
-    allowed.decoding_buffer_size = MOST_DECODED as usize / 4;
-    allowed.intermediate_buffer_size = MOST_DECODED as usize / 4;
-    let grey = palette_called_grey(bytes)?;
-    let mut decoder = Decoder::new(std::io::Cursor::new(grey)).ok()?.with_limits(allowed);
-    let ColorType::Gray(bits @ (1 | 2 | 4 | 8)) = decoder.colortype().ok()? else { return None };
-    let (width, height) = decoder.dimensions().ok()?;
-    if u64::from(width) * u64::from(height) > MOST_DECODED / 4 {
-        return None;
-    }
-    let turned = decoder.find_tag(Tag::Orientation).ok()?.and_then(|value| value.into_u16().ok());
-    let colors = decoder.get_tag_u16_vec(Tag::ColorMap).ok()?;
-    let DecodingResult::U8(indices) = decoder.read_image().ok()? else { return None };
-
-    let (reds, rest) = colors.split_at_checked(1 << bits)?;
-    let (greens, blues) = rest.split_at_checked(1 << bits)?;
-    let row_bytes = (width as usize * usize::from(bits)).div_ceil(8);
-    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
-    for row in indices.chunks_exact(row_bytes).take(height as usize) {
-        for x in 0..width as usize {
-            let bit = x * usize::from(bits);
-            let shift = 8 - usize::from(bits) - bit % 8;
-            let index = usize::from(row[bit / 8] >> shift) & ((1 << bits) - 1);
-            rgba.extend([reds, greens, blues].map(|c| c.get(index).map_or(0, |value| (value >> 8) as u8)));
-            rgba.push(255);
-        }
-    }
-    let orientation = turned.and_then(|value| Orientation::from_exif(u8::try_from(value).ok()?));
-    let picture = image::RgbaImage::from_raw(width, height, rgba)?;
-    upright(picture, orientation.unwrap_or(Orientation::NoTransforms), (width, height), fit)
-}
-
-/// The file with its first picture's photometric interpretation changed, or `None` when that isn't a palette.
-fn palette_called_grey(bytes: &[u8]) -> Option<Vec<u8>> {
-    const PALETTE: u16 = 3;
-    const BLACK_IS_ZERO: u16 = 1;
-    let little = bytes.starts_with(b"II*\0");
-    if !little && !bytes.starts_with(b"MM\0*") {
-        return None;
-    }
-    let short = |at: usize| {
-        let pair = bytes.get(at..at.checked_add(2)?)?.try_into().ok()?;
-        Some(if little { u16::from_le_bytes(pair) } else { u16::from_be_bytes(pair) })
-    };
-    let (low, high) = if little { (4, 6) } else { (6, 4) };
-    let directory = usize::from(short(high)?) << 16 | usize::from(short(low)?);
-    let entries = usize::from(short(directory)?);
-    let entry =
-        (0..entries).map(|i| directory + 2 + i * 12).find(|&at| short(at) == Some(Tag::PhotometricInterpretation.to_u16()))?;
-    if short(entry + 8)? != PALETTE {
-        return None;
-    }
-    let mut grey = bytes.to_vec();
-    let value = if little { BLACK_IS_ZERO.to_le_bytes() } else { BLACK_IS_ZERO.to_be_bytes() };
-    grey[entry + 8..entry + 10].copy_from_slice(&value);
-    Some(grey)
-}
-
-/// Shrinks first, so that only the small picture is turned.
-fn upright(rgba: image::RgbaImage, orientation: Orientation, original: (u32, u32), fit: Fit) -> Option<Loaded> {
-    let small = shrink(rgba.width(), rgba.height(), rgba.into_raw(), fit.raster_side())?;
-    let mut upright = DynamicImage::ImageRgba8(image::RgbaImage::from_raw(small.width, small.height, small.rgba.to_vec())?);
-    upright.apply_orientation(orientation);
-    Some(Loaded::still(frame(upright.width(), upright.height(), upright.into_rgba8().into_raw()), Some(original)))
+    let mut image = DynamicImage::ImageRgba8(image::RgbaImage::from_raw(small.width, small.height, small.rgba.to_vec())?);
+    image.apply_orientation(orientation);
+    Some(frame(image.width(), image.height(), image.into_rgba8().into_raw()))
 }
 
 /// The size `width × height` takes within a square, without growing.
@@ -415,9 +402,9 @@ pub fn contained(width: u32, height: u32, side: u32) -> (u32, u32) {
     (scaled(width), scaled(height))
 }
 
-pub fn shrink(width: u32, height: u32, rgba: Vec<u8>, side: u32) -> Option<Frame> {
+pub fn shrink(width: u32, height: u32, rgba: &[u8], side: u32) -> Option<Frame> {
     let (w, h) = contained(width, height, side);
-    let rgba = if (w, h) == (width, height) { rgba } else { downsample_rgba(width, height, &rgba, w, h).ok()? };
+    let rgba = if (w, h) == (width, height) { rgba.to_vec() } else { downsample_rgba(width, height, rgba, w, h).ok()? };
     Some(frame(w, h, rgba))
 }
 
@@ -425,7 +412,7 @@ pub fn icon(path: &Path, size: u32, ink: [u8; 3]) -> Option<Frame> {
     let bytes = read_file(path, MOST_ENCODED, &Cancel::default())?.ok()??;
     let format = sniff(&bytes, "")?;
     let size = size.max(1);
-    let decoded = worker::run(&Cancel::default(), move || decode(&bytes, format, Fit::Square(size), None))?.flatten()?;
+    let decoded = decode(bytes, format, Fit::Square(size), None, &Cancel::default(), &mut |_| {})??;
     let small = decoded.frames.into_iter().next()?;
     let (width, height) = (small.width, small.height);
     let mut rgba = if width.max(height) < size {
@@ -434,7 +421,7 @@ pub fn icon(path: &Path, size: u32, ink: [u8; 3]) -> Option<Frame> {
         image::RgbaImage::from_raw(width, height, small.rgba.to_vec())?
     };
     if is_single_grey(rgba.as_raw()) {
-        for pixel in rgba.pixels_mut() {
+        for pixel in rgba.pixels_mut().filter(|pixel| pixel.0[3] > 0) {
             pixel.0[..3].copy_from_slice(&ink);
         }
     }

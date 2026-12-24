@@ -12,16 +12,20 @@ rune-codecs = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a3
 rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 rune-kit.workspace = true
 rune-webp = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
-image = { version = "0.25", default-features = false, features = ["hdr", "jpeg", "pnm", "qoi", "tga", "tiff"] }
+image = { version = "0.25", default-features = false, features = ["hdr", "pnm", "qoi", "tga", "tiff"] }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-concatenated", "tzdb-zoneinfo"] }
 libc = "0.2"
-rustix = { version = "1", features = ["event", "fs", "process"] }
+rustix = { version = "1", features = ["event", "fs"] }
+jxl-oxide = { version = "0.12", default-features = false }
 tiff = "0.11"
+zune-core = "0.5"
+zune-jpeg = "0.5"
 
 [build-dependencies]
 pkg-config = "0.3"
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 serde_json.workspace = true
 tempfile.workspace = true
 

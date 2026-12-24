@@ -1,7 +1,8 @@
 //! `load [--text] FILE...`: what the preview pane gets for each file, and how long it took.
+//! `load --hold FILE...`: selects each for 40 ms, as a held key does, and times the last.
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use scout_core::Cancel;
 use scout_core::entry::FileEntry;
@@ -26,20 +27,51 @@ fn picture(image: &ImagePreview) -> String {
     )
 }
 
+fn entry(path: PathBuf) -> std::io::Result<FileEntry> {
+    let meta = path.metadata()?;
+    let name = path.file_name().unwrap_or_default().to_owned();
+    Ok(FileEntry { name, is_regular: meta.is_file(), size: meta.len(), path, ..FileEntry::default() })
+}
+
+const PANE: PreviewOptions = PreviewOptions { width: 600, height: 400, font: None };
+
+fn hold(paths: Vec<PathBuf>) -> std::io::Result<()> {
+    let entries = paths.into_iter().map(entry).collect::<Result<Vec<_>, _>>()?;
+    let Some((last, passed)) = entries.split_last() else { return Ok(()) };
+    std::thread::scope(|scope| {
+        for file in passed {
+            let cancel = Cancel::default();
+            let loading = cancel.clone();
+            scope.spawn(move || load(file, 1, None, &PANE, &loading));
+            std::thread::sleep(Duration::from_millis(40));
+            cancel.cancel();
+        }
+        let started = Instant::now();
+        let shown = load(last, 1, None, &PANE, &Cancel::default()).is_some();
+        println!(
+            "{} after {}: {:.0} ms, shown={shown}",
+            last.name.display(),
+            passed.len(),
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+    });
+    Ok(())
+}
+
 fn main() -> std::io::Result<()> {
     let mut whole_text = false;
-    for argument in std::env::args_os().skip(1) {
+    let mut arguments = std::env::args_os().skip(1).peekable();
+    if arguments.next_if(|argument| argument == "--hold").is_some() {
+        return hold(arguments.map(PathBuf::from).collect());
+    }
+    for argument in arguments {
         if argument == "--text" {
             whole_text = true;
             continue;
         }
-        let path = PathBuf::from(argument).canonicalize()?;
-        let meta = path.metadata()?;
-        let name = path.file_name().unwrap_or_default().to_owned();
-        let entry = FileEntry { name, is_regular: meta.is_file(), size: meta.len(), path, ..FileEntry::default() };
-        let options = PreviewOptions { width: 600, height: 400, font: None };
+        let entry = entry(PathBuf::from(argument).canonicalize()?)?;
         let started = Instant::now();
-        let preview = load(&entry, 1, None, &options, &Cancel::default());
+        let preview = load(&entry, 1, None, &PANE, &Cancel::default());
         let took = started.elapsed().as_secs_f64() * 1000.0;
         let shown = match preview {
             Some(Preview::Text(text)) if whole_text => {

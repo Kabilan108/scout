@@ -5,6 +5,7 @@ use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use scout_core::Cancel;
@@ -12,13 +13,21 @@ use scout_core::Cancel;
 use crate::worker::POLL;
 
 /// More than the largest page or still we ask for.
-const MOST_OUTPUT: usize = 128 * 1024 * 1024;
+pub const MOST_OUTPUT: usize = 64 * 1024 * 1024;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Helpers {
     pub pdftoppm: Option<PathBuf>,
     pub pdfinfo: Option<PathBuf>,
     pub ffmpegthumbnailer: Option<PathBuf>,
+    /// How long each may run.
+    pub time_limit: Duration,
+}
+
+impl Default for Helpers {
+    fn default() -> Self {
+        Self { pdftoppm: None, pdfinfo: None, ffmpegthumbnailer: None, time_limit: Duration::from_secs(20) }
+    }
 }
 
 impl Helpers {
@@ -28,12 +37,22 @@ impl Helpers {
 
     pub fn on(path: &OsStr) -> Self {
         let find = |name: &str| std::env::split_paths(path).map(|dir| dir.join(name)).find(|program| is_program(program));
-        Self { pdftoppm: find("pdftoppm"), pdfinfo: find("pdfinfo"), ffmpegthumbnailer: find("ffmpegthumbnailer") }
+        Self {
+            pdftoppm: find("pdftoppm"),
+            pdfinfo: find("pdfinfo"),
+            ffmpegthumbnailer: find("ffmpegthumbnailer"),
+            ..Self::default()
+        }
     }
 }
 
 fn is_program(path: &Path) -> bool {
     path.is_absolute() && path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+/// A path no program takes for an option, or for standard input as "-" would be.
+pub fn file_argument(path: &Path) -> OsString {
+    if path.is_absolute() { path.into() } else { Path::new(".").join(path).into() }
 }
 
 struct Running(Child);
@@ -46,8 +65,9 @@ impl Drop for Running {
     }
 }
 
-/// What the program printed. `None` once cancelled, `Some(None)` when it failed.
-pub fn run(program: &Path, args: &[OsString], cancel: &Cancel) -> Option<Option<Vec<u8>>> {
+/// What the program printed. `None` once cancelled, `Some(None)` when it failed, took too long or was `unwanted`.
+pub fn run(program: &Path, args: &[OsString], limit: Duration, cancel: &Cancel, unwanted: &Cancel) -> Option<Option<Vec<u8>>> {
+    let started = Instant::now();
     if cancel.is_cancelled() {
         return None;
     }
@@ -56,12 +76,16 @@ pub fn run(program: &Path, args: &[OsString], cancel: &Cancel) -> Option<Option<
     let mut running = Running(child);
     let Some(mut stdout) = running.0.stdout.take() else { return Some(None) };
 
+    let given_up = || unwanted.is_cancelled() || started.elapsed() >= limit;
     let wait = Timespec { tv_sec: 0, tv_nsec: POLL.as_nanos() as i64 };
     let mut output = Vec::new();
     let mut chunk = vec![0; 64 * 1024];
     loop {
         if cancel.is_cancelled() {
             return None;
+        }
+        if given_up() {
+            return Some(None);
         }
         match poll(&mut [PollFd::new(&stdout, PollFlags::IN)], Some(&wait)) {
             Ok(0) | Err(rustix::io::Errno::INTR) => continue,
@@ -70,7 +94,7 @@ pub fn run(program: &Path, args: &[OsString], cancel: &Cancel) -> Option<Option<
         }
         match stdout.read(&mut chunk) {
             Ok(0) => break,
-            Ok(_) if output.len() >= MOST_OUTPUT => return Some(None),
+            Ok(n) if output.len() + n > MOST_OUTPUT => return Some(None),
             Ok(n) => output.extend_from_slice(&chunk[..n]),
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => return Some(None),
@@ -80,6 +104,7 @@ pub fn run(program: &Path, args: &[OsString], cancel: &Cancel) -> Option<Option<
         match running.0.try_wait() {
             Ok(Some(status)) => return Some(status.success().then_some(output)),
             Ok(None) if cancel.is_cancelled() => return None,
+            Ok(None) if given_up() => return Some(None),
             Ok(None) => std::thread::sleep(POLL / 10),
             Err(_) => return Some(None),
         }

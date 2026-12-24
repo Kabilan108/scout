@@ -1,25 +1,67 @@
 //! Lists archives through libarchive.
 
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::marker::PhantomData;
 use std::path::Path;
 use std::ptr;
+use std::time::{Duration, Instant};
 
-use scout_core::Cancel;
 use scout_core::entry::human_size;
+use scout_core::{Cancel, os_message};
 
 const MOST_ENTRIES: usize = 2000;
 
+/// How far a listing goes: names behind compressed contents can only be reached by unpacking those.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub time: Duration,
+    pub unpacked: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { time: Duration::from_secs(10), unpacked: 8 << 30 }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stopped {
+    Cancelled,
+    Late,
+    Large,
+}
+
+/// When to stop reading.
+#[derive(Clone)]
+struct Until {
+    cancel: Cancel,
+    started: Instant,
+    limits: Limits,
+}
+
+impl Until {
+    fn stopped(&self, unpacked: u64) -> Option<Stopped> {
+        if self.cancel.is_cancelled() {
+            Some(Stopped::Cancelled)
+        } else if self.started.elapsed() >= self.limits.time {
+            Some(Stopped::Late)
+        } else {
+            (unpacked > self.limits.unpacked).then_some(Stopped::Large)
+        }
+    }
+}
+
 /// The listing's text. `None` once cancelled.
-pub fn list(path: &Path, cancel: &Cancel) -> Option<String> {
+pub fn list(path: &Path, limits: Limits, cancel: &Cancel) -> Option<String> {
     let file = match crate::open_regular(path) {
         Ok(file) => file,
         Err(_) => return Some(format!("could not read archive: Failed to open '{}'", path.display())),
     };
+    let until = Until { cancel: cancel.clone(), started: Instant::now(), limits };
     let _utf8 = Utf8Names::enter();
-    let mut archive = match Archive::open(file, cancel) {
+    let mut archive = match Archive::open(file, until.clone()) {
         Ok(archive) => archive,
         Err(_) if cancel.is_cancelled() => return None,
         Err(message) => return Some(format!("could not read archive: {message}")),
@@ -35,16 +77,26 @@ pub fn list(path: &Path, cancel: &Cancel) -> Option<String> {
         total = total.saturating_add(entry.size);
         let size = if entry.is_dir { String::new() } else { shown_size(entry.size) };
         lines.push(format!("{size:>8}  {}", entry.name));
-        archive.skip_contents(cancel);
-        if cancel.is_cancelled() {
-            return None;
+        archive.skip_contents();
+        if until.stopped(archive.unpacked).is_some() {
+            break;
         }
     }
-    if cancel.is_cancelled() {
-        return None;
+    let count = lines.len();
+    match until.stopped(archive.unpacked) {
+        Some(Stopped::Cancelled) => return None,
+        Some(stopped) if !truncated => {
+            truncated = true;
+            let reason = match stopped {
+                Stopped::Large => format!("more than {} to unpack", human_size(limits.unpacked)),
+                _ => format!("reading it takes over {} seconds", limits.time.as_secs()),
+            };
+            lines.extend([String::new(), format!("listing cut short: {reason}")]);
+        }
+        _ => {}
     }
     let first = if truncated { "first " } else { "" };
-    Some(format!("{first}{} entries · {} unpacked\n\n{}", lines.len(), shown_size(total), lines.join("\n")))
+    Some(format!("{first}{count} entries · {} unpacked\n\n{}", shown_size(total), lines.join("\n")))
 }
 
 fn shown_size(size: i64) -> String {
@@ -62,25 +114,30 @@ struct Source {
     file: File,
     length: u64,
     buffer: Vec<u8>,
-    cancel: Cancel,
+    until: Until,
 }
 
 struct Archive {
     raw: *mut ffi::archive,
     /// From `Box::into_raw`: libarchive holds the same pointer.
     source: *mut Source,
+    until: Until,
+    /// By [`Archive::skip_contents`].
+    unpacked: u64,
+    /// The current entry's size, which a zip written to a pipe gives only after the contents.
+    size_known: bool,
 }
 
 #[allow(unsafe_code)]
 impl Archive {
-    fn open(file: File, cancel: &Cancel) -> Result<Self, String> {
+    fn open(file: File, until: Until) -> Result<Self, String> {
         let length = file.metadata().map_or(0, |meta| meta.len());
-        let source = Box::into_raw(Box::new(Source { file, length, buffer: vec![0; 1 << 16], cancel: cancel.clone() }));
+        let source = Box::into_raw(Box::new(Source { file, length, buffer: vec![0; 1 << 16], until: until.clone() }));
         // SAFETY: `raw` is checked before use and freed once, in Drop, which also frees `source` after it.
         // The callbacks match libarchive's prototypes and get `source`, which outlives `raw`.
         unsafe {
             let raw = ffi::archive_read_new();
-            let archive = Self { raw, source };
+            let archive = Self { raw, source, until, unpacked: 0, size_known: false };
             if raw.is_null() {
                 return Err("out of memory".into());
             }
@@ -107,6 +164,7 @@ impl Archive {
             if ffi::archive_read_next_header(self.raw, &mut entry) != ffi::ARCHIVE_OK {
                 return None;
             }
+            self.size_known = ffi::archive_entry_size_is_set(entry) != 0;
             let name = text(ffi::archive_entry_pathname_utf8(entry)).or_else(|| text(ffi::archive_entry_pathname(entry)));
             Some(Entry {
                 name: name.unwrap_or_default(),
@@ -116,19 +174,24 @@ impl Archive {
         }
     }
 
-    fn skip_contents(&mut self, cancel: &Cancel) {
-        // SAFETY: `raw` is live, and the block it lends is not looked at.
+    /// Contents that must be unpacked to get past them are unpacked in blocks, with a look at the limits after
+    /// each. libarchive would do the same in one call.
+    fn skip_contents(&mut self) {
+        // SAFETY: `raw` is live with an entry's header read, so `format` and the entry count are set, and
+        // the block it lends is not looked at.
         unsafe {
-            // The last filter is the file itself. Seekable contents are skipped at once; compressed
-            // ones have to be unpacked, however much that is, so watch for a cancel on the way.
-            if ffi::archive_filter_count(self.raw) > 1 {
-                let (mut block, mut size, mut offset) = (ptr::null(), 0, 0);
-                while !cancel.is_cancelled()
-                    && ffi::archive_read_data_block(self.raw, &mut block, &mut size, &mut offset) == ffi::ARCHIVE_OK
-                {
-                }
-            } else {
+            // The last filter is the file itself.
+            let compressed = ffi::archive_filter_count(self.raw) > 1;
+            let solid = ffi::archive_format(self.raw) & ffi::ARCHIVE_FORMAT_BASE_MASK == ffi::ARCHIVE_FORMAT_7ZIP;
+            if !compressed && !solid && self.size_known {
                 ffi::archive_read_data_skip(self.raw);
+                return;
+            }
+            let (mut block, mut size, mut offset) = (ptr::null(), 0, 0);
+            while self.until.stopped(self.unpacked).is_none()
+                && ffi::archive_read_data_block(self.raw, &mut block, &mut size, &mut offset) == ffi::ARCHIVE_OK
+            {
+                self.unpacked = self.unpacked.saturating_add(size as u64);
             }
         }
     }
@@ -158,10 +221,10 @@ unsafe fn text(string: *const c_char) -> Option<String> {
 /// libarchive calls it with the `Source` given to `archive_read_set_callback_data`, on the thread that is inside
 /// one of its functions, so nothing else holds a reference.
 #[allow(unsafe_code)]
-unsafe extern "C" fn read(_: *mut ffi::archive, data: *mut c_void, block: *mut *const c_void) -> ffi::la_ssize_t {
+unsafe extern "C" fn read(archive: *mut ffi::archive, data: *mut c_void, block: *mut *const c_void) -> ffi::la_ssize_t {
     // SAFETY: see above. `block` points at libarchive's own variable.
     let source = unsafe { &mut *data.cast::<Source>() };
-    if source.cancel.is_cancelled() {
+    if source.until.stopped(0).is_some() {
         return ffi::ARCHIVE_FATAL as ffi::la_ssize_t;
     }
     loop {
@@ -172,7 +235,12 @@ unsafe extern "C" fn read(_: *mut ffi::archive, data: *mut c_void, block: *mut *
                 return n as ffi::la_ssize_t;
             }
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(_) => return ffi::ARCHIVE_FATAL as ffi::la_ssize_t,
+            Err(error) => {
+                let message = CString::new(os_message(&error)).unwrap_or_default();
+                // SAFETY: `archive` is the live archive this is called for, and the format takes one C string.
+                unsafe { ffi::archive_set_error(archive, error.raw_os_error().unwrap_or(-1), c"%s".as_ptr(), message.as_ptr()) };
+                return ffi::ARCHIVE_FATAL as ffi::la_ssize_t;
+            }
         }
     }
 }
@@ -183,6 +251,9 @@ unsafe extern "C" fn read(_: *mut ffi::archive, data: *mut c_void, block: *mut *
 unsafe extern "C" fn skip(_: *mut ffi::archive, data: *mut c_void, request: i64) -> i64 {
     // SAFETY: as in `read`.
     let source = unsafe { &mut *data.cast::<Source>() };
+    if source.until.stopped(0).is_some() {
+        return i64::from(ffi::ARCHIVE_FATAL);
+    }
     // Stopping at the end lets the next read find a truncated file. Skipping nothing makes libarchive read instead.
     let Ok(at) = source.file.stream_position() else { return 0 };
     let step = request.clamp(0, i64::try_from(source.length.saturating_sub(at)).unwrap_or(i64::MAX));
@@ -195,6 +266,9 @@ unsafe extern "C" fn skip(_: *mut ffi::archive, data: *mut c_void, request: i64)
 unsafe extern "C" fn seek(_: *mut ffi::archive, data: *mut c_void, offset: i64, whence: c_int) -> i64 {
     // SAFETY: as in `read`.
     let source = unsafe { &mut *data.cast::<Source>() };
+    if source.until.stopped(0).is_some() {
+        return i64::from(ffi::ARCHIVE_FATAL);
+    }
     let target = match whence {
         libc::SEEK_SET => u64::try_from(offset).map(SeekFrom::Start).ok(),
         libc::SEEK_CUR => Some(SeekFrom::Current(offset)),
@@ -220,7 +294,15 @@ impl Utf8Names {
         // SAFETY: the name is a C string, and `uselocale` only gets a locale that was made.
         unsafe {
             let locale = libc::newlocale(libc::LC_CTYPE_MASK, c"C.UTF-8".as_ptr(), ptr::null_mut());
-            (!locale.is_null()).then(|| Self { locale, before: libc::uselocale(locale), _not_send: PhantomData })
+            if locale.is_null() {
+                return None;
+            }
+            let before = libc::uselocale(locale);
+            if before.is_null() {
+                libc::freelocale(locale);
+                return None;
+            }
+            Some(Self { locale, before, _not_send: PhantomData })
         }
     }
 }
@@ -251,6 +333,8 @@ mod ffi {
     pub type la_ssize_t = isize;
     pub const ARCHIVE_OK: c_int = 0;
     pub const ARCHIVE_FATAL: c_int = -30;
+    pub const ARCHIVE_FORMAT_BASE_MASK: c_int = 0xFF_0000;
+    pub const ARCHIVE_FORMAT_7ZIP: c_int = 0xE_0000;
 
     type ReadCallback = unsafe extern "C" fn(*mut archive, *mut c_void, *mut *const c_void) -> la_ssize_t;
     type SkipCallback = unsafe extern "C" fn(*mut archive, *mut c_void, i64) -> i64;
@@ -270,10 +354,13 @@ mod ffi {
         pub fn archive_read_data_skip(a: *mut archive) -> c_int;
         pub fn archive_read_data_block(a: *mut archive, block: *mut *const c_void, size: *mut usize, offset: *mut i64) -> c_int;
         pub fn archive_filter_count(a: *mut archive) -> c_int;
+        pub fn archive_format(a: *mut archive) -> c_int;
+        pub fn archive_set_error(a: *mut archive, errno: c_int, format: *const c_char, ...);
         pub fn archive_error_string(a: *mut archive) -> *const c_char;
         pub fn archive_entry_pathname(entry: *mut archive_entry) -> *const c_char;
         pub fn archive_entry_pathname_utf8(entry: *mut archive_entry) -> *const c_char;
         pub fn archive_entry_filetype(entry: *mut archive_entry) -> libc::mode_t;
+        pub fn archive_entry_size_is_set(entry: *mut archive_entry) -> c_int;
         pub fn archive_entry_size(entry: *mut archive_entry) -> i64;
     }
 }

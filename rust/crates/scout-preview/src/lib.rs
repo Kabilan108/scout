@@ -6,6 +6,8 @@ mod archive;
 mod helper;
 mod highlight;
 mod images;
+mod jpeg;
+mod raster;
 mod text;
 mod worker;
 
@@ -14,6 +16,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -174,22 +177,27 @@ impl Request<'_> {
         if let Some(pdftoppm) = &helpers.pdftoppm
             && mime.inherits("application/pdf")
         {
-            return self.pdf(&mime, pdftoppm, helpers.pdfinfo.as_deref(), page.max(1), pages, early);
+            return self.pdf(&mime, pdftoppm, helpers, page.max(1), pages, early);
         }
         if let Some(program) = &helpers.ffmpegthumbnailer
             && mime.name.starts_with("video/")
         {
             let width = self.target.width.to_string();
-            let mut args = vec![OsString::from("-i"), entry.path.clone().into_os_string()];
+            let mut args = vec![OsString::from("-i"), helper::file_argument(&entry.path)];
             args.extend(["-o", "-", "-c", "png", "-s", &width].map(OsString::from));
-            let frame = self.drawn_by(program, &args)?;
+            let frame = self.drawn_by(program, &args, helpers.time_limit)?;
             return match frame {
                 Some(frame) => Some(Preview::Image(still(frame, self.caption()))),
                 None => info("no preview available"),
             };
         }
         if ARCHIVE_TYPES.iter().any(|name| mime.inherits(name)) {
-            let listing = archive::list(&entry.path, cancel)?;
+            let (path, inner) = (entry.path.clone(), cancel.clone());
+            // On a thread of its own, where libarchive can't hold up a cancel.
+            let listing = worker::run(cancel, worker::SMALL, &mut |_| {}, move |_| {
+                archive::list(&path, archive::Limits::default(), &inner)
+            })?;
+            let listing = listing.unwrap_or_else(|| "could not read archive: ".into());
             return Some(Preview::Text(TextPreview { lines: text::lines(&listing), tokens: Vec::new(), is_file_text: false }));
         }
         if mime.name.starts_with("audio/") || mime.name.starts_with("font/") {
@@ -225,8 +233,8 @@ impl Request<'_> {
         })
     }
 
-    fn drawn_by(&self, program: &Path, args: &[OsString]) -> Option<Option<Frame>> {
-        match helper::run(program, args, self.cancel)? {
+    fn drawn_by(&self, program: &Path, args: &[OsString], limit: Duration) -> Option<Option<Frame>> {
+        match helper::run(program, args, limit, self.cancel, &Cancel::default())? {
             Some(png) => images::decode_png(png, self.cancel),
             None => Some(None),
         }
@@ -236,7 +244,7 @@ impl Request<'_> {
         &self,
         mime: &MimeType,
         pdftoppm: &Path,
-        pdfinfo: Option<&Path>,
+        helpers: &Helpers,
         page: u32,
         pages: Option<u32>,
         early: &mut dyn FnMut(Preview),
@@ -245,8 +253,8 @@ impl Request<'_> {
         let side = self.target.longest().to_string();
         // No output root: given one, even "-", pdftoppm writes a file instead of stdout.
         let mut args: Vec<_> =
-            ["-png", "-f", &number, "-l", &number, "-scale-to", &side, "-singlefile"].map(OsString::from).into();
-        args.push(self.entry.path.clone().into_os_string());
+            ["-png", "-f", &number, "-l", &number, "-scale-to", &side, "-singlefile", "--"].map(OsString::from).into();
+        args.push(helper::file_argument(&self.entry.path));
 
         let preview = |frame: Option<Frame>, pages: Option<u32>| {
             let place = pages.map_or(format!("page {page}"), |pages| format!("page {page} of {pages}"));
@@ -256,19 +264,23 @@ impl Request<'_> {
             }
             Preview::Pdf { image: image(frame.into_iter().collect(), Some(0), caption), page, pages }
         };
+        let uncounted = Cancel::default();
         std::thread::scope(|scope| {
-            let counting = pdfinfo.filter(|_| pages.is_none()).map(|program| {
+            let counting = helpers.pdfinfo.as_deref().filter(|_| pages.is_none()).map(|program| {
+                let uncounted = &uncounted;
                 scope.spawn(move || {
-                    let args = [self.entry.path.clone().into_os_string()];
-                    helper::run(program, &args, self.cancel).flatten().and_then(|output| page_count(&output))
+                    let args = ["--".into(), helper::file_argument(&self.entry.path)];
+                    let output = helper::run(program, &args, helpers.time_limit, self.cancel, uncounted).flatten();
+                    output.and_then(|output| page_count(&output))
                 })
             });
-            let frame = self.drawn_by(pdftoppm, &args)?;
+            let frame = self.drawn_by(pdftoppm, &args, helpers.time_limit)?;
             if frame.is_none() && page == 1 {
+                uncounted.cancel();
                 return Some(Preview::Info { description: mime.comment.clone(), note: "no preview available".into() });
             }
             let Some(counting) = counting else { return Some(preview(frame, pages)) };
-            if !counting.is_finished() {
+            if !counting.is_finished() && !self.cancel.is_cancelled() {
                 early(preview(frame.clone(), None));
             }
             let pages = counting.join().ok().flatten();
@@ -336,21 +348,27 @@ fn read_start(path: &Path, most: usize) -> io::Result<Vec<u8>> {
 }
 
 /// A whole file, or `Ok(None)` for one over `most` bytes. `None` once cancelled.
-fn read_file(path: &Path, most: u64, cancel: &Cancel) -> Option<io::Result<Option<Vec<u8>>>> {
-    const CHUNK: u64 = 4 * 1024 * 1024;
-    let read = || -> io::Result<Option<Vec<u8>>> {
+fn read_file(path: &Path, most: u64, cancel: &Cancel) -> Option<io::Result<Option<Arc<[u8]>>>> {
+    const CHUNK: usize = 4 * 1024 * 1024;
+    let read = || -> io::Result<Option<Arc<[u8]>>> {
         let mut file = open_regular(path)?;
         let length = file.metadata()?.len();
-        if length > most {
-            return Ok(None);
-        }
-        let mut data = Vec::with_capacity(usize::try_from(length).unwrap_or(0));
-        while !cancel.is_cancelled() && file.by_ref().take(CHUNK).read_to_end(&mut data)? > 0 {
-            if data.len() as u64 > most {
-                return Ok(None);
+        let Some(length) = usize::try_from(length).ok().filter(|_| length <= most) else { return Ok(None) };
+        // Read in place: a second copy of a large file would count twice.
+        let mut data: Arc<[u8]> = std::iter::repeat_n(0, length).collect();
+        let mut filled = 0;
+        if let Some(buffer) = Arc::get_mut(&mut data) {
+            while filled < length && !cancel.is_cancelled() {
+                match file.read(&mut buffer[filled..length.min(filled + CHUNK)]) {
+                    Ok(0) => break,
+                    Ok(n) => filled += n,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error) => return Err(error),
+                }
             }
         }
-        Ok(Some(data))
+        // Cut short since its length was read.
+        Ok(Some(if filled == length { data } else { data[..filled].into() }))
     };
     let result = read();
     (!cancel.is_cancelled()).then_some(result)

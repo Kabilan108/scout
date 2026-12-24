@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 use super::*;
+use crate::animation::{Info, MOST_KEPT, Plan};
 
 const PANE: PreviewOptions = PreviewOptions { width: 600, height: 400, font: None };
 const RED: [u8; 4] = [255, 0, 0, 255];
@@ -52,6 +53,13 @@ fn picture(path: &Path) -> ImagePreview {
         Preview::Image(image) => image,
         other => panic!("{path:?} is not a picture: {other:?}"),
     }
+}
+
+fn show_missing(dir: &TempDir) -> Preview {
+    let path = write(dir, "gone.png", "soon");
+    let listed = entry(&path);
+    fs::remove_file(path).expect("remove the test's own file");
+    load(&listed, 1, None, &PANE, &Cancel::default()).expect("not cancelled")
 }
 
 fn text_of(path: &Path) -> TextPreview {
@@ -227,12 +235,57 @@ fn videos_show_a_still() {
     let Some(Preview::Image(image)) = show_with(&path, 1, None, &helpers, &Cancel::default()) else { panic!("no still") };
     assert_eq!(corners(&image.frames[0]), [RED, LIME, BLUE]);
     assert_eq!(image.caption.matches(" · ").count(), 2, "{}", image.caption);
-    let asked = fs::read_to_string(arguments).expect("the stand-in ran");
+    let asked = fs::read_to_string(&arguments).expect("the stand-in ran");
     assert_eq!(asked, format!("-i\n{}\n-o\n-\n-c\npng\n-s\n600\n", path.display()));
 
     let broken = Helpers { ffmpegthumbnailer: Some(stand_in(&dir, "broken", "echo no")), ..Helpers::default() };
     let preview = show_with(&path, 1, None, &broken, &Cancel::default()).expect("not cancelled");
     assert_eq!(card(&preview).1, "no preview available");
+}
+
+#[test]
+fn names_are_never_taken_for_options() {
+    let dir = folder();
+    let arguments = dir.path().join("arguments");
+    let script = format!("printf '%s\\n' \"$@\" > '{}'\nexit 1", arguments.display());
+    let helpers = Helpers {
+        pdftoppm: Some(stand_in(&dir, "pdftoppm", &script)),
+        ffmpegthumbnailer: Some(stand_in(&dir, "ffmpegthumbnailer", &script)),
+        ..Helpers::default()
+    };
+    let last_words = |name: &str| {
+        let file = FileEntry { name: name.into(), path: name.into(), is_regular: true, size: 1, ..FileEntry::default() };
+        let request = Request { entry: &file, target: Target::new(600, 400), options: &PANE, cancel: &Cancel::default() };
+        request.load(1, None, &helpers, &mut |_| {});
+        fs::read_to_string(&arguments).expect("the stand-in ran").lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert!(last_words("-r.pdf").ends_with(&["--".into(), "./-r.pdf".into()]));
+    assert_eq!(last_words("-o.mp4")[..2], ["-i", "./-o.mp4"]);
+    assert_eq!(helper::file_argument(Path::new("-")), "./-");
+    assert_eq!(helper::file_argument(Path::new("/a/-")), "/a/-");
+}
+
+#[test]
+fn helpers_that_hang_or_flood_are_stopped() {
+    let dir = folder();
+    let path = write(&dir, "doc.pdf", pdf(1));
+    let stuck = stand_in(&dir, "stuck", "exec sleep 60");
+    let failing = stand_in(&dir, "failing", "exit 1");
+    let note = |helpers: &Helpers| {
+        let started = Instant::now();
+        let shown = show_with(&path, 1, None, helpers, &Cancel::default()).expect("not cancelled");
+        assert_eq!(card(&shown).1, "no preview available");
+        started.elapsed()
+    };
+    let limited = Helpers { pdftoppm: Some(stuck.clone()), time_limit: Duration::from_millis(300), ..Helpers::default() };
+    assert!(note(&limited) < Duration::from_secs(5));
+    // Nobody needs the count of pages that can't be drawn.
+    let uncounted = Helpers { pdftoppm: Some(failing), pdfinfo: Some(stuck), ..Helpers::default() };
+    assert!(note(&uncounted) < Duration::from_secs(5));
+    let flood = stand_in(&dir, "flood", &format!("exec head -c {} /dev/zero", helper::MOST_OUTPUT + 1));
+    let args = [];
+    let none = Cancel::default();
+    assert_eq!(helper::run(&flood, &args, Duration::from_secs(20), &none, &none), Some(None));
 }
 
 #[test]
@@ -245,6 +298,9 @@ fn svg_previews_fill_the_pane() {
     assert_eq!(frame.width, frame.height * 2);
     assert!(image.caption.contains("24×12"), "{}", image.caption);
     assert_eq!(corners(frame), [LIME; 3]);
+    let packed = picture(&fixture("icon.svgz"));
+    assert_eq!((packed.frames[0].width, packed.frames[0].height), (600, 300));
+    assert!(packed.caption.ends_with(" · 24×12"), "{}", packed.caption);
 }
 
 #[test]
@@ -280,7 +336,7 @@ fn single_tone_icons_take_the_ink() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 1'><path fill='#222' d='M0 0h1v1H0z'/></svg>";
     let image = icon(&write(&dir, "mono.svg", svg), 32, [9, 80, 200]).expect("an icon");
     assert_eq!(pixel(&image, 4, 8), [9, 80, 200, 255]);
-    assert_eq!(pixel(&image, 28, 8)[3], 0);
+    assert_eq!(pixel(&image, 28, 8), [0; 4]);
     // Pictures smaller than the icon grow to it.
     let grown = icon(&fixture("three.png"), 48, [255; 3]).expect("an icon");
     assert_eq!((grown.width, grown.height), (48, 32));
@@ -306,6 +362,216 @@ fn every_format_decodes() {
 }
 
 #[test]
+fn rarer_formats_decode() {
+    let dir = folder();
+    let three = three::rgba();
+    let check = |name: &str, data: Vec<u8>, size: &str| {
+        let image = picture(&write(&dir, name, data));
+        assert!(corners(&image.frames[0]).into_iter().zip([RED, LIME, BLUE]).all(|(a, b)| near(a, b)), "{name}");
+        assert!(image.caption.ends_with(size), "{}", image.caption);
+    };
+    let icon = fs::read(fixture("three.png")).expect("the fixture");
+    let length = |inside: usize| u32::try_from(inside + 8).expect("small").to_be_bytes();
+    let icns = [b"icns", &length(icon.len() + 8)[..], b"ic07", &length(icon.len()), &icon].concat();
+    check("three.icns", icns, " · 12×8");
+
+    let mut tga = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 8, 0, 24, 0x20];
+    tga.extend(three.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [b, g, r]));
+    check("three.tga", tga, " · 12×8");
+
+    let mut hdr = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 8 +X 12\n".to_vec();
+    hdr.extend(three.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r / 2, g / 2, b / 2, 129]));
+    check("three.hdr", hdr, " · 12×8");
+}
+
+/// Red, lime and blue as in three.png, as RGBA.
+mod three {
+    pub fn rgba() -> Vec<u8> {
+        let color = |x: u32, y: u32| {
+            if x >= 6 {
+                super::LIME
+            } else if y >= 4 {
+                super::BLUE
+            } else {
+                super::RED
+            }
+        };
+        (0..8).flat_map(|y| (0..12).flat_map(move |x| color(x, y))).collect()
+    }
+}
+
+/// The mean and the largest difference between two pictures' samples.
+fn difference(a: &Frame, b: &Frame) -> (f64, u8) {
+    assert_eq!((a.width, a.height), (b.width, b.height));
+    let each = || a.rgba.iter().zip(b.rgba.iter()).map(|(a, b)| a.abs_diff(*b));
+    (each().map(f64::from).sum::<f64>() / a.rgba.len() as f64, each().max().unwrap_or(0))
+}
+
+#[test]
+fn scaled_jpegs_match_whole_ones() {
+    let photo = ::image::RgbImage::from_fn(1024, 768, |x, y| {
+        let wave = |f: f32| ((x as f32 / f).sin() * (y as f32 / f).cos() * 100.0 + 128.0) as u8;
+        ::image::Rgb([wave(60.0), wave(90.0), wave(130.0)])
+    });
+    let mut large = Vec::new();
+    ::image::codecs::jpeg::JpegEncoder::new_with_quality(&mut large, 95).encode_image(&photo).expect("encode");
+    let read = |name: &str| fs::read(fixture(name)).expect("the fixture");
+    let none = Cancel::default();
+    for (name, data, sides) in [
+        ("large", large, &[100, 200, 300, 500, 700, 800, 1000, 2000][..]),
+        ("plain.jpg", read("plain.jpg"), &[12, 40, 96]),
+        ("progressive.jpg", read("progressive.jpg"), &[12, 40, 96]),
+        ("adobe-rgb.jpg", read("adobe-rgb.jpg"), &[40, 96]),
+    ] {
+        let data: Arc<[u8]> = data.into();
+        for &side in sides {
+            let scaled = jpeg::decode(&data, side, &none).unwrap_or_else(|| panic!("{name} at {side}"));
+            let whole = raster::rune_cancellable(&data, side, &none).expect("Rune decodes it");
+            let (mean, most) = difference(&scaled.frames[0], &whole);
+            assert!(mean < 2.0 && most < 40, "{name} at {side}: {mean:.2}, {most}");
+        }
+    }
+    assert!(jpeg::is_progressive(&read("progressive.jpg")) && !jpeg::is_progressive(&read("plain.jpg")));
+    // Left to Rune.
+    assert!(jpeg::decode(&read("cmyk.jpg"), 40, &none).is_none());
+    let cmyk = picture(&fixture("cmyk.jpg"));
+    assert!(near(corners(&cmyk.frames[0])[0], [0xf0, 0xf4, 0xec, 255]), "{:?}", corners(&cmyk.frames[0]));
+}
+
+#[test]
+fn jpeg_xl_drawn_in_bands_matches_the_whole() {
+    let none = Cancel::default();
+    for name in ["three.jxl", "turned.jxl", "adobe-rgb.jxl"] {
+        let data: Arc<[u8]> = fs::read(fixture(name)).expect("the fixture").into();
+        for side in [30, 200] {
+            let banded = raster::jxl_in_bands(&data, side, 32, &none).expect("decodes in bands");
+            let whole = raster_whole(&data, side);
+            let (mean, most) = difference(&banded.frames[0], &whole);
+            assert!(mean < 2.5 && most < 40, "{name} at {side}: {mean:.2}, {most}");
+        }
+    }
+    assert!(picture(&fixture("turned.jxl")).caption.ends_with(" · 96×72"));
+}
+
+fn raster_whole(data: &[u8], side: u32) -> Frame {
+    let (width, height, rgba) = rune::raster_rgba_contain(data, side, side, images::limits()).expect("Rune decodes it");
+    images::frame(width, height, rgba)
+}
+
+#[test]
+fn captions_give_sizes_up_to_the_limit() {
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend([15_000u32.to_be_bytes(), 13_000u32.to_be_bytes()].concat());
+    png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(images::stated_size(&png), Some((15_000, 13_000)));
+}
+
+#[test]
+fn long_animations_shrink_then_skip_frames() {
+    let info = |frame_count| Info { width: 600, height: 400, frame_count, repeat: None };
+    assert_eq!(Plan::new(&info(200), 600), Plan { side: 600, every: 1 });
+    let shrunk = Plan::new(&info(400), 600);
+    assert!(shrunk.side < 600 && shrunk.side >= 300 && shrunk.every == 1, "{shrunk:?}");
+    let skipping = Plan::new(&info(4000), 600);
+    assert_eq!((skipping.side, skipping.every), (300, 5));
+
+    let none = Cancel::default();
+    // 12 frames of a million: every 6th is kept, for as long as the six took.
+    let small = Info { width: 40, height: 30, frame_count: 1_000_000, repeat: None };
+    let canvas = vec![9; 40 * 30 * 4];
+    let mut left = 12;
+    let next = |show: &mut dyn FnMut(&[u8], u32)| {
+        left -= 1;
+        show(&canvas, 10);
+        left > 0
+    };
+    let played = animation::play(&small, 600, &none, &mut |_| {}, next).flatten().expect("an animation");
+    assert_eq!(played.frames.iter().map(|f| f.delay_ms).collect::<Vec<_>>(), [60, 60]);
+    assert_eq!(played.frames[0].width, 20);
+
+    // More frames than the file admits to stop at the limit.
+    let lying = Info { width: 1000, height: 1000, frame_count: 2, repeat: None };
+    let canvas = vec![9; 4_000_000];
+    let endless = |show: &mut dyn FnMut(&[u8], u32)| {
+        show(&canvas, 10);
+        true
+    };
+    let played = animation::play(&lying, 1000, &none, &mut |_| {}, endless).flatten().expect("an animation");
+    assert!(played.frames.iter().map(|f| f.rgba.len() as u64).sum::<u64>() <= MOST_KEPT);
+}
+
+/// Needs a release build, being about files of 48 megapixels and more:
+/// `cargo test --release -p scout-preview -- --ignored`
+#[test]
+#[ignore = "slow without optimization"]
+fn decoding_stays_under_the_memory_limit() {
+    let Some(file) = std::env::var_os("SCOUT_TEST_DECODE") else {
+        let dir = folder();
+        for path in heavy_pictures(&dir) {
+            let child = std::process::Command::new(std::env::current_exe().expect("this test"))
+                .args(["--ignored", "--exact", "--nocapture", "tests::decoding_stays_under_the_memory_limit"])
+                .env("SCOUT_TEST_DECODE", &path)
+                .output()
+                .expect("run this test on one file");
+            let said = String::from_utf8_lossy(&child.stdout);
+            assert!(child.status.success(), "{said}{}", String::from_utf8_lossy(&child.stderr));
+            print!("{}", said.lines().filter(|line| line.contains("MB")).map(|line| format!("{line}\n")).collect::<String>());
+        }
+        return;
+    };
+    let path = PathBuf::from(file);
+    let shown = matches!(show(&path), Preview::Image(_));
+    assert_ne!(shown, path.starts_with(fixture("")), "only the photos are within the limits");
+    let status = fs::read_to_string("/proc/self/status").expect("Linux");
+    let peak = status.lines().find_map(|line| line.strip_prefix("VmHWM:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok());
+    let peak = peak.expect("a peak") * 1024;
+    let file = path.metadata().expect("the file").len();
+    println!("{} shown={shown}: {} MB, file {} MB", path.display(), peak >> 20, file >> 20);
+    // The program itself takes under 32 MB.
+    assert!(peak < images::MOST_DECODED + file + (32 << 20), "{peak}");
+}
+
+fn heavy_pictures(dir: &TempDir) -> Vec<PathBuf> {
+    let (width, height) = (8000u32, 6000u32);
+    let rgb: Vec<u8> = (0..width * height).flat_map(|i| [(i % 251) as u8, (i / 8000 % 249) as u8, 90]).collect();
+    let mut found = vec![fixture("huge.png"), fixture("huge.tiff"), fixture("huge.jxl")];
+    let mut jpeg = Vec::new();
+    ::image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode(&rgb, width, height, ::image::ExtendedColorType::Rgb8)
+        .expect("encode");
+    found.push(write(dir, "photo.jpg", jpeg));
+    found.push(write(dir, "photo.png", rune_codecs::png::encode_rgb8(width, height, &rgb).expect("encode")));
+    found.push(write(dir, "photo.ppm", [format!("P6 {width} {height} 255\n").as_bytes(), &rgb].concat()));
+    // Uncompressed, with the pixels first.
+    let tiff = |colors: usize, photometric: u32| {
+        let pixels = &rgb[..(width * height) as usize * colors];
+        let map = if colors == 1 { vec![0x80u8; 3 * 256 * 2] } else { vec![8, 0, 8, 0, 8, 0] };
+        let end = 8 + pixels.len() + map.len();
+        let mut data = [&b"II*\0"[..], &(end as u32).to_le_bytes(), pixels, &map].concat();
+        let map_at = (8 + pixels.len()) as u32;
+        let mut tags = vec![(256u16, 4u16, 1u32, width), (257, 4, 1, height)];
+        tags.push(if colors == 1 { (258, 3, 1, 8) } else { (258, 3, 3, map_at) });
+        tags.extend([(259, 3, 1, 1), (262, 3, 1, photometric), (273, 4, 1, 8), (277, 3, 1, colors as u32), (278, 4, 1, height)]);
+        tags.push((279, 4, 1, pixels.len() as u32));
+        if colors == 1 {
+            tags.push((320, 3, 768, map_at));
+        }
+        data.extend((tags.len() as u16).to_le_bytes());
+        for (tag, kind, count, value) in tags {
+            data.extend([&tag.to_le_bytes()[..], &kind.to_le_bytes(), &count.to_le_bytes(), &value.to_le_bytes()].concat());
+        }
+        data.extend([0; 4]);
+        data
+    };
+    found.push(write(dir, "photo.tiff", tiff(3, 2)));
+    found.push(write(dir, "palette.tiff", tiff(1, 3)));
+    let mut moving = gif(&[(9, 1, 0, 1); 300], Some(0));
+    moving[6..10].copy_from_slice(&[0x70, 0x17, 0xA0, 0x0F]);
+    found.push(write(dir, "moving.gif", moving));
+    found
+}
+
+#[test]
 fn heif_and_avif_decode() {
     if !rune::heif_available() {
         eprintln!("skipped: libheif is not in LD_LIBRARY_PATH");
@@ -313,9 +579,14 @@ fn heif_and_avif_decode() {
     }
     let photo = picture(&fixture("photo.heic"));
     assert!(near(corners(&photo.frames[0])[0], RED) && near(corners(&photo.frames[0])[1], LIME));
+    // Qt's captions give an AVIF's size as shown, and a HEIC's before it is turned.
     let turned = picture(&fixture("turned.avif"));
     let found = corners(&turned.frames[0]);
     assert!(near(found[0], LIME) && near(found[1], LIME) && near(found[2], RED), "{found:?}");
+    assert!(turned.caption.ends_with(" · 32×64"), "{}", turned.caption);
+    let turned = picture(&fixture("turned.heic"));
+    assert_eq!((turned.frames[0].width, turned.frames[0].height), (72, 96));
+    assert!(turned.caption.ends_with(" · 96×72"), "{}", turned.caption);
 }
 
 #[test]
@@ -367,6 +638,7 @@ fn large_pictures_shrink_and_small_ones_keep_their_size() {
 fn pictures_that_cannot_be_read_get_a_card() {
     let dir = folder();
     assert_eq!(card(&show(&write(&dir, "fake.png", "words"))), ("PNG image", "Unsupported image format"));
+    assert_eq!(card(&show_missing(&dir)).1, "File not found");
     let half = &fs::read(fixture("three.png")).expect("the fixture")[..40];
     assert_eq!(card(&show(&write(&dir, "half.png", half))).1, "Unable to read image data");
     assert_eq!(card(&show(&write(&dir, "layers.xcf", "gimp xcf file"))).1, "Unsupported image format");
@@ -375,9 +647,9 @@ fn pictures_that_cannot_be_read_get_a_card() {
 #[test]
 fn photos_cut_short_show_what_there_is() {
     let dir = folder();
-    let whole = image::RgbImage::from_fn(640, 480, |x, y| image::Rgb([(x * y % 251) as u8, 200, 30]));
+    let whole = ::image::RgbImage::from_fn(640, 480, |x, y| ::image::Rgb([(x * y % 251) as u8, 200, 30]));
     let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&whole).expect("encode");
+    ::image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&whole).expect("encode");
     let image = picture(&write(&dir, "partial.jpg", &jpeg[..jpeg.len() / 2]));
     assert_eq!((image.frames[0].width, image.frames[0].height), (600, 450));
     assert!(pixel(&image.frames[0], 1, 1)[1] > 150);
@@ -388,15 +660,6 @@ fn photos_cut_short_show_what_there_is() {
 fn hostile_pictures_are_refused_quickly() {
     let dir = folder();
     let started = Instant::now();
-    let mut tiff = b"II*\0\x08\0\0\0\x03\0".to_vec();
-    for (tag, value) in [(0x100u16, 60_000u32), (0x101, 60_000), (0x102, 8)] {
-        tiff.extend(tag.to_le_bytes());
-        tiff.extend([4, 0, 1, 0, 0, 0]);
-        tiff.extend(value.to_le_bytes());
-    }
-    tiff.extend([0; 4]);
-    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\xff\xff\0\0\xff\xff\x08\x06\0\0\0".to_vec();
-    png.extend([0; 40]);
     let mut nested =
         String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><g id="a0"><path d="M0 0h1v1z"/></g>"#);
     for i in 1..40 {
@@ -404,11 +667,16 @@ fn hostile_pictures_are_refused_quickly() {
     }
     nested += "<use href='#a39'/></svg>";
     let deep = format!("<svg xmlns='http://www.w3.org/2000/svg'>{}</svg>", "<g>".repeat(100_000) + &"</g>".repeat(100_000));
-    let files: [(&str, Vec<u8>); 6] = [
-        ("huge.tiff", tiff),
-        ("huge.png", png),
+    let mut gif = gif(&[(9, 0, 0, 1), (9, 0, 0, 2)], Some(0));
+    gif[6..10].fill(0xFF);
+    let huge = |name: &str| fs::read(fixture(name)).expect("the fixture");
+    // Whole files of 65000×3200 and 65535×65535 pixels, but for the PPM, whose pixels would be on disk.
+    let files: [(&str, Vec<u8>); 7] = [
+        ("huge.tiff", huge("huge.tiff")),
+        ("huge.png", huge("huge.png")),
+        ("huge.jxl", huge("huge.jxl")),
         ("huge.ppm", b"P6 60000 60000 255\n".to_vec()),
-        ("huge.gif", b"GIF89a\xff\xff\xff\xff\0\0\0".to_vec()),
+        ("huge.gif", gif),
         ("bomb.svg", nested.into_bytes()),
         ("deep.svg", deep.into_bytes()),
     ];
@@ -524,6 +792,33 @@ fn long_archives_stop_at_two_thousand_entries() {
     assert_eq!(listing.lines[0], "first 2000 entries · 2.0 K unpacked");
     let broken = text_of(&write(&dir, "cut.tar.gz", b"\x1f\x8b\x08\0\0\0\0\0\0\x03\x01"));
     assert_eq!(broken.lines, ["could not read archive: truncated gzip input"]);
+}
+
+#[test]
+fn listings_stop_at_a_limit_and_say_so() {
+    let none = Cancel::default();
+    let list = |name: &str, limits| archive::list(&fixture(name), limits, &none).expect("not cancelled");
+    let small = archive::Limits { unpacked: 1 << 20, ..archive::Limits::default() };
+    // A compressed tar, a solid 7z, and a zip whose sizes come after the contents.
+    for name in ["gigabyte.tar.bz2", "solid.7z", "piped.zip"] {
+        let listing = list(name, small);
+        assert!(listing.starts_with("first "), "{name}: {listing}");
+        assert!(listing.ends_with("\n\nlisting cut short: more than 1.0 M to unpack"), "{name}: {listing}");
+    }
+    let started = Instant::now();
+    let hurried = list("gigabyte.tar.bz2", archive::Limits { time: Duration::from_secs(1), ..archive::Limits::default() });
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    let whole = "1 entries · 1.0 G unpacked\n\n   1.0 G  zeros";
+    assert!(hurried == whole || hurried.ends_with("\n\nlisting cut short: reading it takes over 1 seconds"), "{hurried}");
+    let piped = list("piped.zip", archive::Limits::default());
+    assert_eq!(piped, "2 entries · 0 B unpacked\n\n     0 B  zeros\n     0 B  after.txt");
+}
+
+#[test]
+fn archives_that_cannot_be_read_say_why() {
+    // A regular file whose first page can't be read.
+    let listing = archive::list(Path::new("/proc/self/mem"), archive::Limits::default(), &Cancel::default());
+    assert_eq!(listing.as_deref(), Some("could not read archive: Input/output error"));
 }
 
 #[test]
