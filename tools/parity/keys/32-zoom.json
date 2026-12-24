@@ -1,0 +1,12 @@
+{
+  "about": "Ctrl-= Ctrl-- Ctrl-0, and the size the state file remembers",
+  "open": "files",
+  "steps": [
+    {"keys": "<C-=>", "same": true},
+    {"keys": "<C-=>", "same": true},
+    {"keys": "<C-->", "same": true},
+    {"keys": "<C-0>", "same": true},
+    {"keys": "<C-+>", "same": true},
+    "j"
+  ]
+}

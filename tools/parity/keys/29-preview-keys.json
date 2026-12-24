@@ -1,0 +1,12 @@
+{
+  "about": "J and K move the preview, zp hides it; neither moves the cursor",
+  "open": "files",
+  "steps": [
+    "G",
+    {"keys": "J", "same": true},
+    {"keys": "K", "same": true},
+    {"keys": "zp", "same": true},
+    {"keys": "zp", "same": true},
+    "k"
+  ]
+}

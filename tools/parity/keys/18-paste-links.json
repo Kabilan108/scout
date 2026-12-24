@@ -1,0 +1,18 @@
+{
+  "about": "pl pastes symlinks",
+  "open": "files",
+  "steps": [
+    "yy",
+    "j",
+    "l",
+    "pl",
+    "h",
+    "G",
+    "<Space>",
+    "yy",
+    "gg",
+    "j",
+    "l",
+    "pl"
+  ]
+}

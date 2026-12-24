@@ -1,0 +1,27 @@
+{
+  "about": "copies keep modes, times, links and nesting, and number names that are taken",
+  "tree": [
+    {"path": "files/src/a/one.txt", "text": "one", "mode": "0600"},
+    {"path": "files/src/a/run.sh", "text": "#!/bin/sh\n", "mode": "0755"},
+    {"path": "files/src/a/deep/er/big.bin", "bytes": 9000001},
+    {"path": "files/src/relative", "link": "a/one.txt"},
+    {"path": "files/src/dangling", "link": "/nowhere/at all"},
+    {"path": "files/src/folder link", "link": "a"},
+    {"path": "files/src/pair", "text": "linked"},
+    {"path": "files/src/pair too", "same_as": "files/src/pair"},
+    {"path": "files/src/read only/", "mode": "0555"},
+    {"path": "files/src/read only/in it.txt", "text": "x", "mode": "0444"},
+    {"path": "files/src/sticky/", "mode": "1777"},
+    {"path": "files/src/empty/"},
+    {"path": "files/archive.tar.gz", "bytes": 10},
+    {"path": "files/.hidden", "text": "h"},
+    {"path": "files/to/"}
+  ],
+  "operations": [
+    {"op": "copy", "sources": ["files/src"], "into": "files/to"},
+    {"op": "copy", "sources": ["files/src"], "into": "files/to"},
+    {"op": "copy", "sources": ["files/src", "files/archive.tar.gz", "files/.hidden"], "into": "files"},
+    {"op": "copy", "sources": ["files/archive.tar.gz"], "into": "files"},
+    {"op": "copy", "sources": ["files/src/relative", "files/src/dangling", "files/src/folder link"], "into": "files/to"}
+  ]
+}

@@ -67,10 +67,10 @@ actionOutputIsCopied	U5
 failedActionsShowACard	U2	
 # U5 adds an app test to the next row: a real window, closed while its action runs. The one listed only drops a stand-in.
 actionsOutliveTheirWindow	C4	scout-core:actions_outlive_their_window
-logWritesLinesAndRotates	C7	
+logWritesLinesAndRotates	C7	scout-core:lines_are_written_and_the_file_rotates
 statusErrorsTasksAndClosesAreLogged	APP	
-crashHandlerLogsSignalAndBacktrace	C7	
-debugReportRedactsHomePaths	C7	
-debugReportSectionsCrashTraceAndMissingLog	C7	
+crashHandlerLogsSignalAndBacktrace	C7	scout-core:logging::stamp::tests::signal_lines_match_qt, scout-core:crashes_log_the_signal_and_a_backtrace
+debugReportRedactsHomePaths	C7	scout-core:report::tests::home_paths_are_redacted
+debugReportSectionsCrashTraceAndMissingLog	C7	scout-core:report::tests::a_report_without_files_says_so, scout-core:report::tests::a_report_shows_the_config_the_tail_and_an_older_crash, scout-core:report::tests::a_crash_cut_by_the_tail_is_not_repeated
 debugReportFromCommandLineAndPalette	APP	
 showItemsGroupsByFolder	C6	scout-service:tests::items_are_grouped_by_folder

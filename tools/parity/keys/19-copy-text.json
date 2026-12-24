@@ -1,0 +1,19 @@
+{
+  "about": "yp yn yd, seen by pasting into a prompt",
+  "open": "files",
+  "steps": [
+    "G",
+    "yn",
+    "a",
+    "<C-v>",
+    "<Esc>",
+    "yp",
+    "a",
+    "<C-v>",
+    "<Esc>",
+    "yd",
+    "a",
+    "<C-v>",
+    "<Esc>"
+  ]
+}

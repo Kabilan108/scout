@@ -1,0 +1,18 @@
+{
+  "about": "trashing, equal names in the trash, and restoring",
+  "tree": [
+    {"path": "files/a/note.txt", "text": "a"},
+    {"path": "files/b/note.txt", "text": "b"},
+    {"path": "files/ünï %25 code.txt", "text": "u"},
+    {"path": "files/folder/in.txt", "text": "in"},
+    {"path": "files/link", "link": "folder"},
+    {"path": "files/taken.txt", "text": "first"}
+  ],
+  "operations": [
+    {"op": "trash", "sources": ["files/a/note.txt", "files/b/note.txt", "files/ünï %25 code.txt", "files/link", "files/gone.txt"]},
+    {"op": "trash", "sources": ["files/folder", "files/a"]},
+    {"op": "restore", "moves": [["trash/files/note.txt", "files/a/note.txt"], ["trash/files/link", "files/link"]]},
+    {"op": "restore", "moves": [["trash/files/folder", "files/taken.txt"], ["trash/files/gone", "files/gone"]]},
+    {"op": "restore", "moves": [["trash/files/folder", "files/new/parent/folder"]]}
+  ]
+}

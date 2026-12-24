@@ -26,3 +26,7 @@ Each needs Tony's approval before the switch.
 - Relative folders in `PATH` are ignored. Qt looks in them from the folder scout runs in, then starts what it found from the folder being browsed.
 - An action or app that is a script without a `#!` line runs with `/bin/sh`. Qt says "Exec format error".
 - File types come only from shared-mime-info's `mime.cache` files. Qt also reads folders where update-mime-database never ran, and has a built-in copy for systems without shared-mime-info.
+- scout.log: a Rust panic is logged as "F crash: panic in thread … at file:line:column: message, backtrace follows", with the backtrace indented under it. `--report` shows it like a crash.
+- scout.log: a crash backtrace leaves out the signal handler's own frames, and names functions the binary doesn't export.
+- scout.log: Rune prints its own warnings to stderr only, where Qt's went to the log. Its `rune-log` messages can be logged once the app sets a logger.
+- `scout --report` names Rune's revision where it named Qt's version.
