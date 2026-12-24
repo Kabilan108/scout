@@ -1,5 +1,6 @@
 #include "config.h"
 
+#include "actions.h"
 #include "commands.h"
 #include "keymap.h"
 
@@ -27,7 +28,8 @@ QString listSome(QStringList items) {
 }
 
 // A mapped command may leave out required arguments: the key then opens the prompt for them.
-QString checkCommand(const QStringList &words, const CommandRegistry &commands, bool mapped = false) {
+QString checkCommand(const QStringList &words, const CommandRegistry &commands, const QSet<QString> &actionNames,
+                     bool mapped = false) {
     if (words.isEmpty())
         return {};
     const CommandDef *def = commands.find(words.first());
@@ -37,6 +39,15 @@ QString checkCommand(const QStringList &words, const CommandRegistry &commands, 
         return mapped ? QString() : QStringLiteral("%1 needs %2").arg(def->name, def->usage);
     if (def->name == QLatin1String("set"))
         return config::checkOption(words.value(1), words.mid(2).join(u' '));
+    if (def->name == QLatin1String("action")) {
+        QString problem;
+        actions::parse(words.mid(1), &problem);
+        return problem;
+    }
+    if (def->name == QLatin1String("menu"))
+        return actions::checkMenu(words.mid(1), actionNames);
+    if (def->name == QLatin1String("run-action") && words.size() > 1 && !actionNames.contains(words[1]))
+        return QStringLiteral("no action named %1").arg(words[1]);
     if (def->name == QLatin1String("map")) {
         if (words.size() < 3)
             return QStringLiteral("usage: map <keys> <command>");
@@ -49,7 +60,7 @@ QString checkCommand(const QStringList &words, const CommandRegistry &commands, 
         const QStringList inner = CommandRegistry::split(config::mapCommand(words.mid(1)));
         if (inner.isEmpty())
             return QStringLiteral("map %1: no command").arg(words[1]);
-        if (const QString problem = checkCommand(inner, commands, true); !problem.isEmpty())
+        if (const QString problem = checkCommand(inner, commands, actionNames, true); !problem.isEmpty())
             return QStringLiteral("map %1: %2").arg(words[1], problem);
     }
     return {};
@@ -116,20 +127,44 @@ ConfigReport config::analyze(const QString &text, const CommandRegistry &command
     KeyMap keys = defaults;
     QHash<QString, int> mappedAt; // keys text -> line of the `map` that bound it
     const QStringList raw = text.split(u'\n');
+    // Collected first, since `menu` and `map` lines may come before the actions they name.
+    QHash<QString, int> actionAt;
+    QSet<QString> actionNames;
+    for (const QString &line : raw) {
+        const QStringList words = CommandRegistry::split(line);
+        QString problem;
+        if (words.value(0) == QLatin1String("action"))
+            if (const QString name = actions::parse(words.mid(1), &problem).name; !name.isEmpty())
+                actionNames.insert(name);
+    }
+    int menuLine = 0;
+    QStringList menuItems;
     for (int i = 0; i < raw.size(); ++i) {
         const QString line = raw[i].trimmed();
         if (line.isEmpty() || line.startsWith(u'#'))
             continue;
         ConfigLine entry{i + 1, line, true};
         const QStringList words = CommandRegistry::split(line);
-        if (const QString problem = checkCommand(words, commands); !problem.isEmpty()) {
+        if (const QString problem = checkCommand(words, commands, actionNames); !problem.isEmpty()) {
             errors.append({entry.number, problem});
             entry.run = false;
             report.lines << entry;
             continue;
         }
         const QString name = words.isEmpty() ? QString() : commands.find(words.first())->name;
-        if (name == QLatin1String("map")) {
+        if (name == QLatin1String("action")) {
+            if (const int first = actionAt.value(words[1])) {
+                errors.append({entry.number, QStringLiteral("action %1 is already defined on line %2").arg(words[1]).arg(first)});
+                entry.run = false;
+            } else {
+                actionAt.insert(words[1], entry.number);
+            }
+        } else if (name == QLatin1String("menu")) {
+            if (menuLine)
+                report.notes << QStringLiteral("line %1: menu replaces the one on line %2").arg(entry.number).arg(menuLine);
+            menuLine = entry.number;
+            menuItems = words.mid(1);
+        } else if (name == QLatin1String("map")) {
             const QString seq = keysText(KeyMap::parseSequence(words[1]));
             const QString command = mapCommand(words.mid(1));
             if (const Binding *d = defaults.binding(words[1]); d && d->command != command)
@@ -150,6 +185,15 @@ ConfigReport config::analyze(const QString &text, const CommandRegistry &command
             }
         }
         report.lines << entry;
+    }
+
+    if (menuLine && !menuItems.contains(QLatin1String("actions"))) {
+        QStringList missing;
+        for (auto it = actionAt.cbegin(); it != actionAt.cend(); ++it)
+            if (!menuItems.contains(it.key()))
+                missing << it.key();
+        if (!missing.isEmpty())
+            report.notes << QStringLiteral("line %1: menu leaves out %2; list them or add `actions`").arg(menuLine).arg(listSome(missing));
     }
 
     // Each conflicting pair is reported once, at the later of the two lines.

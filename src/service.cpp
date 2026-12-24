@@ -1,5 +1,6 @@
 #include "service.h"
 
+#include "launcher.h"
 #include "mainwindow.h"
 
 #include <QApplication>
@@ -293,7 +294,7 @@ int service::run() {
     idle->setInterval(60 * 1000);
     QObject::connect(idle, &QTimer::timeout, qApp, [portal, idleMinutes = 0]() mutable {
         const QWidgetList windows = QApplication::topLevelWidgets();
-        const bool busy = portal->openDialogs() > 0 ||
+        const bool busy = portal->openDialogs() > 0 || launcher::runningCount() > 0 ||
                           std::any_of(windows.begin(), windows.end(), [](QWidget *w) { return w->isVisible(); });
         idleMinutes = busy ? 0 : idleMinutes + 1;
         if (idleMinutes >= 10)

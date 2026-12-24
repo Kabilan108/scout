@@ -72,7 +72,7 @@ QString configSection(const QString &path, const CommandRegistry &commands, cons
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
         return QStringLiteral("config: %1, can't read it: %2\n").arg(path, f.errorString());
     const ConfigReport r = config::analyze(QString::fromUtf8(f.readAll()), commands, defaults);
-    QString out = QStringLiteral("config: %1\n%2, %3\n").arg(path, count(r.errors.size(), "error"), count(r.notes.size(), "override"));
+    QString out = QStringLiteral("config: %1\n%2, %3\n").arg(path, count(r.errors.size(), "error"), count(r.notes.size(), "note"));
     for (const QString &e : r.errors)
         out += QStringLiteral("  %1\n").arg(e);
     return out;

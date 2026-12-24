@@ -16,7 +16,7 @@ struct ConfigLine {
 struct ConfigReport {
     QList<ConfigLine> lines; // every command line, in order
     QStringList errors;      // "line N: ..."
-    QStringList notes;       // default bindings the config overrides or removes
+    QStringList notes;       // default bindings the config changes, actions missing from the menu
     // Plain text for `scout --check-config`; errors come last so they survive a truncated build log.
     QString format(const QString &path) const;
 };
@@ -34,7 +34,7 @@ QString checkOption(const QString &name, const QString &value);
 QString mapCommand(const QStringList &mapArgs);
 
 // Checks a config without running it: unknown commands (inside `map` too),
-// bad `set` options and values, and bindings that are a strict prefix of
+// bad `set` options and values, broken `action` and `menu` lines, and bindings that are a strict prefix of
 // another or extend one. Only conflicts the config introduces are errors.
 ConfigReport analyze(const QString &text, const CommandRegistry &commands, const KeyMap &defaults);
 

@@ -19,6 +19,25 @@ let
       builtins.toJSON v
     else
       quote v;
+
+  # Interpolating a path copies it to the store, so `icon = ./share.svg` works.
+  action =
+    name: a:
+    lib.concatStringsSep " " (
+      [
+        "action"
+        (quote name)
+        (quote a.label)
+      ]
+      ++ lib.optionals (a.icon != null) [
+        "--icon"
+        (quote "${a.icon}")
+      ]
+      ++ lib.optional a.filesOnly "--files-only"
+      ++ lib.optional a.confirm "--confirm"
+      ++ lib.optional a.copyOutput "--copy-output"
+      ++ (if builtins.isList a.command then map quote a.command else [ a.command ])
+    );
 in
 {
   inherit quote;
@@ -26,12 +45,16 @@ in
   toConfig =
     {
       settings ? { },
+      actions ? { },
+      menu ? null,
       bookmarks ? { },
       keybindings ? { },
       extraConfig ? "",
     }:
     lib.concatMapStrings (line: line + "\n") (
       lib.mapAttrsToList (name: v: "set ${name} ${value v}") settings
+      ++ lib.mapAttrsToList action actions
+      ++ lib.optional (menu != null) "menu ${lib.concatMapStringsSep " " quote menu}"
       ++ lib.mapAttrsToList (key: path: "map ${quote "g${key}"} cd ${quote path}") bookmarks
       ++ lib.mapAttrsToList (
         keys: command: if command == null then "unmap ${quote keys}" else "map ${quote keys} ${quote command}"
