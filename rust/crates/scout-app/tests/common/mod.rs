@@ -10,7 +10,6 @@ use scout_app::window::{Places, SIZE, Scout, app};
 pub struct Window {
     pub rt: Runtime<Scout>,
     pub root: tempfile::TempDir,
-    clock: f64,
 }
 
 pub fn root() -> tempfile::TempDir {
@@ -38,7 +37,7 @@ impl Window {
     pub fn open(root: tempfile::TempDir, start: &str) -> Self {
         let app = app(places(root.path()), &root.path().join(start));
         let rt = app.headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
-        let mut window = Self { rt, root, clock: 0.0 };
+        let mut window = Self { rt, root };
         window.settle();
         window
     }
@@ -48,8 +47,7 @@ impl Window {
     }
 
     pub fn frame(&mut self) {
-        self.clock += 0.016;
-        self.rt.frame(self.clock);
+        self.rt.frame(0.016);
     }
 
     /// Draws until every folder is listed.
@@ -85,4 +83,52 @@ impl Window {
     pub fn names(&self) -> Vec<String> {
         self.rt.state.current.rows().map(|e| e.name.to_string_lossy().into_owned()).collect()
     }
+
+    /// Every key in one frame, as a fast typist or a slow machine gives them.
+    pub fn burst(&mut self, keys: &[(Key, Mods)]) {
+        for (key, mods) in keys {
+            self.rt.key(KeyEvent { key: key.clone(), mods: *mods });
+        }
+        self.settle();
+    }
+
+    pub fn ctrl(&mut self, c: char) {
+        self.press(Key::Command(c), CTRL);
+    }
+
+    /// Where the element with this key is: left, top, width and height.
+    pub fn rect(&self, key: &str) -> [f32; 4] {
+        let found = self.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key));
+        found.unwrap_or_else(|| panic!("no element {key}")).rect
+    }
+
+    pub fn shows(&self, words: &str) -> bool {
+        self.rt.elements().iter().any(|e| e.text.as_deref() == Some(words))
+    }
+
+    pub fn click(&mut self, x: f32, y: f32) {
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.rt.pointer_up(x, y);
+        self.settle();
+    }
+
+    pub fn click_on(&mut self, key: &str) {
+        let [x, y, w, h] = self.rect(key);
+        self.click(x + w / 2.0, y + h / 2.0);
+    }
+
+    /// What the open prompt holds.
+    pub fn typed(&self) -> &str {
+        self.rt.state.prompt.as_ref().expect("no prompt is open").text()
+    }
+}
+
+/// As Rune reports Ctrl on Linux.
+pub const CTRL: Mods = Mods { ctrl: true, cmd: true, ..Mods::NONE };
+pub const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
+
+/// A key that types `c`.
+pub fn plain(c: char) -> (Key, Mods) {
+    (Key::Text(c.into()), Mods::NONE)
 }

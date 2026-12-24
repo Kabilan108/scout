@@ -13,6 +13,7 @@ use scout_core::state::StateFile;
 
 use crate::folder::Folder;
 use crate::look::Look;
+use crate::prompt::Prompt;
 use crate::status::Message;
 use crate::ui;
 
@@ -77,6 +78,9 @@ pub struct Scout {
     pub(crate) trigger: String,
     pub message: Option<Message>,
 
+    // Prompts
+    pub prompt: Option<Prompt>,
+
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     pub(crate) closing: Option<String>,
@@ -138,6 +142,7 @@ impl Scout {
             keys,
             trigger: String::new(),
             message: None,
+            prompt: None,
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,
