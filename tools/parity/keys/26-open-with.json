@@ -1,0 +1,15 @@
+{
+  "about": "o lists the apps for a file",
+  "open": "files",
+  "steps": [
+    "G",
+    "o",
+    "read",
+    "<CR>",
+    "o",
+    {"keys": "<Down>", "same": true},
+    "<CR>",
+    "o",
+    "<Esc>"
+  ]
+}

@@ -1,0 +1,158 @@
+//! A column of files. Qt source: EntryDelegate::paint in columnview.cpp.
+
+use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
+use scout_core::display_name;
+use scout_core::entry::{EntryKind, FileEntry, human_size};
+use scout_core::theme::{Palette, Rgb, mix, readable};
+
+use crate::folder::{Emptiness, Folder};
+use crate::look::color;
+use crate::navigation::Slot;
+use crate::ui::icon::icon;
+use crate::window::Scout;
+
+pub fn key(slot: Slot) -> &'static str {
+    match slot {
+        Slot::Parent => "parent",
+        Slot::Current => "current",
+        Slot::Inside => "inside",
+    }
+}
+
+fn folder(s: &Scout, slot: Slot) -> &Folder {
+    match slot {
+        Slot::Parent => &s.parent,
+        Slot::Current => &s.current,
+        Slot::Inside => &s.inside,
+    }
+}
+
+pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
+    let shown = folder(s, slot);
+    let p = s.look.palette();
+    let base = col().key(key(slot)).h_full().min_w(0.0).fill(color(bg));
+    let note =
+        |words: String, c: Rgb| el().px(12.0).py(8.0).w_full().child(text(words).font(s.look.font()).color(color(c)).wrap());
+    let viewport = shown.viewport.clone();
+    match shown.emptiness() {
+        Emptiness::Error(error) => base.child(note(error, p.red)),
+        Emptiness::Message(words) => base.child(note(words.into(), p.subtext)),
+        Emptiness::Loading => base,
+        Emptiness::Rows => {
+            let height = s.look.row_height();
+            let (version, cursor) = (shown.version, shown.cursor);
+            base.scroll(ScrollSpec::default())
+                .on_scroll_offset(move |at| {
+                    viewport.height.set(at.viewport[1]);
+                    viewport.offset.set(at.offset[1]);
+                })
+                .child(
+                    col()
+                        .key("rows")
+                        .w_full()
+                        .growth(GrowthSpec::default())
+                        .virtual_rows(
+                            shown.len(),
+                            height,
+                            |_: &Scout, i| i.to_string().into(),
+                            move |s: &Scout, i| match folder(s, slot).entry(i) {
+                                Some(entry) => entry_row(s, slot, entry, i, i == cursor, bg),
+                                None => el().h(height),
+                            },
+                        )
+                        .virtual_rows_version(version)
+                        .virtual_row_heights(move |_: &Scout, _| height)
+                        .virtual_row_heights_version(height.to_bits()),
+                )
+        }
+    }
+}
+
+pub fn name_color(entry: &FileEntry, kind: EntryKind, marked: bool, bg: Rgb, p: &Palette) -> Rgb {
+    let c = match kind {
+        _ if marked => return p.yellow,
+        EntryKind::Directory => p.accent,
+        EntryKind::Executable => p.green,
+        EntryKind::Broken => p.red,
+        _ if entry.is_symlink => p.cyan,
+        _ => p.text,
+    };
+    // Dimmed, but never below readable contrast.
+    if entry.is_hidden() { readable(mix(c, bg, 0.35), &[bg], c) } else { c }
+}
+
+fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool, bg: Rgb) -> El {
+    let p = s.look.palette();
+    let kind = EntryKind::of(entry);
+    let marked = s.marks.contains(&entry.path);
+    let row_bg = if at_cursor { p.surface } else { bg };
+    let size = if entry.is_dir { String::new() } else { human_size(entry.size) };
+    let right = match (entry.is_symlink, size.is_empty()) {
+        (true, true) => "→".into(),
+        (true, false) => format!("→ {size}"),
+        (false, _) => size,
+    };
+    let icon_size = (s.look.line_height() * 0.8).round();
+    let mut line = row().w_full().h(s.look.row_height() - 1.0).radius(4.0).center_y().pl(8.0).pr(4.0).gap(6.0);
+    if at_cursor {
+        line = line.fill(color(p.surface));
+        if matches!(slot, Slot::Current) {
+            line = line.border(1.2, color(p.accent));
+        }
+    }
+    line = line.child(icon(kind, icon_size, p)).child(
+        text(display_name(&entry.name))
+            .font(s.look.font())
+            .color(color(name_color(entry, kind, marked, row_bg, p)))
+            .grow(1.0)
+            .min_w(0.0)
+            .elide_middle(),
+    );
+    if !right.is_empty() {
+        line = line.child(text(right).font(s.look.font()).color(color(p.subtext)).nowrap());
+    }
+    if marked {
+        let height = s.look.row_height() - 7.0;
+        line = line.child(el().w(3.0).h(height).radius(1.5).fill(color(p.yellow)).absolute(1.0, 3.0));
+    }
+    el().w_full()
+        .h(s.look.row_height())
+        .px(3.0)
+        .center_y()
+        .child(line)
+        .on_press(move |s: &mut Scout, tx: &mut Tx| s.pressed(slot, i, tx))
+}
+
+impl Scout {
+    fn pressed(&mut self, slot: Slot, i: usize, tx: &mut Tx) {
+        self.settle(tx);
+        let Some(entry) = folder(self, slot).entry(i).cloned() else { return };
+        let twice = tx.press_clicks() == 2;
+        match slot {
+            Slot::Parent if entry.is_dir => {
+                self.cd(&entry.path, None, true, tx);
+            }
+            Slot::Current if tx.mods().ctrl => self.marks.toggle(&entry.path),
+            Slot::Current if tx.mods().shift => {
+                let from = self.current.cursor;
+                let range = from.min(i)..=from.max(i);
+                self.marks.add(range.filter_map(|r| self.current.entry(r)).map(|e| e.path.clone()));
+                self.set_cursor(i as i64, tx);
+            }
+            Slot::Current => {
+                self.set_cursor(i as i64, tx);
+                if twice {
+                    self.enter(tx);
+                }
+            }
+            Slot::Inside if twice && entry.is_dir => {
+                self.cd(&entry.path, None, true, tx);
+            }
+            Slot::Parent | Slot::Inside => {
+                if let Some(parent) = entry.path.parent() {
+                    self.cd(parent, Some(&entry.name), true, tx);
+                }
+            }
+        }
+    }
+}

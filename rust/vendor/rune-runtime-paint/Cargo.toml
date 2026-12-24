@@ -1,0 +1,51 @@
+# Rune's crate at the revision scout pins, with one fix. See vendor/README.md.
+[package]
+name = "rune-runtime-paint"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+description = "Frame paint pass, PaintKeep reuse engine, layer/quad caches, vector/text/grid leaf painters, retained-pose bridge, and headless snapshot/probe builders for Rune."
+
+[lib]
+doctest = false
+
+[features]
+default = ["a11y-tree", "animated-icons", "app-drag", "desktop-shell", "devtools", "headless", "hunspell", "icons", "json", "media", "retained-paint", "spellcheck", "terminal-grid", "text-edit", "text-selection", "web-video"]
+a11y-tree = ["rune-el/a11y-tree", "rune-runtime/a11y-tree"]
+animated-icons = ["icons"]
+app-drag = []
+desktop-shell = ["rune-el/desktop-shell", "rune-runtime/desktop-shell"]
+devtools = ["headless", "json", "rune-el/devtools", "rune-runtime/devtools"]
+frame-profile = ["rune-el/frame-profile", "rune-render-core/frame-profile", "rune-runtime/frame-profile"]
+headless = ["rune-el/headless", "rune-runtime/headless"]
+hot = ["devtools", "rune-runtime/hot"]
+hunspell = ["spellcheck", "rune-spell?/hunspell", "rune-runtime/hunspell"]
+icons = []
+json = ["rune-core/json", "rune-edit?/json", "rune-image/json", "rune-el/json", "rune-runtime/json"]
+media = ["dep:rune-media-surface", "rune-render-core/media", "rune-el/media", "rune-runtime/media"]
+retained-paint = ["rune-runtime/retained-paint"]
+spellcheck = ["dep:rune-spell", "rune-el/spellcheck", "rune-runtime/spellcheck"]
+terminal-grid = []
+test-helpers = ["a11y-tree", "animated-icons", "app-drag", "devtools", "headless", "icons", "retained-paint", "terminal-grid", "text-selection", "rune-el/test-helpers", "rune-runtime/test-helpers"]
+text-edit = ["text-selection", "dep:rune-edit", "rune-el/text-edit", "rune-runtime/text-edit"]
+text-selection = ["rune-runtime/text-selection"]
+tooling = ["devtools", "headless", "rune-el/tooling", "rune-runtime/tooling"]
+web-video = ["media", "rune-media-surface?/web-video", "rune-runtime/web-video"]
+windows-system-material = ["desktop-shell", "rune-runtime/windows-system-material"]
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["min_const_generics"] }
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-core = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-edit = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", optional = true }
+rune-el = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-image = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-layout = { default-features = false, features = ["block-layout"], git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-media-surface = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", optional = true }
+rune-motion = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-paint = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-present = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-render-core = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-runtime = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-spell = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", optional = true }
+rune-text = { default-features = false, git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["lite-api"] }

@@ -1,11 +1,11 @@
 # Qt test	owner	Rust tests that cover it (scout-core:module::tests::name, comma separated), or "n/a: reason"
-fuzzyRanksBasenameAndBoundaries	C2	
-keymapSequencesAndCounts	C3	
-keyEventTokens	C3	
-naturalSortAndSizes	C2	
-commandLineSplitting	C3	
-clipboardEncoding	C4	
-desktopExecExpansion	C4	
+fuzzyRanksBasenameAndBoundaries	C2	scout-core:fuzzy::tests::ranks_basename_and_boundaries
+keymapSequencesAndCounts	C3	scout-core:keymap::tests::sequences_and_counts, scout-core:key_feeds_match_qt
+keyEventTokens	C3	scout-core:keymap::tests::key_press_tokens
+naturalSortAndSizes	C2	scout-core:listing::tests::natural_order, scout-core:entry::tests::sizes
+commandLineSplitting	C3	scout-core:commands::tests::splits_command_lines
+clipboardEncoding	C4	scout-core:clipboard::tests::files_are_encoded_for_nautilus_and_dolphin
+desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
 fileOperations	C1	scout-core:fileops::tests::file_operations
 textPreviewsShowLineNumbers	U3	
 switchingHighlightedPreviewsIsSafe	U3	
@@ -19,14 +19,14 @@ copyPasteRenameCreate	APP
 paletteMarksKeysFromConfig	U1	
 filterFindAndCommands	U1	
 themeSwitchRepaintsColumns	APP	
-textMeetsContrastInEveryTheme	C3	
+textMeetsContrastInEveryTheme	C3	scout-core:theme::tests::text_meets_contrast_in_every_theme
 deleteNeverFollowsSymlinks	C1	scout-core:fileops::tests::delete_never_follows_symlinks, scout-core:fileops::tests::faults::delete_is_not_redirected_by_a_swapped_folder
 symlinkAliasCannotCopyIntoItself	C1	scout-core:fileops::tests::symlink_alias_cannot_copy_into_itself
 renamesNeverReplace	C1	scout-core:fileops::tests::renames_never_replace
 failedCopyLeavesNothingBehind	C1	scout-core:fileops::tests::failed_copy_leaves_nothing_behind
-mimeRemovalOnlyAffectsLowerLevels	C4	
+mimeRemovalOnlyAffectsLowerLevels	C4	scout-core:desktop::tests::removals_only_affect_lower_lists
 filterKeepsRememberedCursor	APP	
-nameMatcherTakesSubstringsAndGlobs	C2	
+nameMatcherTakesSubstringsAndGlobs	C2	scout-core:matcher::tests::takes_substrings_and_globs
 filterTakesGlobs	U1	
 searchBarCountsMatchesAndTakesGlobs	U1	
 paletteMergesHelpAndRunsArguments	U1	
@@ -51,24 +51,26 @@ undoLeavesReplacedFilesAlone	C1	scout-core:undo::tests::undo_leaves_replaced_fil
 bulkRenameKeepsCarriageReturnNames	C1	scout-core:bulk_rename::tests::bulk_rename_keeps_carriage_return_names
 crossDeviceMoveJudgesHardLinksByName	C1	scout-core:fileops::tests::cross_device_move_judges_hard_links_by_name
 chooserOpenSaveAndFolders	U6	
-portalOptionsAndResults	C6	
+portalOptionsAndResults	C6	scout-service:portal::tests::options_and_results, scout-core:chooser::tests::filters_match_qt, scout-service:options_and_results_on_the_wire, scout-service:cancelled_withdrawn_and_dropped_dialogs
 goKeysAndRemovedBindings	APP	
 zoomIsRememberedAndReset	APP	
 tabsRestoredOnlyWithoutAPath	U4	
-defaultBindingsNeverShadowEachOther	C3	
-configCheckFindsErrorsAndOverrides	C3	
+defaultBindingsNeverShadowEachOther	C3	scout-core:keymap::tests::default_bindings_never_shadow_each_other
+# The Qt test also runs `scout --check-config` for real. The app lane must add that test to this row.
+configCheckFindsErrorsAndOverrides	C3	scout-core:config::tests::finds_errors_and_overrides, scout-core:config::tests::check_prints_a_report_and_a_status
 configErrorsReachStatusBarAndLog	APP	
-configChecksActionsAndMenus	C3	
+configChecksActionsAndMenus	C3	scout-core:config::tests::checks_actions_and_menus, scout-core:actions::tests::options_end_where_the_program_starts
 contextMenuFollowsTheConfig	U5	
 actionIconsKeepTheirColors	C5	
 actionsRunOnTheSelection	U5	
 actionOutputIsCopied	U5	
 failedActionsShowACard	U2	
-actionsOutliveTheirWindow	C4	
-logWritesLinesAndRotates	C7	
+# U5 adds an app test to the next row: a real window, closed while its action runs. The one listed only drops a stand-in.
+actionsOutliveTheirWindow	C4	scout-core:actions_outlive_their_window
+logWritesLinesAndRotates	C7	scout-core:lines_are_written_and_the_file_rotates
 statusErrorsTasksAndClosesAreLogged	APP	
-crashHandlerLogsSignalAndBacktrace	C7	
-debugReportRedactsHomePaths	C7	
-debugReportSectionsCrashTraceAndMissingLog	C7	
+crashHandlerLogsSignalAndBacktrace	C7	scout-core:logging::stamp::tests::signal_lines_match_qt, scout-core:crashes_log_the_signal_and_a_backtrace
+debugReportRedactsHomePaths	C7	scout-core:report::tests::home_paths_are_redacted
+debugReportSectionsCrashTraceAndMissingLog	C7	scout-core:report::tests::a_report_without_files_says_so, scout-core:report::tests::a_report_shows_the_config_the_tail_and_an_older_crash, scout-core:report::tests::a_crash_cut_by_the_tail_is_not_repeated
 debugReportFromCommandLineAndPalette	APP	
-showItemsGroupsByFolder	C6	
+showItemsGroupsByFolder	C6	scout-service:tests::items_are_grouped_by_folder

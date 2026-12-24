@@ -1,0 +1,11 @@
+{
+  "about": "zh and Ctrl-h",
+  "open": "files",
+  "steps": [
+    "zh",
+    "j",
+    "<C-h>",
+    "<C-h>",
+    "zh"
+  ]
+}

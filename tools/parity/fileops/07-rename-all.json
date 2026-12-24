@@ -1,0 +1,18 @@
+{
+  "about": "bulk renames: swaps, cycles, and refusals that change nothing",
+  "tree": [
+    {"path": "files/a", "text": "a"},
+    {"path": "files/b", "text": "b"},
+    {"path": "files/c/in", "text": "c"},
+    {"path": "files/other", "text": "other"}
+  ],
+  "operations": [
+    {"op": "rename_all", "renames": [["files/a", "files/b"], ["files/b", "files/a"]]},
+    {"op": "rename_all", "renames": [["files/a", "files/b"], ["files/b", "files/c"], ["files/c", "files/a"]]},
+    {"op": "rename_all", "renames": [["files/a", "files/other"]]},
+    {"op": "rename_all", "renames": [["files/a", "files/x"], ["files/b", "files/x"]]},
+    {"op": "rename_all", "renames": [["files/gone", "files/x"]]},
+    {"op": "rename_all", "renames": [["files/b", "files/nowhere/b"], ["files/c", "files/d"]]},
+    {"op": "rename_all", "renames": [["files/other", "files/other"]]}
+  ]
+}

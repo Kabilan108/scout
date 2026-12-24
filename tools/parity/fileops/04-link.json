@@ -1,0 +1,9 @@
+{
+  "about": "pasting as symlinks",
+  "tree": [{"path": "files/a/one.txt", "text": "one"}, {"path": "files/b/one.txt", "text": "taken"}, {"path": "files/l", "link": "a"}],
+  "operations": [
+    {"op": "link", "sources": ["files/a/one.txt", "files/a", "files/l", "files/gone"], "into": "files/b"},
+    {"op": "link", "sources": ["files/a"], "into": "files/a"},
+    {"op": "link", "sources": ["files/a"], "into": "files/nowhere"}
+  ]
+}

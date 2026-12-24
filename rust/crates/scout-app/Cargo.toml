@@ -4,16 +4,23 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "scout_app"
+
 [[bin]]
 name = "scout"
 path = "src/main.rs"
 
 [dependencies]
+jiff = "0.2"
+rune.workspace = true
+rune-kit.workspace = true
 scout-core.workspace = true
 scout-preview.workspace = true
 scout-service.workspace = true
-rune.workspace = true
-rune-kit.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

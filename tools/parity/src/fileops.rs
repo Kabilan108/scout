@@ -1,0 +1,271 @@
+//! `parity fileops`: the same file operations through both programs, and the trees they leave compared.
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::fixture::{self, Item, Random};
+use crate::run::{self, Program, Report, Workspace};
+use crate::{Options, Result, trash};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct List {
+    about: String,
+    /// Paths start with "files/" or, on another file system, "other/".
+    tree: Vec<Item>,
+    operations: Vec<Operation>,
+}
+
+/// Paths in a list start with "files/", "other/" or "trash/". The programs get absolute ones.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Operation {
+    Copy(Into),
+    Move(Into),
+    Link(Into),
+    Trash { sources: Vec<String> },
+    Delete { sources: Vec<String> },
+    Restore { moves: Vec<(String, String)> },
+    RenameAll { renames: Vec<(String, String)> },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Into {
+    sources: Vec<String>,
+    into: String,
+    /// Cancel once this many bytes are done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cancel_at_bytes: Option<u64>,
+}
+
+/// What a program prints after each operation.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Outcome {
+    state: String,
+    errors: Vec<String>,
+    created: Vec<String>,
+    moved: Vec<(String, String)>,
+}
+
+impl Operation {
+    fn map(&self, path: &impl Fn(&str) -> Result<String>) -> Result<Self> {
+        let all = |paths: &[String]| paths.iter().map(|p| path(p)).collect::<Result<Vec<_>>>();
+        let pairs = |pairs: &[(String, String)]| pairs.iter().map(|(a, b)| Ok((path(a)?, path(b)?))).collect::<Result<Vec<_>>>();
+        let into = |i: &Into| -> Result<Into> {
+            Ok(Into { sources: all(&i.sources)?, into: path(&i.into)?, cancel_at_bytes: i.cancel_at_bytes })
+        };
+        Ok(match self {
+            Operation::Copy(i) => Operation::Copy(into(i)?),
+            Operation::Move(i) => Operation::Move(into(i)?),
+            Operation::Link(i) => Operation::Link(into(i)?),
+            Operation::Trash { sources } => Operation::Trash { sources: all(sources)? },
+            Operation::Delete { sources } => Operation::Delete { sources: all(sources)? },
+            Operation::Restore { moves } => Operation::Restore { moves: pairs(moves)? },
+            Operation::RenameAll { renames } => Operation::RenameAll { renames: pairs(renames)? },
+        })
+    }
+}
+
+pub fn compare(options: &Options, a: &OsString, b: &OsString, lists: &[OsString], random: Option<(u64, u64)>) -> Result<bool> {
+    let programs = [Program::parse(a)?, Program::parse(b)?];
+    let mut inputs = Vec::new();
+    if let Some((seed, count)) = random {
+        inputs.extend((seed..seed + count).map(|seed| (format!("random {seed}"), random_list(seed))));
+    } else {
+        let mut files: Vec<PathBuf> = lists.iter().map(std::convert::Into::into).collect();
+        if files.is_empty() {
+            let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("fileops");
+            files = fs::read_dir(folder)?.map(|e| e.map(|e| e.path())).collect::<std::io::Result<_>>()?;
+            files.retain(|f| f.extension().is_some_and(|e| e == "json"));
+            files.sort();
+        }
+        for file in files {
+            let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let list: List = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+            let name = file.file_stem().unwrap_or_default().to_string_lossy();
+            inputs.push((format!("{name}: {}", list.about), list));
+        }
+    }
+    run::all(&inputs, |list| check(options, &programs, list))
+}
+
+fn check(options: &Options, programs: &[Program; 2], list: &List) -> Result<Report> {
+    let mut workspace = Workspace::new()?;
+    let (files, trash, other) = (workspace.home().join("files"), workspace.trash(), workspace.other());
+    let path = |text: &str| -> Result<String> {
+        let (root, rest) = text.split_once('/').unwrap_or((text, ""));
+        let root = match root {
+            "files" => &files,
+            "trash" => &trash,
+            "other" => other.as_ref().ok_or("this list needs /dev/shm on a file system of its own")?,
+            _ => return Err(format!("{text}: starts with none of files/, other/ and trash/").into()),
+        };
+        let whole = if rest.is_empty() { root.clone() } else { root.join(fixture::decode(rest)?) };
+        Ok(whole
+            .into_os_string()
+            .into_string()
+            .map_err(|p| format!("{}: only trees may have names that aren't UTF-8", p.display()))?)
+    };
+    let operations = list.operations.iter().map(|o| o.map(&path)).collect::<Result<Vec<_>>>()?;
+    let mut runs = Vec::new();
+    for (program, name) in programs.iter().zip(["a", "b"]) {
+        workspace.prepare()?;
+        for (prefix, root) in [("files/", Some(&files)), ("other/", other.as_ref())] {
+            let items: Vec<Item> = list.tree.iter().filter_map(|i| below(i, prefix)).collect();
+            match root {
+                Some(root) => {
+                    fs::create_dir_all(root)?;
+                    fixture::build(root, &items)?;
+                }
+                None if items.is_empty() => {}
+                None => return Err("this list needs /dev/shm on a file system of its own".into()),
+            }
+        }
+        let file = workspace.work().join("operations.json");
+        fs::write(&file, serde_json::to_vec(&operations)?)?;
+        let finished = workspace.run(options, program, &[file.into(), trash.clone().into()])?;
+        let outcomes = read_outcomes(&finished.output, operations.len(), &trash.to_string_lossy())
+            .map_err(|e| format!("program {name}: {e}"))?;
+        workspace.set_aside(name)?;
+        runs.push((outcomes, finished.since));
+    }
+    let [(a, since_a), (b, since_b)] = runs.as_slice() else { return Err("two runs".into()) };
+    let mut out = Vec::new();
+    for (i, (one, two)) in a.iter().zip(b).enumerate().filter(|(_, (one, two))| one != two) {
+        let operation = serde_json::to_string(&list.operations[i])?;
+        out.push(format!("operation {} {operation}: {one:?} in A, {two:?} in B", i + 1));
+    }
+    out.extend(workspace.differences(("a", *since_a), ("b", *since_b), "home")?);
+    if options.keep {
+        workspace.keep();
+    }
+    let done = a.iter().filter(|o| o.state == "done").count();
+    let answers = if options.verbose { a.iter().map(|o| format!("{o:?}")).collect() } else { Vec::new() };
+    Ok(Report { answers, covered: format!("{done} of {} operations succeeded", a.len()), differences: out })
+}
+
+fn below(item: &Item, prefix: &str) -> Option<Item> {
+    let path = item.path.strip_prefix(prefix)?.to_owned();
+    let same_as = item.same_as.as_ref().and_then(|s| s.strip_prefix(prefix)).map(str::to_owned);
+    Some(Item { path, same_as, ..item.clone() })
+}
+
+fn read_outcomes(output: &str, operations: usize, trash: &str) -> Result<Vec<Outcome>> {
+    let mut outcomes = Vec::new();
+    for line in output.lines() {
+        let mut outcome: Outcome = serde_json::from_str(line).map_err(|e| format!("not an outcome: {line:?}: {e}"))?;
+        // Folders list their entries in no particular order, and staging names are random.
+        for error in &mut outcome.errors {
+            *error = without_random_names(error);
+        }
+        outcome.errors.sort();
+        for path in outcome.moved.iter_mut().flat_map(|(from, to)| [from, to]).chain(&mut outcome.created) {
+            *path = trash::without_number(path, trash);
+        }
+        outcomes.push(outcome);
+    }
+    if outcomes.len() == operations {
+        Ok(outcomes)
+    } else {
+        Err(format!("{} outcomes for {operations} operations", outcomes.len()).into())
+    }
+}
+
+/// ".a.scout-partial-0123abcd" and ".a.scout-rename-0123abcd" end in eight random digits.
+fn without_random_names(text: &str) -> String {
+    let mut out = text.to_owned();
+    for marker in [".scout-partial-", ".scout-rename-"] {
+        let mut from = 0;
+        while let Some(at) = out[from..].find(marker) {
+            let start = from + at + marker.len();
+            let digits = out[start..].bytes().take(8).take_while(u8::is_ascii_hexdigit).count();
+            out.replace_range(start..start + digits, "*");
+            from = start + 1;
+        }
+    }
+    out
+}
+
+/// A tree with a bit of everything, and operations on names that may or may not still exist, so
+/// that failures are compared as well.
+fn random_list(seed: u64) -> List {
+    const TREE: &str = include_str!("random_tree.json");
+    let tree: Vec<Item> = serde_json::from_str(TREE).unwrap_or_default();
+    let mut random = Random(seed);
+    let folders = ["files", "files/a", "files/a/deep", "files/b", "files/empty", "other", "other/far"];
+    let names = [
+        "a",
+        "b",
+        "empty",
+        "one.txt",
+        "two.txt",
+        "one (2).txt",
+        "archive.tar.gz",
+        "link",
+        "dangling",
+        "folder link",
+        "same",
+        "deep",
+        "far",
+        "big.bin",
+        "private",
+        "ünï",
+    ];
+    let place = |random: &mut Random| format!("{}/{}", random.pick(&folders), random.pick(&names));
+    let original: Vec<&str> = tree.iter().map(|item| item.path.trim_end_matches('/')).collect();
+    // Mostly names that were there at the start.
+    let source = |random: &mut Random| if random.below(5) > 0 { (*random.pick(&original)).to_owned() } else { place(random) };
+    let operations = (0..14)
+        .map(|_| {
+            let count = 1 + random.below(5) / 3;
+            let mut sources: Vec<String> = (0..count).map(|_| source(&mut random)).collect();
+            sources.dedup();
+            let into = (*random.pick(&folders)).to_owned();
+            let pairs =
+                |random: &mut Random| -> Vec<(String, String)> { (0..count).map(|_| (source(random), place(random))).collect() };
+            match random.below(20) {
+                0..=6 => Operation::Copy(Into { sources, into, cancel_at_bytes: None }),
+                7..=10 => Operation::Move(Into { sources, into, cancel_at_bytes: None }),
+                11..=12 => Operation::Link(Into { sources, into, cancel_at_bytes: None }),
+                13..=14 => {
+                    // Trashing from another file system uses a trash there, which is out of bounds.
+                    sources.retain(|s| s.starts_with("files/"));
+                    Operation::Trash { sources }
+                }
+                15 => Operation::Delete { sources },
+                16..=17 => {
+                    let from = |random: &mut Random| format!("trash/files/{}", random.pick(&names));
+                    Operation::Restore { moves: (0..count).map(|_| (from(&mut random), place(&mut random))).collect() }
+                }
+                _ => Operation::RenameAll { renames: pairs(&mut random) },
+            }
+        })
+        .collect();
+    List { about: String::new(), tree, operations }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn random_lists_repeat_and_vary() {
+        let list = |seed| serde_json::to_string(&random_list(seed).operations).unwrap();
+        assert_eq!(list(1), list(1));
+        assert_ne!(list(1), list(2));
+        assert!(!random_list(1).tree.is_empty());
+    }
+
+    #[test]
+    fn staging_names_are_dropped() {
+        assert_eq!(
+            without_random_names("/x/.a.scout-partial-00ff00ff: gone, .b.scout-rename-12345678"),
+            "/x/.a.scout-partial-*: gone, .b.scout-rename-*"
+        );
+    }
+}

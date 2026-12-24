@@ -1,0 +1,81 @@
+//! Colors, font and the sizes that follow from them.
+
+use rune::{
+    Color,
+    tok::{Family, TextStyle},
+};
+use scout_core::state::Zoom;
+use scout_core::theme::{self, Palette, Rgb, ThemeMode};
+
+pub const DEFAULT_POINTS: f64 = 10.5;
+
+pub struct Look {
+    pub mode: ThemeMode,
+    pub stylix: Option<String>,
+    pub system_dark: Option<bool>,
+    pub family: Family,
+    pub zoom: Zoom,
+    palette: Palette,
+}
+
+pub fn color(c: Rgb) -> Color {
+    let [r, g, b] = c.bytes();
+    Color::srgb(u32::from_be_bytes([0, r, g, b]))
+}
+
+impl Look {
+    pub fn new(remembered_zoom: Option<f64>) -> Self {
+        let mut look = Self {
+            mode: ThemeMode::Auto,
+            stylix: None,
+            system_dark: None,
+            family: Family::SystemMono,
+            zoom: Zoom::new(DEFAULT_POINTS, remembered_zoom),
+            palette: Palette::mocha(),
+        };
+        look.refresh();
+        look
+    }
+
+    /// Call after changing `mode`, `stylix` or `system_dark`.
+    pub fn refresh(&mut self) {
+        self.palette = theme::choose(self.mode, self.stylix.as_deref(), self.system_dark);
+    }
+
+    pub fn palette(&self) -> &Palette {
+        &self.palette
+    }
+
+    /// The text size in view points: 96 to the inch, where font sizes have 72.
+    pub fn text_size(&self) -> f32 {
+        (self.zoom.points() * 96.0 / 72.0).round() as f32
+    }
+
+    /// The height of a line of text, close to what a monospaced font asks for.
+    pub fn line_height(&self) -> f32 {
+        (self.text_size() * 1.32).ceil()
+    }
+
+    pub fn row_height(&self) -> f32 {
+        self.line_height() + 6.0
+    }
+
+    /// The header, the status bar and the search bar.
+    pub fn bar_height(&self) -> f32 {
+        self.row_height() + 8.0
+    }
+
+    pub fn font(&self) -> TextStyle {
+        TextStyle {
+            size: self.text_size(),
+            weight: 400.0,
+            family: self.family,
+            line_height: self.line_height(),
+            ..TextStyle::new(self.text_size(), 400.0)
+        }
+    }
+
+    pub fn bold(&self) -> TextStyle {
+        TextStyle { weight: 700.0, ..self.font() }
+    }
+}

@@ -4,6 +4,32 @@ Each needs Tony's approval before the switch.
 
 - The right-click menu is drawn inside the window, so it scrolls in a small one.
 - Image formats only KImageFormats reads show the info card.
+- `map` works with an emoji as a key. The Qt build splits it into two halves, so the binding never runs.
+- A tab in a folder whose name isn't valid UTF-8 is restored. `state.json` holds its exact path under `tab-urls`, which the Qt build ignores.
+- A `state.json` that can't be read, for example because of its permissions, is left alone and saving fails. The Qt build treats it as empty and replaces it.
+- A base16 color with an alpha channel (`#AARRGGBB`) is drawn opaque.
+- File dialogs and "Show in folder" keep the bytes of names that aren't valid UTF-8. Qt replaced them and lost the file.
+- An "&" in a dialog's accept label or folder name is dropped from the button as in Qt, but makes no Alt shortcut.
+- Saving several files: when no free name is left the dialog says so (Qt returned an empty path), and a "%1" in a name stays as it is.
+- Dialog filters don't know POSIX classes such as `[[:digit:]]`. No toolkit is known to send them.
+- The idle service gives up its names, keeps answering late calls, then exits. If the bus goes away it exits with 1 once its windows are closed; Qt waited out the idle time and exited with 0.
+- Saving where the target can't be checked (name too long, folder not searchable) shows the error. Qt took the name for free and accepted it.
+- Dialog requests are refused when a file to save is named "", "." or "..", or when their handle is already in use. Qt opened the dialog.
+- A dialog's starting folder or file counts only as an absolute path. Qt resolved relative ones against the service's own folder.
+- Names that put digits of two scripts side by side or against each other (`٣` and `10`) sort by script first. Qt's rule gives these no consistent order, which Rust's sort can panic on.
+- A folder that fails halfway through being read shows the error. Qt shows the part it read as if it were everything.
+- A shown folder that is renamed, deleted and made again, or reached through a symlink that now points elsewhere is noticed and watched again. Qt stops watching until something else reloads it.
+- A path given as `a/.` or `a/b/..` describes `a`. Qt gives `a`'s path with the size, times and permissions of the folder above it, and the name `.` or `..`.
+- Files in a folder that may be entered but not listed are described. Qt shows them as empty.
+- Pasting `file://localhost/a` gives `/a`, and a file URL with any other host is ignored. Qt makes `//localhost/a` and `//other/a`, which don't exist.
+- A paste that falls back to plain text always copies. Qt moves the files if another format on the clipboard said "cut", even though that format named none of them.
+- Relative folders in `PATH` are ignored. Qt looks in them from the folder scout runs in, then starts what it found from the folder being browsed.
+- An action or app that is a script without a `#!` line runs with `/bin/sh`. Qt says "Exec format error".
+- File types come only from shared-mime-info's `mime.cache` files. Qt also reads folders where update-mime-database never ran, and has a built-in copy for systems without shared-mime-info.
+- scout.log: a Rust panic is logged as "F crash: panic in thread … at file:line:column: message, backtrace follows", with the backtrace indented under it. `--report` shows it like a crash.
+- scout.log: a crash backtrace leaves out the signal handler's own frames, and names functions the binary doesn't export.
+- scout.log: Rune prints its own warnings to stderr only, where Qt's went to the log. Its `rune-log` messages can be logged once the app sets a logger.
+- `scout --report` names Rune's revision where it named Qt's version.
 
 File operations (C1):
 

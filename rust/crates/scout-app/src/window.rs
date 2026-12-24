@@ -1,0 +1,182 @@
+//! A window's state, and its place in Rune: starting, polling and closing.
+
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use rune::{App, AppHandle, AppSpec, KeyEvent, Tx};
+use scout_core::commands::default_bindings;
+use scout_core::keymap::KeyMap;
+use scout_core::listing::{FolderWatcher, ViewOptions};
+use scout_core::marks::Marks;
+use scout_core::state::StateFile;
+
+use crate::folder::Folder;
+use crate::look::Look;
+use crate::status::Message;
+use crate::ui;
+
+/// Where the user's things are. Tests point every one at a temporary folder.
+#[derive(Clone, Debug)]
+pub struct Places {
+    pub home: PathBuf,
+    /// The folder a relative start path counts from.
+    pub here: PathBuf,
+    pub downloads: PathBuf,
+    /// `None` starts with the defaults.
+    pub config: Option<PathBuf>,
+    pub state: PathBuf,
+    pub trash: PathBuf,
+    pub stylix: PathBuf,
+}
+
+impl Places {
+    pub fn of_user() -> Self {
+        Self {
+            home: scout_core::commands::home_dir(),
+            here: std::env::current_dir().unwrap_or_else(|_| "/".into()),
+            downloads: scout_core::desktop::downloads_folder(),
+            config: Some(scout_core::config::default_path()),
+            state: scout_core::state::default_path(),
+            trash: scout_core::fileops::home_trash(),
+            stylix: scout_core::theme::stylix_path(),
+        }
+    }
+}
+
+pub struct Scout {
+    pub places: Places,
+    pub look: Look,
+    pub options: ViewOptions,
+    pub show_preview: bool,
+    pub line_numbers: bool,
+    pub editor: String,
+
+    pub parent: Folder,
+    pub current: Folder,
+    /// The folder under the cursor, listed in the preview pane.
+    pub inside: Folder,
+    pub back: Vec<PathBuf>,
+    pub forward: Vec<PathBuf>,
+    /// The name the cursor was last on, per folder.
+    pub last_selected: HashMap<PathBuf, OsString>,
+    /// Where the cursor goes once the current folder is listed.
+    pub(crate) wanted: Option<OsString>,
+    pub(crate) last_row: usize,
+    /// Cursor moves not applied yet, so that a burst of held keys redraws once.
+    pub(crate) pending_moves: i64,
+
+    /// Keys typed before the current folder was listed, and when that began.
+    pub(crate) typed_ahead: Vec<KeyEvent>,
+    pub(crate) listing_since: f64,
+
+    pub marks: Marks,
+    pub keys: KeyMap,
+    pub default_keys: KeyMap,
+    /// The keys that ran the current command, for the log.
+    pub(crate) trigger: String,
+    pub message: Option<Message>,
+
+    pub(crate) handle: AppHandle<Self>,
+    watcher: Option<FolderWatcher>,
+    pub(crate) closing: Option<String>,
+}
+
+pub const SIZE: (f32, f32) = (1200.0, 720.0);
+
+/// The app for one window, ready to run or to test headless.
+pub fn app(places: Places, start: &Path) -> App<Scout> {
+    let spec = AppSpec {
+        on_key: Some(Scout::on_key),
+        poll: Some(Scout::poll),
+        min_size: Some((480.0, 300.0)),
+        ..AppSpec::without_init("scout", SIZE, ui::view)
+    };
+    let app = App::new(spec).app_id("scout");
+    let handle = app.handle();
+    let start = start.to_owned();
+    handle.update(move |s, tx| s.start(&start, tx));
+    app.with_state(Scout::new(places, handle)).on_close(Scout::on_close)
+}
+
+pub fn default_keymap(downloads: &Path) -> KeyMap {
+    let mut keys = KeyMap::default();
+    for (sequence, command, description) in default_bindings(downloads) {
+        keys.bind(&sequence, &command, &description, false);
+    }
+    keys
+}
+
+impl Scout {
+    fn new(places: Places, handle: AppHandle<Self>) -> Self {
+        let keys = default_keymap(&places.downloads);
+        let mut look = Look::new(StateFile { path: places.state.clone() }.font_size());
+        look.stylix = std::fs::read_to_string(&places.stylix).ok();
+        look.refresh();
+        let changed = handle.clone();
+        let watcher = FolderWatcher::new(move |folders| changed.update_if(move |s, _| s.folders_changed(&folders)));
+        Self {
+            places,
+            look,
+            options: ViewOptions::default(),
+            show_preview: true,
+            line_numbers: true,
+            editor: String::new(),
+            parent: Folder::default(),
+            current: Folder::default(),
+            inside: Folder::default(),
+            back: Vec::new(),
+            forward: Vec::new(),
+            last_selected: HashMap::new(),
+            wanted: None,
+            last_row: 0,
+            pending_moves: 0,
+            typed_ahead: Vec::new(),
+            listing_since: 0.0,
+            marks: Marks::default(),
+            default_keys: keys.clone(),
+            keys,
+            trigger: String::new(),
+            message: None,
+            handle,
+            watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
+            closing: None,
+        }
+    }
+
+    fn start(&mut self, path: &Path, tx: &mut Tx) {
+        self.load_config(tx);
+        if !self.cd(path, None, false, tx) {
+            let home = self.places.home.clone();
+            self.cd(&home, None, false, tx);
+        }
+    }
+
+    fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let moved = self.settle(tx);
+        self.expire_message(now) | moved
+    }
+
+    pub(crate) fn watch(&self) {
+        if let Some(watcher) = &self.watcher {
+            let shown = [&self.parent, &self.current, &self.inside];
+            watcher.watch(&shown.iter().filter(|f| !f.path.as_os_str().is_empty()).map(|f| f.path.clone()).collect::<Vec<_>>());
+        }
+    }
+
+    pub(crate) fn close(&mut self, reason: String, tx: &mut Tx) {
+        self.closing = Some(reason);
+        tx.close_window();
+    }
+
+    fn on_close(&mut self, _: &mut Tx) {
+        let reason = self.closing.take().unwrap_or_else(|| "the window manager".into());
+        scout_core::logging::info(&format!("window closed by {reason}: {} (1 tab)", self.current.path.display()));
+    }
+
+    /// Every folder on screen is listed and nothing waits to be applied.
+    pub fn is_idle(&self) -> bool {
+        let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded;
+        ready(&self.parent) && ready(&self.current) && ready(&self.inside) && self.pending_moves == 0
+    }
+}

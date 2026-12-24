@@ -1,0 +1,17 @@
+{
+  "about": "prefix keys wait for more, Esc and unknown keys cancel them, counts show",
+  "open": "files",
+  "steps": [
+    "g",
+    "<Esc>",
+    "y",
+    "x",
+    "12",
+    "<Esc>",
+    "3",
+    "j",
+    "d",
+    "g",
+    "j"
+  ]
+}

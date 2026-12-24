@@ -224,7 +224,7 @@ QJsonObject naming() {
                 sorted << QJsonObject{{"key", int(key)}, {"reverse", reverse}, {"dirs_first", dirsFirst}, {"names", strings(names)}};
             }
     QJsonArray sizes;
-    for (const qint64 n : {0LL, 1LL, 999LL, 1000LL, 1023LL, 1024LL, 1025LL, 10239LL, 10240LL, 102400LL, 1048575LL, 1048576LL, 1572864LL, 1073741824LL,
+    for (const qint64 n : {0LL, 1LL, 999LL, 1280LL, 1331LL, 1792LL, 10188LL, 10239LL, 10752LL, 11776LL, 1310720LL, 1000LL, 1023LL, 1024LL, 1025LL, 10239LL, 10240LL, 102400LL, 1048575LL, 1048576LL, 1572864LL, 1073741824LL,
                            123456789012LL, 1099511627776LL, 9007199254740991LL})
         sizes << QJsonArray{double(n), humanSize(n)};
     QJsonArray permissions;

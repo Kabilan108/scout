@@ -1,0 +1,25 @@
+{
+  "about": "/ n N, text and globs, and Esc to go back",
+  "open": "files",
+  "steps": [
+    "/",
+    "file",
+    "<CR>",
+    "n",
+    "n",
+    "n",
+    "N",
+    {"keys": "<Esc>", "same": true},
+    "/",
+    "*.md",
+    "<CR>",
+    "n",
+    "/",
+    "zzz",
+    "<Esc>",
+    "/",
+    "F",
+    "<CR>",
+    "n"
+  ]
+}
