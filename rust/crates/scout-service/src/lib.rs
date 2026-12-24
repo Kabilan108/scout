@@ -7,7 +7,8 @@ mod portal;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -75,36 +76,43 @@ pub trait Windows: Send + Sync + 'static {
     fn show(&self, show: Show);
     /// Nothing is open or running, so the service may retire. Must answer at once from state shared
     /// between the threads, such as a counter, and never wait for the UI thread: the bus thread
-    /// answers nobody meanwhile, and the UI thread may be waiting for it in `stop`. `choose` and
+    /// answers nobody meanwhile, and `stop` may be waiting for it. `choose` and
     /// `show` make it false before they return, and it stays false until their window is gone.
     fn is_idle(&self) -> bool;
-    /// The names are released and every call is answered: quit with this status. 1 when the bus went away.
+    /// The names are released and every call is answered: quit with this status. 1 when the bus went
+    /// away. Not called once the handle is dropped or stopped.
     fn quit(&self, status: u8);
     fn log(&self, level: Level, text: &str);
 }
 
-/// Keeps the bus thread. Dropping it stops the service: open dialogs are answered "failed", the
-/// names are released and the thread is joined, which takes two seconds at worst. `quit` isn't
-/// called. Does nothing once the service has retired.
+/// Keeps the service running. Dropping it, from any thread, asks the service to stop and returns at
+/// once: the bus thread then answers open dialogs "failed" and releases the names. [`Windows`]
+/// hears nothing more but log lines; a call already under way on the bus thread finishes. Does
+/// nothing once the service has retired.
 #[must_use = "dropping it stops the service"]
 pub struct ServiceHandle {
     events: mpsc::Sender<Event>,
+    stopping: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl ServiceHandle {
-    pub fn stop(self) {}
+    /// Stops and waits until every answer is out, about two seconds at worst. For the end of `main`, once
+    /// the UI loop has returned: exiting without it can lose the last answers.
+    /// Never call it from inside a [`Windows`] method, which would wait for itself.
+    pub fn stop(mut self) {
+        let thread = self.thread.take();
+        drop(self);
+        // The panic hook has reported a panic already.
+        thread.map(JoinHandle::join);
+    }
 }
 
 impl Drop for ServiceHandle {
     fn drop(&mut self) {
+        self.stopping.store(true, Ordering::SeqCst);
         // Fails only when the thread has already finished.
         self.events.send(Event::Stop).ok();
-        // From inside a `Windows` method the thread would wait for itself; it stops on its own.
-        if let Some(thread) = self.thread.take().filter(|t| t.thread().id() != std::thread::current().id()) {
-            // The panic hook has reported a panic already.
-            thread.join().ok();
-        }
     }
 }
 
@@ -112,12 +120,13 @@ impl Drop for ServiceHandle {
 /// `address` is `None` for the session bus. Call once the UI loop runs. Fails when there can be no thread.
 pub fn start(windows: impl Windows, address: Option<&str>, idle: Duration) -> Result<ServiceHandle, String> {
     let (events, inbox) = mpsc::channel();
-    let (address, own_events) = (address.map(str::to_owned), events.clone());
+    let stopping = Arc::new(AtomicBool::new(false));
+    let (address, own_events, flag) = (address.map(str::to_owned), events.clone(), stopping.clone());
     let thread = std::thread::Builder::new()
         .name("dbus".into())
-        .spawn(move || bus::serve(windows, address, idle, bus::START_TIMEOUT, own_events, &inbox))
+        .spawn(move || bus::serve(windows, address, idle, bus::START_TIMEOUT, own_events, &inbox, flag))
         .map_err(|e| scout_core::os_message(&e))?;
-    Ok(ServiceHandle { events, thread: Some(thread) })
+    Ok(ServiceHandle { events, stopping, thread: Some(thread) })
 }
 
 /// Groups a FileManager1 call into one window per folder.
