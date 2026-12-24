@@ -8,7 +8,8 @@ use serde_json::Value;
 use crate::commands;
 
 /// 16 bits per channel, as in `QColor`. Colors are mixed from other mixed colors, and rounding to 8 bits in
-/// between would end up on different ones.
+/// between would end up on different ones. Two that look the same can therefore differ: to compare with an 8-bit
+/// color, compare [`Rgb::bytes`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rgb([u16; 3]);
 

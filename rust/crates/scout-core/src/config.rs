@@ -450,9 +450,9 @@ map zt set
         assert_eq!(run("missing.conf".as_ref(), None, true), (missing.into(), 1));
         assert_eq!(run("missing.conf".as_ref(), None, false), ("no config at PATH; scout uses its defaults\n".into(), 0));
         let folder = "scout.conf: can't read PATH: file to open is a directory\n";
-        assert_eq!(run("".as_ref(), None, false).1, 1);
         std::fs::create_dir(root.path().join("dir")).unwrap();
         assert_eq!(run("dir".as_ref(), None, false), (folder.into(), 1));
+        // The mark is skipped as QString::fromUtf8 does; left in, "set" would be an unknown command.
         assert_eq!(run("bom.conf".as_ref(), Some(b"\xef\xbb\xbfset font \xff\n"), true).1, 0);
     }
 

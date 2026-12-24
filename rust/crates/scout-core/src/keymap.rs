@@ -1,7 +1,7 @@
 //! Vim-style multi-key bindings with a count prefix ("5j"). Owner: C3. Qt source: keymap.cpp.
 
 use std::collections::{BTreeMap, HashMap};
-use std::ops::Bound;
+use std::ops::{Bound, RangeInclusive};
 
 use crate::commands;
 
@@ -35,12 +35,21 @@ pub enum KeyResult {
     },
 }
 
-/// A key press, free of any toolkit. `key` is the text typed ("a", "G", "é") or a name: "Down", "CR",
-/// "Esc", "Tab", "BS", "Del", "Insert", "Space", "PageUp", "F2". With ctrl or alt, a letter is lowercase and
-/// `shift` tells the rest; without them it is the character typed and `shift` is ignored ("G", ":").
+/// What a key press stands for. The toolkit knows which it is, and the characters alone can't tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key<'a> {
+    /// The text typed, such as "a", "G" or "é". An input method may give several characters at once.
+    Text(&'a str),
+    /// "Down", "CR", "Esc", "Tab", "BS", "Del", "Insert", "Space", "PageUp", "F2". Names that no binding can
+    /// use, such as "Super_L", are fine and do nothing.
+    Named(&'a str),
+}
+
+/// A key press, free of any toolkit. With ctrl or alt, a letter is lowercase and `shift` tells the rest; without
+/// them the text is what was typed and `shift` is ignored ("G", ":").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyPress<'a> {
-    pub key: &'a str,
+    pub key: Key<'a>,
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
@@ -377,6 +386,7 @@ pub fn sheet(keys: &KeyMap) -> Vec<SheetGroup> {
 fn tab_rows(tabs: &[(u32, String, bool)]) -> Vec<SheetRow> {
     let pattern = |(number, label, _): &(u32, String, bool)| {
         let number = number.to_string();
+        // Overlaps count, as in QString::count: "11" is in "111" twice.
         let count = label.char_indices().filter(|(i, _)| label[*i..].starts_with(&number)).count();
         (count == 1).then(|| label.replace(&number, "#"))
     };
@@ -475,12 +485,9 @@ fn with_modifiers(key: &str, ctrl: bool, alt: bool, shift: bool) -> String {
     out + key + ">"
 }
 
-fn is_named_key(name: &str) -> bool {
-    const NAMED: [&str; 15] =
-        ["CR", "Esc", "Space", "Tab", "BS", "Del", "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown", "Insert"];
-    let function_key = name.strip_prefix('F').and_then(|n| n.trim().parse::<i32>().ok());
-    NAMED.contains(&name) || function_key.is_some_and(|n| (1..=24).contains(&n))
-}
+const NAMED_KEYS: [&str; 15] =
+    ["CR", "Esc", "Space", "Tab", "BS", "Del", "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown", "Insert"];
+const FUNCTION_KEYS: RangeInclusive<i32> = 1..=24;
 
 /// False for names no key press produces, such as `<Foo>` or `<F99>`.
 pub fn is_valid_token(token: &str) -> bool {
@@ -491,26 +498,27 @@ pub fn is_valid_token(token: &str) -> bool {
     while let Some(rest) = ["C-", "A-", "S-"].iter().find_map(|m| key.strip_prefix(m)).filter(|rest| !rest.is_empty()) {
         key = rest;
     }
-    single_char(key).is_some() || is_named_key(key)
+    // As lenient about "<F+2>" and "<F 2>" as QString::toInt.
+    let function_key = key.strip_prefix('F').and_then(|n| n.trim().parse().ok());
+    single_char(key).is_some() || NAMED_KEYS.contains(&key) || function_key.is_some_and(|n| FUNCTION_KEYS.contains(&n))
 }
 
 /// `None` for keys that never start or continue a binding, such as Shift by itself.
 pub fn token_for(press: &KeyPress<'_>) -> Option<String> {
     let KeyPress { key, shift, ctrl, alt } = *press;
-    let key = if key == " " { "Space" } else { key };
-    if is_named_key(key) {
-        return Some(with_modifiers(key, ctrl, alt, shift));
-    }
-    let first = key.chars().next()?;
-    // More than one character is composed text, unless it is a name such as "CapsLock".
-    let unknown_name = key.len() > 1 && key.bytes().all(|b| b.is_ascii_alphanumeric());
-    if unknown_name || first.is_control() || first.is_whitespace() {
-        return None;
-    }
+    let text = match key {
+        Key::Text(" ") => return Some(with_modifiers("Space", ctrl, alt, shift)),
+        Key::Named(name) => {
+            let real = NAMED_KEYS.contains(&name) || FUNCTION_KEYS.into_iter().any(|n| name == format!("F{n}"));
+            return real.then(|| with_modifiers(name, ctrl, alt, shift));
+        }
+        Key::Text(text) => text,
+    };
+    text.chars().next().filter(|c| !c.is_control() && !c.is_whitespace())?;
     if !ctrl && !alt {
-        return Some(key.to_owned());
+        return Some(text.to_owned());
     }
-    let ascii = single_char(key).filter(char::is_ascii)?;
+    let ascii = single_char(text).filter(char::is_ascii)?;
     Some(with_modifiers(&ascii.to_ascii_lowercase().to_string(), ctrl, alt, shift))
 }
 
@@ -568,6 +576,10 @@ mod tests {
         km.feed("٢");
         assert_eq!(km.pending_display(), "12");
         assert_eq!(command(km.feed("j")).1, Some(12));
+        for _ in 0..12 {
+            km.feed("9");
+        }
+        assert_eq!(command(km.feed("j")).1, Some(99_999));
         km.feed("4");
         km.reset();
         assert!(!km.is_pending());
@@ -575,42 +587,70 @@ mod tests {
 
     #[test]
     fn key_press_tokens() {
+        use Key::{Named, Text};
         let token = |key, modifiers: &str| {
             let held = |m| modifiers.contains(m);
             token_for(&KeyPress { key, shift: held('S'), ctrl: held('C'), alt: held('A') })
         };
         for (key, modifiers, expected) in [
-            ("d", "C", "<C-d>"),
-            ("G", "S", "G"),
-            ("CR", "A", "<A-CR>"),
-            ("Space", "", "<Space>"),
-            (" ", "", "<Space>"),
-            (":", "S", ":"),
-            ("Tab", "C", "<C-Tab>"),
-            ("Tab", "CS", "<C-S-Tab>"),
-            ("Tab", "S", "<S-Tab>"),
-            ("3", "A", "<A-3>"),
-            ("d", "CS", "<C-S-d>"),
-            ("F2", "S", "<S-F2>"),
-            ("é", "", "é"),
-            ("e\u{301}", "", "e\u{301}"),
-            ("<", "", "<"),
+            (Text("d"), "C", "<C-d>"),
+            (Text("G"), "S", "G"),
+            (Named("CR"), "A", "<A-CR>"),
+            (Named("Space"), "", "<Space>"),
+            (Text(" "), "", "<Space>"),
+            (Text(":"), "S", ":"),
+            (Named("Tab"), "C", "<C-Tab>"),
+            (Named("Tab"), "CS", "<C-S-Tab>"),
+            (Named("Tab"), "S", "<S-Tab>"),
+            (Text("3"), "A", "<A-3>"),
+            (Text("d"), "CS", "<C-S-d>"),
+            (Named("F2"), "S", "<S-F2>"),
+            (Named("F24"), "", "<F24>"),
+            (Text("é"), "", "é"),
+            (Text("e\u{301}"), "", "e\u{301}"),
+            (Text("<"), "", "<"),
+            (Text("fi"), "", "fi"),
+            (Text("Up"), "", "Up"),
         ] {
-            assert_eq!(token(key, modifiers).as_deref(), Some(expected), "{modifiers} {key}");
+            assert_eq!(token(key, modifiers).as_deref(), Some(expected), "{modifiers} {key:?}");
         }
-        for (key, modifiers) in [("", ""), ("Shift", "S"), ("CapsLock", ""), ("\u{4}", ""), ("é", "C")] {
-            assert_eq!(token(key, modifiers), None, "{modifiers} {key}");
+        for (key, modifiers) in [
+            (Text(""), ""),
+            (Text("\u{4}"), ""),
+            (Text("é"), "C"),
+            (Text("fi"), "C"),
+            (Named(""), ""),
+            (Named("Shift"), "S"),
+            (Named("Super_L"), ""),
+            (Named("Audio-Next"), ""),
+            (Named("a"), ""),
+            (Named("F 1"), ""),
+            (Named("F+1"), ""),
+            (Named("F01"), ""),
+            (Named("F25"), ""),
+        ] {
+            assert_eq!(token(key, modifiers), None, "{modifiers} {key:?}");
         }
     }
 
     #[test]
     fn default_bindings_never_shadow_each_other() {
         let keys = defaults();
-        for a in keys.bindings() {
-            assert!(!keys.has_longer(&a.keys), "{:?}", a.keys);
+        let all: Vec<&Binding> = keys.bindings().collect();
+        for a in &all {
+            for b in &all {
+                assert!(a.keys == b.keys || !b.keys.starts_with(&a.keys), "{:?} / {:?}", a.keys, b.keys);
+            }
         }
-        assert!(keys.bindings().all(|b| !b.from_config));
+        assert!(all.iter().all(|b| !b.from_config));
         assert!(crate::config::analyze("", &keys, Path::new("/home/you")).errors.is_empty());
+    }
+
+    #[test]
+    fn tab_keys_collapse_only_when_the_number_shows_once() {
+        let rows = |labels: [(u32, &str); 3]| tab_rows(&labels.map(|(n, label)| (n, label.to_owned(), false))).len();
+        assert_eq!(rows([(12, "g12"), (13, "g13"), (14, "g14")]), 1);
+        assert_eq!(rows([(11, "111"), (12, "121"), (13, "131")]), 3);
     }
 
     #[test]

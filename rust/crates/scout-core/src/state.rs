@@ -50,7 +50,8 @@ impl StateFile {
         let strings = |key| session.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
         let mut tabs: Vec<PathBuf> = strings("tabs").map(PathBuf::from).collect();
         let exact: Vec<PathBuf> = strings(TAB_URLS).filter_map(clipboard::path_from_url).collect();
-        if exact.len() == tabs.len() {
+        // Someone may have edited one list and not the other; `tabs` is the one both builds know.
+        if exact.iter().map(|tab| tab.to_string_lossy()).eq(strings("tabs")) {
             tabs = exact;
         }
         let active = session.get("active").and_then(Value::as_f64).filter(|n| n.fract() == 0.0 && *n <= f64::from(i32::MAX));
@@ -83,8 +84,7 @@ impl StateFile {
     /// The new file replaces the old one in one step. The lock, which the Qt build takes too, keeps another scout
     /// process from saving in between our read and our write.
     fn update(&self, change: impl FnOnce(&mut Map<String, Value>)) -> io::Result<()> {
-        let folder = self.path.parent().unwrap_or(Path::new("/"));
-        fs::create_dir_all(folder)?;
+        fs::create_dir_all(folder_of(&self.path))?;
         let mut lock_path = self.path.clone().into_os_string();
         lock_path.push(".lock");
         // Some network file systems have no locks. Saving matters more there than the rare lost update.
@@ -96,6 +96,15 @@ impl StateFile {
         write_json(&Value::Object(root), 0, &mut text);
         text.push('\n');
         replace(&self.path, text.as_bytes())
+    }
+}
+
+/// A bare file name is in the current folder.
+fn folder_of(path: &Path) -> &Path {
+    match path.parent() {
+        Some(folder) if folder.as_os_str().is_empty() => Path::new("."),
+        Some(folder) => folder,
+        None => Path::new("/"),
     }
 }
 
@@ -111,7 +120,7 @@ fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
     let mut file = tempfile::Builder::new()
         .prefix("state.json.")
         .permissions(Permissions::from_mode(mode))
-        .tempfile_in(target.parent().unwrap_or(Path::new("/")))?;
+        .tempfile_in(folder_of(&target))?;
     if let Some(permissions) = permissions {
         file.as_file().set_permissions(permissions)?;
     }
@@ -129,7 +138,7 @@ fn follow_links(path: &Path) -> io::Result<PathBuf> {
             return Ok(target);
         }
         let next = fs::read_link(&target)?;
-        target = target.parent().unwrap_or(Path::new("/")).join(next);
+        target = folder_of(&target).join(next);
     }
     Err(io::Error::other("Too many levels of symbolic links"))
 }
@@ -176,14 +185,14 @@ impl Session {
     /// Without folders that are gone, and with `active` still on the same tab, or on the one before it if that
     /// tab is gone. `None` when none is left; if there were tabs to begin with, the window then opens at home.
     /// Qt source: restoreSession in mainwindow.cpp.
-    pub fn resolve(self) -> Option<Self> {
+    pub fn resolve(&self) -> Option<Self> {
         let mut active = 0;
         let mut tabs = Vec::new();
-        for (i, tab) in self.tabs.into_iter().enumerate().filter(|(_, tab)| tab.is_dir()) {
+        for (i, tab) in self.tabs.iter().enumerate().filter(|(_, tab)| tab.is_dir()) {
             if i <= self.active {
                 active = tabs.len();
             }
-            tabs.push(tab);
+            tabs.push(tab.clone());
         }
         (!tabs.is_empty()).then_some(Self { tabs, active })
     }
@@ -303,6 +312,9 @@ mod tests {
         assert_eq!(state.session(), Some(session));
         let saved: Value = serde_json::from_slice(&fs::read(&state.path).unwrap()).unwrap();
         assert_eq!(saved["session"]["tabs"], json!(["/a", "/t/b\u{fffd}d%"]));
+
+        write(&state, r#"{"session": {"tabs": ["/a", "/new"], "tab-urls": ["file:///a", "file:///old"]}}"#);
+        assert_eq!(state.session().unwrap().tabs, [Path::new("/a"), Path::new("/new")]);
     }
 
     #[test]
@@ -329,6 +341,23 @@ mod tests {
         assert_eq!(state.font_size(), Some(8.0));
         let left = fs::read_dir(root.path()).unwrap().count();
         assert_eq!(left, 2, "no temporary files stay behind");
+    }
+
+    #[test]
+    fn an_unreadable_file_is_left_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(&root);
+        write(&state, "{\"font-size\": 9}");
+        fs::set_permissions(&state.path, Permissions::from_mode(0o200)).unwrap();
+        if fs::read(&state.path).is_ok() {
+            println!("running as root, so an unreadable file can't be tested");
+            return;
+        }
+        assert_eq!((state.font_size(), state.session()), (None, None));
+        let error = state.set_font_size(Some(7.0)).unwrap_err();
+        assert_eq!(crate::os_message(&error), "Permission denied");
+        fs::set_permissions(&state.path, Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(state.font_size(), Some(9.0));
     }
 
     #[test]

@@ -56,6 +56,7 @@ goKeysAndRemovedBindings	APP
 zoomIsRememberedAndReset	APP	
 tabsRestoredOnlyWithoutAPath	U4	
 defaultBindingsNeverShadowEachOther	C3	scout-core:keymap::tests::default_bindings_never_shadow_each_other
+# The Qt test also runs `scout --check-config` for real. The app lane must add that test to this row.
 configCheckFindsErrorsAndOverrides	C3	scout-core:config::tests::finds_errors_and_overrides, scout-core:config::tests::check_prints_a_report_and_a_status
 configErrorsReachStatusBarAndLog	APP	
 configChecksActionsAndMenus	C3	scout-core:config::tests::checks_actions_and_menus, scout-core:actions::tests::options_end_where_the_program_starts
