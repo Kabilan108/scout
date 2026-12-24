@@ -1,0 +1,22 @@
+{
+  "about": "Ctrl-k: search, complete, run a command line, close",
+  "open": "files",
+  "steps": [
+    "<C-k>",
+    "hidden",
+    "<CR>",
+    "<C-k>",
+    "cd ~/repos",
+    "<CR>",
+    "<C-k>",
+    "sort size",
+    "<Esc>",
+    "<C-k>",
+    "cd ~/rep",
+    "<Tab>",
+    "<CR>",
+    "<C-k>",
+    "nonsense here",
+    "<CR>"
+  ]
+}

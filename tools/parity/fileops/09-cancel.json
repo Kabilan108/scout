@@ -1,0 +1,12 @@
+{
+  "about": "a cancelled copy or move leaves the source whole and nothing at the target",
+  "tree": [
+    {"path": "other/big/first.bin", "bytes": 60000000},
+    {"path": "other/big/second.bin", "bytes": 30000000},
+    {"path": "files/to/"}
+  ],
+  "operations": [
+    {"op": "copy", "sources": ["other/big"], "into": "files/to", "cancel_at_bytes": 5000000},
+    {"op": "move", "sources": ["other/big"], "into": "files/to", "cancel_at_bytes": 5000000}
+  ]
+}

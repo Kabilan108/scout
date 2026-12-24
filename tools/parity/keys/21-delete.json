@@ -1,0 +1,18 @@
+{
+  "about": "dX and Shift-Delete ask first; y deletes, anything else doesn't",
+  "open": "files",
+  "steps": [
+    "G",
+    "dX",
+    "n",
+    "dX",
+    "y",
+    "<S-Del>",
+    "<Esc>",
+    "gg",
+    "<Space>",
+    "<Space>",
+    "<S-Del>",
+    "Y"
+  ]
+}

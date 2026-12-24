@@ -1,0 +1,27 @@
+{
+  "about": "r with several marked, and R, rename through an editor; swaps work and y confirms",
+  "open": "files",
+  "steps": [
+    "jj",
+    "<Space>",
+    "<Space>",
+    "r",
+    {"editor": ["file2.txt", "archive.tar.gz"]},
+    "y",
+    "uu",
+    "r",
+    {"editor": ["File3.TXT", "x"]},
+    "y",
+    "r",
+    {"editor": ["one line"]},
+    "uv",
+    "gg",
+    "l",
+    "R",
+    {"editor": ["inside", "1.md", "2.md"]},
+    "n",
+    "R",
+    {"editor": ["inside", "1.md", "2.md"]},
+    "y"
+  ]
+}

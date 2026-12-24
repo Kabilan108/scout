@@ -1,0 +1,19 @@
+{
+  "about": "f and zf, text and globs, and Esc to clear",
+  "open": "files",
+  "steps": [
+    "f",
+    "file",
+    "<CR>",
+    "j",
+    "<Esc>",
+    "zf",
+    "*.md",
+    "<CR>",
+    "gg",
+    "<Esc>",
+    "f",
+    "nothing like it",
+    "<Esc>"
+  ]
+}
