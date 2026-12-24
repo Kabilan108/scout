@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+libc = "0.2"
+rustc-demangle = "0.1"
+rustix = { version = "1", features = ["fs", "process", "stdio", "thread", "time"] }
 
 
 [dev-dependencies]
