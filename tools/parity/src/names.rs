@@ -1,5 +1,5 @@
-//! Names that are random. Qt adds the file's inode number to a name that is taken in the trash
-//! ("note.txt-82462217"). A bulk rename that can neither finish nor go back leaves a file as
+//! Names that are random. Qt adds an inode number to a name that is taken in the trash
+//! ("note.txt-82462217"): the file's, or for a symlink that of what it points to. A bulk rename that can neither finish nor go back leaves a file as
 //! ".note.txt.scout-rename-0123abcd", and a copy that can't be cleaned up is a ".scout-partial-".
 
 use std::collections::BTreeMap;
@@ -25,8 +25,6 @@ struct Identity {
 
 type Found = (Identity, OsString);
 
-type Found = (Identity, OsString);
-
 /// New names for the entries below `root` whose own are random: "note.txt-#1" and so on, ordered by
 /// where each came from, then by what each is. Nothing changes on disk.
 pub fn numbered(root: &Path) -> Result<BTreeMap<PathBuf, OsString>> {
@@ -43,11 +41,14 @@ pub fn numbered(root: &Path) -> Result<BTreeMap<PathBuf, OsString>> {
             if data.is_dir() {
                 pending.push(path.clone());
             }
-            let number = format!("-{}", data.ino());
-            let in_trash = if folder == trashed { name.as_bytes().strip_suffix(number.as_bytes()) } else { None };
-            let Some(plain) = in_trash.or_else(|| without_staging(name.as_bytes())) else { continue };
-            let info = fs::read(root.join(&infos).join(with(&name, b".trashinfo"))).unwrap_or_default();
-            let origin = info.split(|&b| b == b'\n').find(|l| l.starts_with(b"Path=")).unwrap_or_default().to_vec();
+            let info =
+                if folder == trashed { fs::read(root.join(&infos).join(with(&name, b".trashinfo"))) } else { Ok(Vec::new()) };
+            let info = info.unwrap_or_default();
+            let origin =
+                info.split(|&b| b == b'\n').find_map(|l| l.strip_prefix(b"Path=")).map(percent_decoded).unwrap_or_default();
+            let Some(plain) = without_number_of(&origin, name.as_bytes()).or_else(|| without_staging(name.as_bytes())) else {
+                continue;
+            };
             let content = if data.is_file() && data.len() < 1 << 20 { fs::read(root.join(&path))? } else { Vec::new() };
             let modified = (data.mtime(), data.mtime_nsec());
             let identity = Identity { origin, mode: data.mode(), size: data.len(), modified, content };
@@ -66,6 +67,29 @@ pub fn numbered(root: &Path) -> Result<BTreeMap<PathBuf, OsString>> {
         }
     }
     Ok(names)
+}
+
+/// "note.txt" of "note.txt-82462217", if that is what it was called before it was trashed.
+fn without_number_of<'a>(origin: &[u8], name: &'a [u8]) -> Option<&'a [u8]> {
+    let original = origin.rsplit(|&b| b == b'/').next().filter(|n| !n.is_empty())?;
+    let number = name.strip_prefix(original)?.strip_prefix(b"-")?;
+    (!number.is_empty() && number.iter().all(u8::is_ascii_digit)).then(|| &name[..original.len()])
+}
+
+fn percent_decoded(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let [first, tail @ ..] = rest {
+        let digits = tail.get(..2).filter(|_| *first == b'%').and_then(|d| std::str::from_utf8(d).ok());
+        if let Some(byte) = digits.and_then(|d| u8::from_str_radix(d, 16).ok()) {
+            out.push(byte);
+            rest = &tail[2..];
+        } else {
+            out.push(*first);
+            rest = tail;
+        }
+    }
+    out
 }
 
 /// ".a.scout-rename" of ".a.scout-rename-0123abcd".
@@ -113,12 +137,15 @@ mod tests {
         }
         // The same file trashed twice from the same place, one from elsewhere, and a name that only looks numbered.
         let mut names = Vec::new();
-        for (i, (origin, content)) in [("/z/n", "b"), ("/a/n", "late"), ("/a/n", "a"), ("/b/n", "plain")].iter().enumerate() {
-            fs::write(path("files/new"), content).unwrap();
-            let ino = path("files/new").metadata().unwrap().ino();
-            let name = if i == 3 { "n-7".to_owned() } else { format!("n-{ino}") };
-            fs::File::open(path("files/new")).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
-            fs::rename(path("files/new"), path(&format!("files/{name}"))).unwrap();
+        for (name, origin, content) in [
+            ("ü n-57", "/z/%C3%BC%20n", "b"),
+            ("ü n-9", "/a/%C3%BC%20n", "late"),
+            ("ü n-123456", "/a/%C3%BC%20n", "a"),
+            ("n-7", "/b/n-7", "x"),
+        ] {
+            let file = path(&format!("files/{name}"));
+            fs::write(&file, content).unwrap();
+            fs::File::open(&file).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
             fs::write(path(&format!("info/{name}.trashinfo")), format!("[Trash Info]\nPath={origin}\n")).unwrap();
             names.push(name);
         }
@@ -127,8 +154,8 @@ mod tests {
         let numbered = numbered(root.path()).unwrap();
         let new = |path: String| numbered.get(Path::new(&path)).map(|n| n.to_str().unwrap());
         let trashed = |i: usize| new(format!(".local/share/Trash/files/{}", names[i]));
-        assert_eq!([trashed(0), trashed(1), trashed(2), trashed(3)], [Some("n-#3"), Some("n-#2"), Some("n-#1"), None]);
-        assert_eq!(new(format!(".local/share/Trash/info/{}.trashinfo", names[0])), Some("n-#3.trashinfo"));
+        assert_eq!([trashed(0), trashed(1), trashed(2), trashed(3)], [Some("ü n-#3"), Some("ü n-#2"), Some("ü n-#1"), None]);
+        assert_eq!(new(format!(".local/share/Trash/info/{}.trashinfo", names[0])), Some("ü n-#3.trashinfo"));
         assert_eq!(new(".x.scout-rename-0123abcd".into()), Some(".x.scout-rename-#1"));
         assert_eq!(numbered.len(), 7);
     }

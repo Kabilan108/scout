@@ -136,7 +136,8 @@ been read. Never wait for a fixed time instead: give up with an error after 20
 seconds. The which-key delay doesn't count: the popup isn't in the state.
 
 Start nothing but actions (`launcher::run`) whose program is in `~/bin`. Those
-run for real, so that their output and failures can be compared.
+run for real, so that their output and failures can be compared. Let one whose
+program isn't on `PATH` through as well, since scout reports that itself.
 
 Exactly these fields, in any order:
 

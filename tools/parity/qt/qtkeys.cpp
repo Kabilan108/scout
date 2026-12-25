@@ -335,10 +335,11 @@ int main(int argc, char *argv[]) {
         record(program, args);
         return true;
     });
-    // Actions report how they ended, so the fixture's own scripts do run.
+    // Actions report how they ended, so the fixture's own scripts do run, and a
+    // program that doesn't exist is left to fail.
     launcher::setRunFilter([](const QString &program, const QStringList &args, const QString &) {
         record(program, args);
-        return program.startsWith(QDir::homePath() + QStringLiteral("/bin/"));
+        return program.startsWith(QDir::homePath() + QStringLiteral("/bin/")) || QStandardPaths::findExecutable(program).isEmpty();
     });
     Theme::instance().init();
     const QJsonArray steps = readJsonArray(argv[1]);
