@@ -1,6 +1,8 @@
 mod common;
 
+use std::ffi::OsStr;
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 
 use common::{Window, plain, root};
 use rune::{Key, Mods};
@@ -129,4 +131,42 @@ fn the_filter_takes_globs() {
     assert_eq!((w.names().len(), info(&w)), (0, says("no matches")));
     w.press(Key::Escape, Mods::NONE);
     assert_eq!((w.names().len(), w.rt.state.current.filter()), (5, ""));
+}
+
+#[test]
+fn an_empty_folder_has_nothing_to_find() {
+    let root = root();
+    let mut w = Window::open(root, "home");
+    for open in ["/", "f"] {
+        w.keys(open);
+        w.keys("x");
+        assert_eq!(info(&w), says("no matches"));
+        w.press(Key::Escape, Mods::NONE);
+    }
+    w.run("search-back");
+    w.keys("x");
+    assert_eq!(info(&w), says("no matches"));
+    w.press(Key::Enter, Mods::NONE);
+    for next in ["n", "N"] {
+        w.keys(next);
+        assert_eq!(message(&w), "no match for x");
+    }
+}
+
+#[test]
+fn names_that_are_not_utf8_are_found_and_filtered() {
+    let root = root();
+    let odd = OsStr::from_bytes(b"odd\xffname");
+    fs::write(root.path().join("home/first"), "").unwrap();
+    fs::write(root.path().join("home").join(odd), "").unwrap();
+    let mut w = Window::open(root, "home");
+    w.keys("/name");
+    assert_eq!((w.rt.state.current.at_cursor().unwrap().name.as_os_str(), info(&w)), (odd, says("1 of 1")));
+    w.press(Key::Enter, Mods::NONE);
+    w.keys("ggn");
+    assert_eq!(w.rt.state.current.at_cursor().unwrap().name, odd);
+    w.keys("f*d?name");
+    assert_eq!((w.names().len(), info(&w)), (1, says("1 match")));
+    w.press(Key::Escape, Mods::NONE);
+    assert_eq!(w.names().len(), 2);
 }

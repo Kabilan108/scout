@@ -78,6 +78,11 @@ impl Work {
     }
 }
 
+/// Its argument is a path, completed with folders.
+fn takes_folder(command: &CommandDef) -> bool {
+    matches!(command.name, "cd" | "mkdir" | "touch" | "create")
+}
+
 fn folder_names<'a>(entries: impl IntoIterator<Item = &'a FileEntry>) -> Vec<FolderName> {
     let mut folders: Vec<&FileEntry> = entries.into_iter().filter(|e| e.is_dir).collect();
     folders.sort_by(|a, b| natural_compare(&a.name, &b.name));
@@ -215,6 +220,9 @@ impl Scout {
         // and goes past its name; anything else searches, spaces and all.
         let typed = words.first().and_then(|name| find(name)).filter(|c| !c.usage.is_empty());
         let typed = typed.filter(|_| words.len() > 1 || text.ends_with(' '));
+        if typed.is_none_or(|command| !takes_folder(command)) {
+            self.work.folders = None;
+        }
         let commands = command_items(&self.keys, &self.actions, self.in_chooser, query);
         let (items, header, meta, empty) = match typed {
             None => {
@@ -276,7 +284,7 @@ impl Scout {
             let matching = options.into_iter().filter_map(|o| Some((o, fuzzy_match(typed, o)?.positions)));
             return matching.map(|(o, positions)| completion(o.into(), None, positions)).collect();
         }
-        if !matches!(command.name, "cd" | "mkdir" | "touch" | "create") {
+        if !takes_folder(command) {
             return Vec::new();
         }
         let expanded = expand_home(typed, &self.places.home).to_string_lossy().into_owned();
@@ -298,35 +306,41 @@ impl Scout {
     fn folders_in(&mut self, inside: &Path, tx: &mut Tx) -> &[FolderName] {
         if self.work.folders.as_ref().is_none_or(|f| f.inside != inside) {
             let here = inside == self.current.path && self.current.loaded;
-            let names = here.then(|| folder_names(self.current.all()));
+            let mut names = here.then(|| folder_names(self.current.all()));
             if names.is_none() {
                 let (id, folder) = (self.prompt_id, inside.to_owned());
-                self.in_background("list-folders", move || {
+                let started = self.in_background("list-folders", move || {
                     // A folder that can't be read has nothing to offer.
                     let names = folder_names(&list_directory(&folder).unwrap_or_default());
-                    move |s: &mut Self, tx: &mut Tx| {
-                        let asked = s.work.folders.as_mut().filter(|f| s.prompt_id == id && f.inside == folder);
-                        let Some(folders) = asked else { return false };
-                        folders.names = Some(names);
-                        s.rows_arrived(tx);
-                        true
-                    }
+                    move |s: &mut Self, tx: &mut Tx| s.folders_listed(id, &folder, names, tx)
                 });
+                if !started {
+                    names = Some(Vec::new());
+                }
             }
             self.work.folders = Some(Folders { inside: inside.to_owned(), asked: tx.clock(), names });
         }
         self.work.folders.as_ref().and_then(|f| f.names.as_deref()).unwrap_or_default()
     }
 
-    /// Runs `work` on another thread, and what it returns back here. That says whether anything changed.
-    fn in_background<F>(&self, name: &'static str, work: impl FnOnce() -> F + Send + 'static)
+    /// False if nobody waits for it: going back and forth asks for the same folder twice.
+    fn folders_listed(&mut self, id: u64, folder: &Path, names: Vec<FolderName>, tx: &mut Tx) -> bool {
+        let waiting = |f: &&mut Folders| self.prompt_id == id && f.inside == folder && f.names.is_none();
+        let Some(folders) = self.work.folders.as_mut().filter(waiting) else { return false };
+        folders.names = Some(names);
+        self.rows_arrived(tx);
+        true
+    }
+
+    /// Runs `work` on another thread, and what it returns back here, which says whether anything changed.
+    /// False if there is no thread to be had.
+    fn in_background<F>(&self, name: &'static str, work: impl FnOnce() -> F + Send + 'static) -> bool
     where
         F: FnOnce(&mut Self, &mut Tx) -> bool + Send + 'static,
     {
         let handle = self.handle.clone();
-        if let Err(e) = rune::task::spawn(name, move || handle.update_if(work())) {
-            scout_core::logging::error(&format!("can't start {name}: {e}"));
-        }
+        let started = rune::task::spawn(name, move || handle.update_if(work()));
+        started.inspect_err(|e| logging::error(&format!("can't start {name}: {e}"))).is_ok()
     }
 
     /// Lists again, now that there is more to show, and runs the keys that waited for it.
@@ -374,22 +388,19 @@ impl Scout {
             Ok(finder) => self.work.finder = Some(finder),
             Err(e) => self.error(format!("can't search: {}", scout_core::os_message(&e)), tx),
         }
-        self.fill_finder(&root, Results { walking: true, ..Results::default() });
+        self.fill_finder(&root, Results::before_the_walk());
     }
 
-    /// False once the finder is closed.
+    /// False if it changes nothing on screen.
     fn show_found(&mut self, root: &Path, results: Results, tx: &mut Tx) -> bool {
-        let Some(finder) = &mut self.work.finder else { return false };
-        let same_query = finder.show(&results);
+        let Some(same_query) = self.work.finder.as_mut().and_then(|finder| finder.show(&results)) else { return false };
         let row = self.picker().map_or(0, |p| p.selected_row());
         tx.instant();
         self.fill_finder(root, results);
         if let Some(picker) = self.picker().filter(|_| same_query && row > 0) {
             picker.select(row);
         }
-        if self.work.finder.as_ref().is_some_and(|f| !f.is_behind()) {
-            self.replay_keys(tx);
-        }
+        self.replay_keys(tx);
         true
     }
 
@@ -449,7 +460,7 @@ impl Scout {
         self.open_prompt(spec, tx);
         self.work.apps = Some(Apps::Reading);
         let (id, apps) = (self.prompt_id, Arc::clone(&self.apps));
-        self.in_background("read-apps", move || {
+        let started = self.in_background("read-apps", move || {
             let read = read_apps(&apps, &paths);
             move |s: &mut Self, tx: &mut Tx| {
                 if s.prompt_id != id || s.prompt.is_none() {
@@ -460,6 +471,15 @@ impl Scout {
                 true
             }
         });
+        if !started {
+            self.apps_unreadable(tx);
+        }
+    }
+
+    /// No rows will come for the keys to wait for.
+    fn apps_unreadable(&mut self, tx: &mut Tx) {
+        self.close_prompt(tx);
+        self.error("can't read the applications", tx);
     }
 
     fn list_apps(&mut self, label: &str, query: &str) {
@@ -577,6 +597,53 @@ fn read_apps(apps: &OnceLock<DesktopApps>, paths: &[PathBuf]) -> Apps {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::window::{Places, app};
+
+    fn window(root: &Path) -> rune::Runtime<Scout> {
+        let places = Places {
+            home: root.into(),
+            here: root.into(),
+            downloads: root.join("Downloads"),
+            config: None,
+            state: root.join("state.json"),
+            trash: root.join("Trash"),
+            stylix: root.join("palette.json"),
+        };
+        let mut rt = app(places, root).headless_runtime((900.0, 600.0), rune::Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        rt
+    }
+
+    #[test]
+    fn a_folder_listed_twice_leaves_the_selection_alone() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("in")).unwrap();
+        let mut rt = window(root.path());
+        rt.update(|s, tx| {
+            s.open_palette("cd in/", tx);
+            let (id, folder) = (s.prompt_id, s.current.path.join("in"));
+            let names = || ["one", "two", "six"].map(|n| FolderName { text: n.into(), hidden: false }).into();
+            assert!(s.folders_listed(id, &folder, names(), tx));
+            s.picker().unwrap().select(2);
+            assert!(!s.folders_listed(id, &folder, names(), tx));
+            assert_eq!(s.picker().unwrap().selected_row(), 2);
+            // Nor does one for a prompt that is gone.
+            assert!(!s.folders_listed(id - 1, &folder, names(), tx));
+        });
+    }
+
+    #[test]
+    fn open_with_gives_up_without_a_thread() {
+        let root = tempfile::tempdir().unwrap();
+        let mut rt = window(root.path());
+        rt.update(|s, tx| {
+            s.open_prompt(Spec { style: Style::Palette, ..Spec::default() }, tx);
+            s.work.apps = Some(Apps::Reading);
+            s.apps_unreadable(tx);
+            assert!(s.prompt.is_none() && !s.work.has_old_rows());
+            assert_eq!(s.message.as_ref().unwrap().text, "can't read the applications");
+        });
+    }
 
     #[test]
     fn every_option_is_offered() {
