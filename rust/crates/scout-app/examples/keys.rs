@@ -46,6 +46,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut player =
         Player { rt: app.headless_runtime((WIDTH, 600.0), Env { system_dark: true, scale: 1.0 }), launched, at: Instant::now() };
     player.rt.use_clipboard(&rune::clipboard::memory());
+    player.rt.window_focus(true);
     player.frame();
     let look = &player.rt.state.look;
     let height = 2.0 * look.bar_height() + ROWS * look.row_height();

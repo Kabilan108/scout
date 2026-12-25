@@ -331,6 +331,9 @@ int main(int argc, char *argv[]) {
     if (argc < 2 || argc > 3)
         giveUp("usage: qtkeys STEPS.json [PATH]", 2);
     requireConfinement();
+    // `parity` passes no QT_PLUGIN_PATH on, and without the plugins Qt shows some images as text.
+    for (const QString &path : QStringLiteral(SCOUT_QT_PLUGINS).split(u':', Qt::SkipEmptyParts))
+        QCoreApplication::addLibraryPath(path);
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("scout"));
     launcher::setHook([](const QString &program, const QStringList &args, const QString &) {
@@ -347,6 +350,8 @@ int main(int argc, char *argv[]) {
     const QJsonArray steps = readJsonArray(argv[1]);
     const auto window = startup::openWindow(argc > 2 ? QStringList{QString::fromLocal8Bit(argv[2])} : QStringList(), true);
     MainWindow &w = *window;
+    // Without a display Qt says that no clipboard is ever ours, so the window would forget what it copied at once.
+    QObject::disconnect(QGuiApplication::clipboard(), &QClipboard::dataChanged, &w, nullptr);
     w.resize(1200, 600);
     w.show();
     w.activateWindow();
