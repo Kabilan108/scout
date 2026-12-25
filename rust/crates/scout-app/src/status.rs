@@ -76,6 +76,10 @@ impl Scout {
         if !self.marks.is_empty() {
             right.push((format!("{} marked", self.marks.len()), p.yellow));
         }
+        let taken = &self.files.register;
+        if !taken.paths.is_empty() {
+            right.push((format!("{} {}", taken.paths.len(), if taken.cut { "cut" } else { "copied" }), p.subtext));
+        }
         let options = self.options;
         if options.sort != SortKey::Name || options.reverse {
             let name = match options.sort {
@@ -91,6 +95,9 @@ impl Scout {
         }
         if !self.current.filter().is_empty() {
             right.push((format!("filter: {}", self.current.filter()), p.subtext));
+        }
+        if let Some(tasks) = self.files.status() {
+            right.push((tasks, p.subtext));
         }
         if self.keys.is_pending() {
             right.push((self.keys.pending_display(), p.yellow));

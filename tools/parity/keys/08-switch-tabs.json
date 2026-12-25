@@ -1,7 +1,9 @@
 {
-  "about": "gt gp, Ctrl-Tab, Ctrl-Shift-Tab, Alt-1 to Alt-9, with counts",
+  "about": "gt gp, Ctrl-Tab, Ctrl-Shift-Tab, Alt-1 to Alt-9, with counts, all with the same marks",
   "open": "files",
   "steps": [
+    "<Space>",
+    "k",
     "gn",
     "gh",
     "gn",

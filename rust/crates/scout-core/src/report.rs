@@ -12,6 +12,9 @@ use crate::{logging, os_message};
 const TAIL_LINES: usize = 50;
 /// How the log starts the lines of an entry after its first.
 const CONTINUATION: &str = "    ";
+const PANIC: &str = "F crash: panic ";
+/// How the first frame under a panic starts, after [`CONTINUATION`].
+const FIRST_FRAME: &str = "   0: ";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Environment {
@@ -66,16 +69,16 @@ pub fn build(environment: &Environment, analyze: impl FnOnce(&str) -> ConfigRepo
     let mut tail_start = 0;
     if log.is_some() {
         tail_start = lines.len().saturating_sub(TAIL_LINES);
-        // Frames of the crash printed in full below would only repeat it here, without its first line.
-        if let Some(crash) = crash.as_ref().filter(|c| c.signal.start < tail_start) {
-            tail_start = tail_start.max(crash.signal.end);
-        }
         // Half an entry could be half a file name, which nothing marks as one.
         while tail_start > 0 && tail_start < lines.len() && lines[tail_start].starts_with(CONTINUATION) {
             tail_start -= 1;
         }
-        body += &format!("log: {log_path}, last {}\n", count(lines.len() - tail_start, "line"));
-        for line in &lines[tail_start..] {
+        // A crash that starts before the tail is printed in full below, so none of it is repeated here.
+        let below: &[Range<usize>] = crash.as_ref().filter(|c| c.start() < tail_start).map_or(&[], |c| &c.entries);
+        let tail: Vec<&String> =
+            (tail_start..lines.len()).filter(|i| !below.iter().any(|entry| entry.contains(i))).map(|i| &lines[i]).collect();
+        body += &format!("log: {log_path}, last {}\n", count(tail.len(), "line"));
+        for line in tail {
             body += line;
             body.push('\n');
         }
@@ -86,15 +89,19 @@ pub fn build(environment: &Environment, analyze: impl FnOnce(&str) -> ConfigRepo
     }
 
     let older = match crash {
-        Some(crash) => (crash.start < tail_start).then_some((&log_path, crash)),
-        None => last_crash(&rotated).map(|crash| (&rotated_name, crash)),
+        Some(crash) => (crash.start() < tail_start).then_some((&log_path, lines, crash)),
+        None => last_crash(&rotated).map(|crash| (&rotated_name, rotated.as_slice(), crash)),
     };
-    if let Some((source, crash)) = older {
-        body += &format!("\nmost recent crash, from {source} line {}:\n{}\n", crash.start + 1, crash.text.join("\n"));
+    if let Some((source, lines, crash)) = older {
+        let text: Vec<&str> = crash.entries.iter().flat_map(|entry| &lines[entry.clone()]).map(String::as_str).collect();
+        body += &format!("\nmost recent crash, from {source} line {}:\n{}\n", crash.start() + 1, text.join("\n"));
     }
 
-    let home = environment.home.to_string_lossy();
-    let body = redact_home(&body, &home, &[&environment.config_path.to_string_lossy(), &log_path, &rotated_name]);
+    // Behind a symlink, as where /home is /var/home, paths show up both ways.
+    let real = environment.home.canonicalize().unwrap_or_else(|_| environment.home.clone());
+    let homes = [environment.home.to_string_lossy(), real.to_string_lossy()];
+    let keep = [&environment.config_path.to_string_lossy(), &log_path, &rotated_name];
+    let body = redact(&body, &homes.each_ref().map(|h| &**h), &keep.map(|k| &**k));
     let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest.saturating_add(1).max(3));
     format!("{fence}text\n{body}{fence}\n")
@@ -122,31 +129,30 @@ fn after_stamp(line: &str) -> Option<&str> {
     (shaped && !pid.is_empty() && pid.bytes().all(|c| c.is_ascii_digit())).then_some(message)
 }
 
+/// The entries of one crash, as ranges of lines and oldest first. There is at least one.
 struct Crash {
-    /// Its first line.
-    start: usize,
-    /// The lines of the last entry that belongs to it.
-    signal: Range<usize>,
-    text: Vec<String>,
+    entries: Vec<Range<usize>>,
+}
+
+impl Crash {
+    fn start(&self) -> usize {
+        self.entries.first().map_or(0, |entry| entry.start)
+    }
 }
 
 /// The last crash line and the backtrace under it, whose lines carry no timestamp.
 fn last_crash(lines: &[String]) -> Option<Crash> {
-    let is_panic = |line: &String| after_stamp(line).is_some_and(|m| m.starts_with("F crash: panic "));
+    let is_panic = |line: &String| after_stamp(line).is_some_and(|m| m.starts_with(PANIC));
     let is_signal = |line: &String| after_stamp(line).is_some_and(|m| m.starts_with("F crash: signal "));
     let entry = |start: usize| start..(start + 1..lines.len()).find(|&i| after_stamp(&lines[i]).is_some()).unwrap_or(lines.len());
-    let mut start = lines.iter().rposition(|l| is_signal(l) || is_panic(l))?;
-    let signal = entry(start);
-    let mut text = lines[signal.clone()].to_vec();
+    let last = lines.iter().rposition(|l| is_signal(l) || is_panic(l))?;
     // A panic that aborts logs SIGABRT as the process's next entry, and only the panic says what went
     // wrong. A panic during a panic adds one more. Other processes may have logged in between.
-    let pid = process(&lines[start]);
-    let earlier = (0..start).rev().filter(|&i| after_stamp(&lines[i]).is_some() && process(&lines[i]) == pid);
-    for i in earlier.take_while(|&i| is_panic(&lines[i])) {
-        text.splice(0..0, lines[entry(i)].iter().cloned());
-        start = i;
-    }
-    Some(Crash { start, signal, text })
+    let pid = process(&lines[last]);
+    let earlier = (0..last).rev().filter(|&i| after_stamp(&lines[i]).is_some() && process(&lines[i]) == pid);
+    let mut entries: Vec<_> = std::iter::once(last).chain(earlier.take_while(|&i| is_panic(&lines[i]))).map(entry).collect();
+    entries.reverse();
+    Some(Crash { entries })
 }
 
 fn process(line: &str) -> Option<&str> {
@@ -183,47 +189,40 @@ fn config_section(path: &Path, analyze: impl FnOnce(&str) -> ConfigReport) -> St
 
 /// Paths under `home` become `~/…`, except those in `keep`, which only get `home` shortened to `~`.
 ///
-/// `home` may be written as `~`, or percent-encoded as in a file URL. Log lines embed paths with
-/// spaces, so a path runs through the line's last slash, then to a quote, bracket, comma, ": " or
-/// the end of the line. A kept path counts only with no slash after it on the line. A line break in
-/// a file name continues the line: see [`line_ends`].
+/// Log lines embed paths with spaces, so a path runs through the line's last slash, then to a quote,
+/// bracket, comma, ": " or the end of the line. A kept path counts only with no slash after it on the
+/// line. A line break in a file name continues the line: see [`line_ends`].
 pub fn redact_home(text: &str, home: &str, keep: &[&str]) -> String {
-    let root = clean_path(home);
-    let encoded = percent_encoded(&root);
-    let spellings: &[&str] = if home.is_empty() || root == "/" { &[] } else { &[&root, &encoded] };
+    redact(text, &[home], keep)
+}
+
+/// [`redact_home`] for a home folder with several paths. See [`home_prefix`] for how each may be written.
+fn redact(text: &str, homes: &[&str], keep: &[&str]) -> String {
+    let mut roots: Vec<String> = homes.iter().map(|h| clean_path(h)).filter(|r| !r.is_empty() && r != "/").collect();
+    roots.dedup();
     let kept: Vec<String> = keep
         .iter()
-        .filter_map(|k| clean_path(k).strip_prefix(root.as_str()).filter(|tail| tail.starts_with('/')).map(str::to_owned))
+        .flat_map(|k| roots.iter().filter_map(|root| clean_path(k).strip_prefix(root.as_str()).map(str::to_owned)))
+        .filter(|tail| tail.starts_with('/'))
         .collect();
 
     let ends = line_ends(text);
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while let Some(first) = text[i..].chars().next() {
-        let (before, from) = text.split_at(i);
-        let at_boundary = before.ends_with("file://") || !before.chars().next_back().is_some_and(is_path_char);
-        // A match counts only if the home ends there, not "/home/you" in "/home/youth".
-        let ends_home = |rest: &str| rest.starts_with('/') || !rest.chars().next().is_some_and(is_path_char);
-        let is_home = |home: &&str| {
-            let there = from.as_bytes().get(..home.len());
-            there.is_some_and(|t| t == home.as_bytes() || (*home == encoded && t.eq_ignore_ascii_case(home.as_bytes())))
-                && from.get(home.len()..).is_some_and(ends_home)
-        };
-        let prefix = spellings.iter().chain(&["~"]).find(|h| at_boundary && is_home(h));
-        let Some(prefix) = prefix else {
+        let Some(prefix) = home_prefix(&text[..i], &text[i..], &roots) else {
             out.push(first);
             i += first.len_utf8();
             continue;
         };
-        let after = &from[prefix.len()..];
-        let from_here = text.len() - after.len();
+        let from_here = i + prefix;
         let end = ends[ends.partition_point(|&end| end < from_here)];
         let line = &text[from_here..end];
         // Kept paths are matched whole first: they are known to end where a space and more words follow.
         // A slash later on the line could mean the match was only the start of a longer path.
         let is_kept = |tail: &&String| {
             line.strip_prefix(tail.as_str()).is_some_and(|rest| {
-                !rest.contains('/') && !rest.starts_with(['\r', '\n']) && !rest.chars().next().is_some_and(is_path_char)
+                !rest.contains(['/', '\n']) && !rest.starts_with('\r') && !rest.chars().next().is_some_and(is_path_char)
             })
         };
         let length = match kept.iter().filter(is_kept).map(String::len).max() {
@@ -242,9 +241,117 @@ pub fn redact_home(text: &str, home: &str, keep: &[&str]) -> String {
                 length
             }
         };
-        i += prefix.len() + length;
+        i = from_here + length;
     }
     out
+}
+
+/// How much of `from` names the home folder, if anything does and `before` allows a path to start here.
+///
+/// Besides one of `roots` as it is, that may be `~`, `~you`, `$HOME` or `${HOME}`, or a root with
+/// characters written as %XX or behind a backslash, in another case, with doubled slashes, or with
+/// "." and ".." in it. In a URL it may follow a host.
+fn home_prefix(before: &str, from: &str, roots: &[String]) -> Option<usize> {
+    let bytes = from.as_bytes();
+    let previous = previous_char(before);
+    // A match counts only if the home ends there, not "/home/you" in "/home/youth".
+    let ends_home = |length: usize| {
+        let rest = from.get(length..)?;
+        (slash(rest.as_bytes()).is_some() || !rest.chars().next().is_some_and(is_path_char)).then_some(length)
+    };
+    let shorthand = |word: &str| from.starts_with(word).then_some(word.len()).and_then(ends_home);
+    match bytes.first()? {
+        b'$' => shorthand("$HOME").or_else(|| shorthand("${HOME}")),
+        b'~' if before.ends_with("file://") || !previous.is_some_and(is_path_char) => {
+            let named = |root: &String| shorthand(&format!("~{}", root.rsplit('/').next()?));
+            shorthand("~").or_else(|| roots.iter().find_map(named))
+        }
+        _ => {
+            // Only the last of several slashes starts the match, which leaves "file://" as it is.
+            let first = slash(bytes)?;
+            if slash(&bytes[first..]).is_some() || !may_start(before) {
+                return None;
+            }
+            // As it is first: a root may hold a "%" of its own.
+            let plain =
+                |root: &String| bytes.get(..root.len()).filter(|t| t.eq_ignore_ascii_case(root.as_bytes())).map(<[u8]>::len);
+            let ways = |root| [plain(root), spelled(bytes, root)];
+            roots.iter().flat_map(ways).flatten().find_map(ends_home)
+        }
+    }
+}
+
+/// Whether the slash after `before` can be a path's first. In "/srv/home/you" the second one isn't.
+fn may_start(before: &str) -> bool {
+    let mut before = before;
+    while let Some(rest) = before.strip_suffix('/').or_else(|| before.strip_suffix("%2F")).or_else(|| before.strip_suffix("%2f"))
+    {
+        before = rest;
+    }
+    // "file://localhost" and "sftp://nas:22"
+    let after_scheme = before.rsplit_once("://").map(|(_, host)| host);
+    after_scheme.is_some_and(|host| !host.contains(|c: char| c == '/' || c == '"' || c == '\'' || c.is_whitespace()))
+        || !previous_char(before).is_some_and(char::is_alphanumeric)
+}
+
+/// The last character, with "%20" read as what it stands for.
+fn previous_char(text: &str) -> Option<char> {
+    let escaped = text.len().checked_sub(3).and_then(|at| text.as_bytes().get(at..)).and_then(percent);
+    escaped.map(char::from).or_else(|| text.chars().next_back())
+}
+
+/// The byte that "%2F" at the start stands for.
+fn percent(text: &[u8]) -> Option<u8> {
+    let [b'%', high, low, ..] = text else { return None };
+    let digit = |b: &u8| char::from(*b).to_digit(16).and_then(|d| u8::try_from(d).ok());
+    Some(digit(high)? << 4 | digit(low)?)
+}
+
+/// The length of a slash at the start.
+fn slash(text: &[u8]) -> Option<usize> {
+    if text.first() == Some(&b'/') { Some(1) } else { (percent(text) == Some(b'/')).then_some(3) }
+}
+
+/// The length of `root` at the start of `text`, in any of the ways [`home_prefix`] lists.
+fn spelled(text: &[u8], root: &str) -> Option<usize> {
+    let mut at = 0;
+    for &wanted in root.as_bytes() {
+        let rest = &text[at..];
+        at += if wanted == b'/' {
+            separator(rest)?
+        } else if percent(rest).is_some_and(|b| b.eq_ignore_ascii_case(&wanted)) {
+            3
+        } else if rest.first()?.eq_ignore_ascii_case(&wanted) {
+            1
+        } else if rest.first() == Some(&b'\\') && rest.get(1) == Some(&wanted) {
+            2
+        } else {
+            return None;
+        };
+    }
+    Some(at)
+}
+
+/// The length of what separates two folders: slashes, and any "." or "name/.." between them.
+fn separator(text: &[u8]) -> Option<usize> {
+    let mut at = slash(text)?;
+    loop {
+        let rest = &text[at..];
+        if let Some(length) = slash(rest) {
+            at += length;
+            continue;
+        }
+        let name = (0..rest.len()).find(|&i| slash(&rest[i..]).is_some() || rest[i] == b'\n').unwrap_or(rest.len());
+        let Some(after) = slash(&rest[name..]) else { return Some(at) };
+        let next = name + after;
+        if &rest[..name] == b"." {
+            at += next;
+        } else if &rest[..name] != b".." && rest[next..].starts_with(b"..") && slash(&rest[next + 2..]).is_some() {
+            at += next + 2;
+        } else {
+            return Some(at);
+        }
+    }
 }
 
 /// Where each line ends, the end of the text included, taking the log's continuation lines as part of
@@ -252,17 +359,20 @@ pub fn redact_home(text: &str, home: &str, keep: &[&str]) -> String {
 /// one. The frames under a panic are indented as well, but are lines of their own.
 fn line_ends(text: &str) -> Vec<usize> {
     let mut ends = Vec::new();
-    let mut in_frames = false;
+    let (mut in_panic, mut in_frames) = (false, false);
+    let mut previous = "";
     let mut at = 0;
     for line in text.split_inclusive('\n') {
-        let continues = line.starts_with(CONTINUATION) && !in_frames;
-        if !continues && at > 0 {
+        match line.strip_prefix(CONTINUATION) {
+            Some(rest) => {
+                in_frames |= in_panic && previous.trim_end().ends_with(", backtrace follows") && rest.starts_with(FIRST_FRAME);
+            }
+            None => (in_panic, in_frames) = (after_stamp(line).is_some_and(|m| m.starts_with(PANIC)), false),
+        }
+        if at > 0 && (in_frames || !line.starts_with(CONTINUATION)) {
             ends.push(at - 1);
         }
-        if !line.starts_with(CONTINUATION) {
-            in_frames = false;
-        }
-        in_frames |= line.trim_end().ends_with(", backtrace follows");
+        previous = line;
         at += line.len();
     }
     ends.push(if text.ends_with('\n') { at - 1 } else { at });
@@ -271,9 +381,11 @@ fn line_ends(text: &str) -> Vec<usize> {
 }
 
 /// A delimiter can sit in a folder name too, as in "~/Clients (2026)/Acme", so the path runs at
-/// least to the line's last slash; only a file name's tail can show.
+/// least to the line's last slash, and past any line break in it; only a file name's tail can show.
 fn path_length(line: &str) -> usize {
-    let start = if line.starts_with('/') { line.rfind('/').unwrap_or(0) } else { 0 };
+    let bytes = line.as_bytes();
+    let last_slash = || (0..bytes.len()).rev().find(|&i| slash(&bytes[i..]).is_some());
+    let start = slash(bytes).and_then(|_| last_slash()).max(line.rfind('\n')).unwrap_or(0);
     let ends = |(at, c): &(usize, char)| {
         let next = line[start + at + c.len_utf8()..].chars().next();
         match c {
@@ -303,18 +415,6 @@ fn clean_path(path: &str) -> String {
         }
     }
     format!("{}{}", if absolute { "/" } else { "" }, parts.join("/"))
-}
-
-/// As a file URL spells it, e.g. "/home/you%20space".
-fn percent_encoded(path: &str) -> String {
-    path.bytes().fold(String::new(), |mut out, b| {
-        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
-            out.push(char::from(b));
-        } else {
-            out += &format!("%{b:02X}");
-        }
-        out
-    })
 }
 
 #[cfg(test)]
@@ -350,10 +450,12 @@ mod tests {
             ("in /home/you/.config/scout/scout.conf\rsecret", "in ~/…"),
             ("opened /home/you/a\r\n    secret", "opened ~/…"),
             ("opened /home/you\n    secret", "opened ~/…"),
+            ("opened /home/you/a, b: c\n    secret", "opened ~/…"),
+            ("in /home/you/.config/scout/scout.conf, b\n    secret", "in ~/…"),
             ("task failed: x (/home/you/a\n    secret, /home/you/b)", "task failed: x (~/…)"),
             (
-                "crash: panic at /home/you/s.rs:1:2: at /home/you/a\n    secret, backtrace follows\n       0: main\n             at /home/you/m.rs:3:4\n       1: end\nnext",
-                "crash: panic at ~/…, backtrace follows\n       0: main\n             at ~/…\n       1: end\nnext",
+                "2026-10-28 19:20:01.234 [1] F crash: panic at /home/you/s.rs:1:2: at /home/you/a\n    secret, backtrace follows\n       0: main\n             at /home/you/m.rs:3:4\n       1: end\nnext",
+                "2026-10-28 19:20:01.234 [1] F crash: panic at ~/…, backtrace follows\n       0: main\n             at ~/…\n       1: end\nnext",
             ),
             // Where a character boundary could be missed.
             ("é/home/you/é/ü.txt", "é/home/you/é/ü.txt"),
@@ -365,6 +467,161 @@ mod tests {
         assert_eq!(redact_home("args [file:///home/you%20space/Clients/Acme]", "/home/you space", &[]), "args [file://~/…]");
         assert_eq!(redact_home("args [file:///home/you%25/Clients/Acme]", "/home/you%", &[]), "args [file://~/…]");
         assert_eq!(redact_home("args [file:///home/m%c3%bcller/x]", "/home/müller", &[]), "args [file://~/…]");
+    }
+
+    /// Everything here is a path under /home/you written another way.
+    #[test]
+    fn other_spellings_of_home_are_redacted() {
+        let redact = |text: &str| redact_home(text, "/home/you", &["/home/you/.config/scout/scout.conf"]);
+        for text in [
+            "opened file://localhost/home/you/secret",
+            "opened file://localhost//home/you/secret",
+            "opened file://nas.example:22/home/you/secret",
+            "opened FILE://LOCALHOST/home/you/secret",
+            "opened file:/home/you/secret",
+            "opened file:////home/you/secret",
+            "opened //home/you/secret",
+            "opened ///home/you/secret",
+            "opened /home//you/secret",
+            "opened /home/./you//secret",
+            "opened /./home/you/secret",
+            "opened /home/other/../you/secret",
+            "opened /tmp/../home/you/secret",
+            "opened %2Fhome%2Fyou%2Fsecret",
+            "opened url=file%3A%2F%2F%2Fhome%2fyou%2Fsecret",
+            "opened /home%2Fyou/secret",
+            "opened /home/%79ou/secret",
+            "opened %2Fhome%2Fyou%2FClients (2026)%2Fsecret",
+            "opened $HOME/secret",
+            "opened ${HOME}/secret",
+            "opened ~you/secret",
+            "opened @/home/you/secret",
+            "opening.../home/you/secret",
+            "opened --in=/home/you/secret",
+            "opened \\\"/home/you/secret\\\"",
+        ] {
+            let redacted = redact(text);
+            assert!(!redacted.contains("secret") && !redacted.contains("you"), "{text}: {redacted}");
+            assert!(redacted.contains('~') && redacted.starts_with("open"), "{text}: {redacted}");
+        }
+        assert_eq!(redact_home("in /home/my\\ name/secret", "/home/my name", &[]), "in ~/…");
+        assert_eq!(
+            redact("in file://localhost/home/you/.config/scout/scout.conf"),
+            "in file://localhost~/.config/scout/scout.conf"
+        );
+        for other in
+            ["/srv/home/you/x", "~yours/x", "$HOMEWARD/x", "http://example.com/about", "/home/you2/x", "50% of /home", "x%2"]
+        {
+            assert_eq!(redact(other), other);
+        }
+    }
+
+    /// Every way to put four of these pieces together: nothing panics, and no home is left where a path can start.
+    #[test]
+    fn pieces_in_any_order_leave_no_home() {
+        let pieces = [
+            "/home/you",
+            "/",
+            "%2F",
+            "%",
+            "~",
+            "$HOME",
+            "é",
+            "\n    ",
+            "\n",
+            "\r",
+            ": ",
+            " (",
+            "..",
+            ".",
+            "\\",
+            "file://",
+            "you",
+            "\"",
+        ];
+        let n = pieces.len();
+        for code in 0..n.pow(4) {
+            let text: String = (0..4).map(|place| pieces[code / n.pow(place) % n]).collect();
+            let redacted = redact_home(&text, "/home/you", &["/home/you/.config/scout/scout.conf"]);
+            for (at, _) in redacted.match_indices("/home/you") {
+                let (before, after) = (&redacted[..at], &redacted[at + 9..]);
+                let before = before.replace("%2F", "/");
+                let inside = before.trim_end_matches('/').ends_with(char::is_alphanumeric);
+                assert!(inside || after.starts_with(is_path_char), "{text:?}: {redacted:?}");
+            }
+        }
+    }
+
+    /// The log indents what follows a line break. Only the frames of a crash are lines of their own.
+    #[test]
+    fn only_a_crash_has_frames() {
+        let redact = |text: &str| redact_home(text, "/home/you", &[]);
+        for entry in [
+            line(1, "I opened /home/you/a, backtrace follows\n    secret"),
+            line(1, "I opened /home/you/a, backtrace follows\n       0: b/secret"),
+            line(1, "F crash: other /home/you/a, backtrace follows\n       0: b/secret"),
+            // A panic about a file whose name ends the way the first line of a panic does.
+            line(
+                1,
+                "F crash: panic in thread main at src/a.rs:1:2: /home/you/a\n    b, backtrace follows\n    secret, backtrace follows\n       0: main",
+            ),
+            "opened /home/you/a, backtrace follows\n    secret\n".to_owned(),
+        ] {
+            let redacted = redact(&entry);
+            assert!(!redacted.contains("secret"), "{entry}{redacted}");
+        }
+        let panic = line(
+            1,
+            "F crash: panic in thread main at /home/you/a.rs:1:2: oh, backtrace follows\n       0: main\n             at /home/you/m.rs:3:4\n       1: end",
+        );
+        assert_eq!(
+            redact(&panic),
+            line(
+                1,
+                "F crash: panic in thread main at ~/…: oh, backtrace follows\n       0: main\n             at ~/…\n       1: end"
+            )
+        );
+    }
+
+    #[test]
+    fn a_home_behind_a_symlink_is_redacted_both_ways() {
+        let mut f = Fixture::new();
+        let real = f.environment.home.with_file_name("var-home");
+        fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &f.environment.home).unwrap();
+        let real = real.canonicalize().unwrap();
+        f.environment.log_path = real.join(".local/state/scout/scout.log");
+        f.log(
+            line(1, &format!("I opened {}/secret and {}/secret", real.display(), f.home))
+                + &line(1, &format!("I in {}/secret", f.home)),
+        );
+        let r = f.build();
+        assert!(!r.contains("secret") && !r.contains("var-home"), "{r}");
+        assert!(r.contains("\nlog: ~/.local/state/scout/scout.log, last 2 lines\n"), "{r}");
+    }
+
+    #[test]
+    fn a_crash_is_shown_once_wherever_the_tail_starts() {
+        let f = Fixture::new();
+        let panic = line(3, "F crash: panic in thread main at src/a.rs:1:2: oh no, backtrace follows")
+            + "       0: scout::main\n       1: start\n";
+        let between = lines(0..5, 9, "I elsewhere");
+        let log = line(3, "I start") + &panic + &between + &crash_with_frames(3, 4);
+        // From a tail that holds all of it to one that starts well after it.
+        for after in 30..60 {
+            f.log(log.clone() + &lines(0..after, 5, "I after"));
+            let r = f.build();
+            for once in ["oh no", "1: start", "F crash: signal 11", "frame3_0", "frame3_3"] {
+                assert_eq!(r.matches(once).count(), 1, "{once} with {after} lines after it: {r}");
+            }
+            // What other processes logged in between isn't part of the crash, and isn't lost from the tail either.
+            let shown = (50usize.saturating_sub(after as usize + 5)).min(5);
+            assert!(r.matches("I elsewhere").count() >= shown, "{after}: {r}");
+            let tail = r.split_once("\nlog: ").unwrap().1.split_once('\n').unwrap();
+            let tail_lines =
+                tail.1.split("\nmost recent crash").next().unwrap().trim_end_matches("```\n").trim_end().lines().count();
+            assert!(tail.0.ends_with(&format!("last {tail_lines} lines")), "{after}: {r}");
+        }
     }
 
     #[test]

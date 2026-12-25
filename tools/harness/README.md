@@ -44,8 +44,8 @@ each run its own `SCOUT_HARNESS_DIR` and any number can go side by side.
    nix develop -c tools/harness/ui-tour.sh result/bin/scout > /tmp/ui-tour.log 2>&1; echo "exit=$?"
    ```
 
-   Exit 0 means scout started, never crashed, exited with 0 every time, and
-   reacted on screen to every key. It says nothing about how things look. Add
+   Exit 0 means scout started, never crashed, exited with 0 every time, printed
+   no error that its log lacks, and reacted on screen to every key. It says nothing about how things look. Add
    `dark` or `light` to run one theme.
 3. Read every screenshot of the surfaces you changed, in both `dark-*` and
    `light-*`. Done when each changed surface appears in a shot and reads
@@ -53,8 +53,9 @@ each run its own `SCOUT_HARNESS_DIR` and any number can go side by side.
    fix the flow and run again.
 4. For dialog changes, run `portal-e2e.sh` the same way. It checks its own
    results: exit 0 means every dialog returned the expected path, the cancelled
-   one answered "cancelled", "Show in folder" opened a window, and one service
-   process did all of it without a crash.
+   one answered "cancelled", the answers named the chosen filter and allowed
+   writing, "Show in folder" opened a window, and one service process did all of
+   it without a crash.
 
    ```sh
    nix develop -c tools/harness/portal-e2e.sh result/bin/scout > /tmp/portal-e2e.log 2>&1; echo "exit=$?"

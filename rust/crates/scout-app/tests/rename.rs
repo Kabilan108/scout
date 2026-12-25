@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 use common::{Window, root};
 use rune::{Key, Mods};
 use scout_core::bulk_rename::to_text;
-use scout_core::undo::UndoAction;
 
 /// alpha, beta, file2.txt, file10.txt, notes.md, and a stand-in terminal that runs what follows its `-e`.
 fn tree() -> tempfile::TempDir {
@@ -97,10 +96,8 @@ fn bulk_rename_swaps_names_asks_first_and_can_be_undone() {
     assert_eq!(w.under_cursor(), "file10.txt", "the cursor stays on its file");
 
     assert_eq!(w.rt.state.undo_stack.len(), 1);
-    let undone = w.rt.state.undo_stack.undo().unwrap();
-    assert_eq!(undone.description, "3 renames");
-    let Some(UndoAction::Rename(back)) = undone.action else { panic!("{:?}", undone.action) };
-    w.rt.update(|s, tx| assert!(s.apply_renames(&back, false, tx)));
+    w.keys("uu");
+    assert_eq!(w.message(), "undid 3 renames");
     assert_eq!((read(&w, "tree/notes.md"), read(&w, "tree/file2.txt")), ("notes.md".into(), "file2.txt".into()));
     assert_eq!((w.rt.state.undo_stack.len(), read(&w, "tree/NOTES.md")), (0, "(missing)".into()));
 }

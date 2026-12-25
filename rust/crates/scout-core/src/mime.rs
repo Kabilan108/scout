@@ -864,6 +864,7 @@ fn ranges(set: &[char]) -> Vec<(char, char)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::thread_time;
 
     #[test]
     fn comments_follow_the_language() {
@@ -1000,9 +1001,10 @@ mod tests {
         cache.set(MAGIC, &[list]);
         let root = tempfile::tempdir().unwrap();
         let db = database(root.path(), &cache.0, "text/x-loop\n");
-        let start = Instant::now();
+        let start = thread_time();
         assert_eq!(db.sniff(b"\0\0"), None);
-        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        let took = thread_time() - start;
+        assert!(took < Duration::from_secs(10), "{took:?}");
     }
 
     #[test]
@@ -1020,19 +1022,21 @@ mod tests {
     #[test]
     fn many_stars_match_quickly() {
         let pattern = Pattern::new(&"*a".repeat(30));
-        let start = Instant::now();
+        let start = thread_time();
         assert!(!pattern.matches(&format!("{}b", "a".repeat(250))));
         assert!(pattern.matches(&"a".repeat(250)));
-        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+        let took = thread_time() - start;
+        assert!(took < Duration::from_secs(5), "{took:?}");
     }
 
     #[test]
     fn long_patterns_are_read_quickly() {
-        let start = Instant::now();
+        let start = thread_time();
         for text in ["[", "[!", "a", "[]"] {
             assert!(!Pattern::new(&text.repeat(200_000)).matches("a"));
         }
-        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+        let took = thread_time() - start;
+        assert!(took < Duration::from_secs(5), "{took:?}");
     }
 
     #[test]
@@ -1049,13 +1053,14 @@ mod tests {
             let mut db = database(root.path(), &cache.0, "text/x-long\n");
             db.layers.remove(0)
         };
-        let start = Instant::now();
+        let start = thread_time();
         let layer = load(MAX_TEXT - 1);
         let kept = layer.literals.len() + layer.globs.len();
         assert_eq!(kept, MAX_PATTERNS / (MAX_TEXT - 1 + "text/x-long".len()));
         let layer = load(400_000);
         assert_eq!((layer.literals.len(), layer.globs.len()), (0, 0));
-        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        let took = thread_time() - start;
+        assert!(took < Duration::from_secs(10), "{took:?}");
     }
 
     #[test]
@@ -1118,9 +1123,10 @@ mod tests {
         let db = database(root.path(), &cache.0, "");
         assert!(db.inherits("text/000000", "text/199999"));
         // Those after it, and the text/plain and application/octet-stream every text has.
-        let start = Instant::now();
+        let start = thread_time();
         assert_eq!(db.ancestors("text/000000").len(), 199_999 + 2);
-        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        let took = thread_time() - start;
+        assert!(took < Duration::from_secs(10), "{took:?}");
     }
 
     #[test]

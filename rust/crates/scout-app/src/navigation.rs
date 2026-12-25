@@ -40,6 +40,7 @@ impl Scout {
                     Some(row) if self.current.loaded => self.set_cursor(row as i64, tx),
                     _ => {
                         self.wanted = Some(name.into());
+                        self.wanted_from = self.listings + 1;
                         self.list(Slot::Current);
                     }
                 }
@@ -54,6 +55,7 @@ impl Scout {
         tx.set_title(format!("scout — {}", self.tilde(&target)));
         tx.instant();
         self.wanted = select.map(OsStr::to_owned);
+        self.wanted_from = 0;
         self.last_row = 0;
         self.current.open(&target);
         self.listing_since = tx.clock();
@@ -85,24 +87,30 @@ impl Scout {
         }
     }
 
-    /// Lists a folder off the UI thread. The answer counts only while the slot still shows that folder, and if no
-    /// newer one was asked for.
+    /// Lists a folder off the UI thread. The answer counts only while the slot still shows that folder.
     pub(crate) fn list(&mut self, slot: Slot) {
-        let folder = self.folder(slot);
-        folder.asked += 1;
-        let (path, asked) = (folder.path.clone(), folder.asked);
-        let handle = self.handle.clone();
+        let path = self.folder(slot).path.clone();
+        self.listings += 1;
+        let (number, handle) = (self.listings, self.handle.clone());
         let spawned = rune::task::spawn("list-folder", move || {
             let listed = list_directory(&path).map_err(|e| os_message(&e));
-            handle.update_if(move |s, tx| s.folder(slot).asked == asked && s.listed(slot, &path, listed, tx));
+            handle.update_if(move |s, tx| s.take_listing(number, slot, &path, listed, tx));
         });
         if let Err(e) = spawned {
             scout_core::logging::error(&format!("can't start listing: {e}"));
         }
     }
 
-    fn listed(
+    /// Lists the current folder again and puts the cursor on `path` there.
+    pub(crate) fn select_when_listed(&mut self, path: &Path) {
+        self.wanted = path.file_name().map(OsStr::to_owned);
+        self.wanted_from = self.listings + 1;
+        self.list(Slot::Current);
+    }
+
+    fn take_listing(
         &mut self,
+        number: u64,
         slot: Slot,
         path: &Path,
         listed: Result<Vec<scout_core::entry::FileEntry>, String>,
@@ -112,6 +120,9 @@ impl Scout {
             return false;
         }
         self.settle(tx);
+        if matches!(slot, Slot::Current) {
+            self.listed = self.listed.max(number);
+        }
         let options = self.options;
         let changed = self.folder(slot).fill(listed, options);
         // A name may be waiting to be selected even in a folder that stayed the same.
@@ -130,7 +141,9 @@ impl Scout {
         tx.instant();
         match slot {
             Slot::Current => {
-                let want = self.wanted.take().or_else(|| self.last_selected.get(&self.current.path).cloned());
+                let expected = self.wanted.as_deref().and_then(|name| self.current.row_of(name));
+                let wanted = if expected.is_some() || self.listed >= self.wanted_from { self.wanted.take() } else { None };
+                let want = wanted.or_else(|| self.last_selected.get(&self.current.path).cloned());
                 let row = want.as_deref().and_then(|name| self.current.row_of(name));
                 self.set_cursor(row.unwrap_or(self.last_row) as i64, tx);
                 // A filter that hides the remembered entry shouldn't make us forget it.
@@ -284,7 +297,7 @@ impl Scout {
         }
         paths.retain(|p| !p.is_dir());
         if !paths.is_empty() {
-            self.unported("open", tx);
+            self.open_with_defaults(paths);
         }
     }
 

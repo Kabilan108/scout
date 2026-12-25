@@ -6,13 +6,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::Tx;
-use scout_core::fileops::rename_all;
 use scout_core::{Cancel, bulk_rename as names, desktop, display_name, launcher, os_message};
 use tempfile::TempDir;
 
-use crate::navigation::Slot;
 use crate::prompt::{Item, Question};
-use crate::status::{Level, count};
+use crate::status::count;
 use crate::window::Scout;
 
 const POLL: Duration = Duration::from_millis(250);
@@ -138,36 +136,6 @@ impl Scout {
             reject: Some(Rc::new(|s, tx| s.info("bulk rename cancelled", tx))),
         };
         self.ask(question, tx);
-    }
-
-    /// Runs here and not in the background: a window that closed halfway would leave files under temporary names.
-    /// Marks and the cursor go along. False, with a message, if something couldn't be renamed.
-    pub fn apply_renames(&mut self, renames: &[(PathBuf, PathBuf)], record: bool, tx: &mut Tx) -> bool {
-        self.settle(tx);
-        let (done, problems) = rename_all(renames);
-        let here = self.current.path.clone();
-        let under_cursor = self.last_selected.get(&here).map(|name| here.join(name));
-        let marked: Vec<&PathBuf> = done.iter().filter(|(from, _)| self.marks.contains(from)).map(|(_, to)| to).collect();
-        done.iter().for_each(|(from, _)| self.marks.remove(from));
-        self.marks.add(marked.into_iter().cloned());
-        if let Some((_, to)) = done.iter().find(|(from, _)| Some(from) == under_cursor.as_ref())
-            && to.parent() == Some(&here)
-        {
-            self.wanted = to.file_name().map(Into::into);
-        }
-        if record {
-            self.undo_stack.record_renames(&done);
-        }
-        self.list(Slot::Current);
-        if let Some(first) = problems.first() {
-            let more = if problems.len() > 1 { format!(" (+{} more)", problems.len() - 1) } else { String::new() };
-            self.error(format!("{first}{more}"), tx);
-            return false;
-        }
-        if record {
-            self.say(Level::Success, format!("renamed {}", count(done.len(), "item")), tx);
-        }
-        true
     }
 }
 

@@ -191,11 +191,14 @@ fn tabs_are_restored_only_without_a_path() {
     assert_eq!(w.rt.state.tabs.active(), 1);
     let root = close(w);
     let saved = Session { tabs: vec![alpha.clone(), base, beta.clone()], active: 1 };
-    assert_eq!(state(&root).session(), Some(saved));
+    assert_eq!(state(&root).session().as_ref(), Some(&saved));
 
-    let w = Window::open_at(root, Some(&beta));
+    let mut w = Window::open_at(root, Some(&beta));
     assert_eq!((w.rt.state.tabs.count(), &w.rt.state.current.path), (1, &beta));
+    // A file dialog leaves the saved tabs alone.
+    w.rt.state.in_chooser = true;
     let root = close(w);
+    assert_eq!(state(&root).session(), Some(saved));
 
     state(&root).set_session(&Session { tabs: vec![root.path().join("gone")], active: 0 }).unwrap();
     let w = Window::open_at(root, None);

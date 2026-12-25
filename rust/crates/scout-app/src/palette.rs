@@ -14,7 +14,7 @@ use scout_core::entry::{EntryKind, FileEntry};
 use scout_core::fuzzy::fuzzy_match;
 use scout_core::keymap::{KeyMap, key_label, sorted_for_display};
 use scout_core::listing::{list_directory, natural_compare};
-use scout_core::{display_name, mime};
+use scout_core::{display_name, launcher, logging, mime, os_message};
 
 use crate::finder::{Finder, Results};
 use crate::input::PATIENCE;
@@ -493,6 +493,46 @@ impl Scout {
             picker.empty_hint = "Search by the application's name".into();
         }
         picker.footer = "↑↓ move · Enter open · Esc close".into();
+    }
+
+    /// Opens each file with the app its type is set to, and what no app takes with the desktop's opener.
+    pub(crate) fn open_with_defaults(&mut self, paths: Vec<PathBuf>) {
+        let (folder, apps) = (self.current.path.clone(), Arc::clone(&self.apps));
+        self.in_background("open", move || {
+            let apps = apps.get_or_init(DesktopApps::load);
+            let mut by_app: Vec<(&DesktopApp, Vec<PathBuf>)> = Vec::new();
+            let mut unhandled = Vec::new();
+            for path in paths {
+                match apps.apps_for(&[mime::for_path(&path).name]).first() {
+                    None => unhandled.push(path),
+                    Some(app) => match by_app.iter_mut().find(|(known, _)| known.id == app.id) {
+                        Some((_, paths)) => paths.push(path),
+                        None => by_app.push((app, vec![path])),
+                    },
+                }
+            }
+            let mut names = Vec::new();
+            for (app, paths) in by_app {
+                match app.launch(&paths, &folder, None) {
+                    Ok(()) => names.push(app.name.clone()),
+                    Err(problem) => {
+                        logging::warning(&problem);
+                        unhandled.extend(paths);
+                    }
+                }
+            }
+            for path in unhandled {
+                if let Err(e) = launcher::open_url(&path, None) {
+                    logging::error(&format!("can't open {}: {}", path.display(), os_message(&e)));
+                }
+            }
+            move |s: &mut Self, tx: &mut Tx| {
+                if !names.is_empty() {
+                    s.info(format!("opened with {}", names.join(", ")), tx);
+                }
+                !names.is_empty()
+            }
+        });
     }
 
     /// Opens files with an app, and says so.

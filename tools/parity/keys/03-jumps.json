@@ -1,7 +1,15 @@
 {
-  "about": "gg G 5j, counts, half and whole pages",
+  "about": "gg G 5j, counts, half and whole pages, and the three rows kept in sight around the cursor",
   "open": "many",
   "steps": [
+    "17G",
+    "j",
+    "j",
+    "17k",
+    "G",
+    "16k",
+    "k",
+    "gg",
     "G",
     "gg",
     "5j",

@@ -1,6 +1,7 @@
 //! Keys. Qt source: keyPressEvent, handleEscape and runFromKeys in mainwindow.cpp.
 
 use rune::{Key as RuneKey, KeyEvent, Tx};
+use scout_core::clipboard::ClipboardFiles;
 use scout_core::keymap::{self, Key, KeyPress, KeyResult};
 
 use crate::search::Search;
@@ -63,7 +64,7 @@ impl Scout {
             }
             return true;
         }
-        if !self.current.loaded && tx.clock() - self.listing_since < PATIENCE {
+        if self.keys_wait(tx.clock()) {
             self.typed_ahead.push(event.clone());
             return true;
         }
@@ -71,12 +72,16 @@ impl Scout {
         self.handle_key(event, tx)
     }
 
+    fn keys_wait(&self, now: f64) -> bool {
+        self.files.is_reading(now) || !self.current.loaded && now - self.listing_since < PATIENCE
+    }
+
     /// Runs the keys that waited for the listing. One that changes folders makes the rest wait again.
     pub(crate) fn replay_keys(&mut self, tx: &mut Tx) {
         let mut waiting = std::mem::take(&mut self.typed_ahead).into_iter();
         for event in waiting.by_ref() {
             self.handle_key(&event, tx);
-            if !self.current.loaded && self.prompt.is_none() {
+            if (!self.current.loaded || self.files.is_reading(tx.clock())) && self.prompt.is_none() {
                 break;
             }
         }
@@ -157,6 +162,9 @@ impl Scout {
             self.marks.clear();
         } else if !self.search.text.is_empty() {
             self.search = Search::default();
+        } else if !self.files.register.paths.is_empty() {
+            self.files.register = ClipboardFiles::default();
+            self.info("clipboard selection dropped", tx);
         } else {
             return false;
         }

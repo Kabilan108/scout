@@ -35,8 +35,6 @@ pub struct Folder {
     accept: Option<Accept>,
     /// Goes up with every change of the rows.
     pub version: u64,
-    /// Goes up with every listing asked for, so that an older one that comes late is told apart.
-    pub(crate) asked: u64,
 }
 
 /// "loading" and "nothing here" look different.

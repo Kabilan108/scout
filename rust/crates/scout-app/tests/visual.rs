@@ -73,10 +73,10 @@ fn visual_mode_marks_a_range() {
     w.keys("ggjvj");
     w.keys("yy");
     assert!(!is_visual(&w));
-    assert_eq!(w.rt.state.targets(), [w.path("tree/beta"), w.path("tree/file2.txt")]);
+    assert_eq!(w.message(), "copied 2 items");
+    assert_eq!(w.rt.state.files.register.paths, [w.path("tree/beta"), w.path("tree/file2.txt")]);
 
     // Leaving the folder ends visual mode and keeps the marks.
-    escape(&mut w);
     w.keys("ggvj");
     w.keys("l");
     assert_eq!(w.rt.state.current.path, w.path("tree/beta"));
