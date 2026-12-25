@@ -84,7 +84,8 @@ a name that is taken in the trash (`note.txt-82462217`). Files left under such
 names are matched by where they came from and what they hold.
 
 An operation with `cancel_at_bytes` has to end as `cancelled` in both. If one
-finished first, the whole list is tried again, up to three times.
+finished first, the whole list is tried again, and after three tries it counts as
+broken: nothing was compared.
 
 Lists in `fileops/` use `files/…`, `other/…` (another file system) and
 `trash/…` instead of absolute paths. A `tree` entry is one of:
@@ -162,6 +163,7 @@ Exactly these fields, in any order:
 | `message` | the last message in the status bar. It must not time out here |
 | `status` | the other texts in the status bar, left to right: permissions, size, time, link target, then marks, clipboard, sort, `hidden`, filter, tasks, actions, pending keys, position. The VISUAL badge and drag chip are left out |
 | `names` | every name in the current folder's list, in order, after filtering and hiding, scrolled out of view or not |
+| `first_row` | the topmost row of that list in sight, from 1, `null` in an empty folder |
 | `undo_depth` | how many steps `uu` can take back |
 | `launched` | every program scout would have started so far, as `[program, arguments...]`. A new window's program is `scout`. A file handed to the desktop is `["open-url", URL]` |
 
@@ -178,10 +180,13 @@ always when the preview is hidden.
 | `text` | that line, or that row's name |
 
 Names that aren't UTF-8 have U+FFFD where a byte is invalid. Lay the window out
-so that exactly 20 rows fit, since `Ctrl-d` and `PageDown` move by what fits.
+so that exactly 20 rows fit, no part of a 21st, since `Ctrl-d` and `PageDown` move
+by what fits. The list scrolls only as far as it must to keep three rows in sight
+above and below the cursor, or as many as there are: from the top of a long
+folder, row 17 leaves `first_row` at 1 and row 18 makes it 2.
 `launcher::set_filter` sees every launch and can refuse it.
 
-`parity` replaces times that fall in the run with `(now)`, and random names below
+`parity` replaces times between the run's start and its end with `(now)`, and random names below
 `TMPDIR` with `*`.
 
 A script in `keys/` starts from the files in `keys/tree.json` and may add

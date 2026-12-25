@@ -12,10 +12,11 @@ use crate::run::{self, Finished, Program, Report, Workspace};
 use crate::{Options, Result, tree};
 
 /// What a state has to contain, no more and no less. README.md says what each means.
-const FIELDS: [&str; 21] = [
+const FIELDS: [&str; 22] = [
     "active_tab",
     "cursor",
     "failure",
+    "first_row",
     "focus",
     "folder",
     "header",
@@ -171,7 +172,7 @@ fn check(options: &Options, programs: &[Program; 2], common: &[Item], script: &S
 }
 
 fn read_states(finished: &Finished, workspace: &Workspace, steps: usize) -> Result<Vec<Map<String, Value>>> {
-    let since = &tree::stamp(finished.during.since)[..16];
+    let run = [finished.during.since, finished.during.until].map(|time| tree::stamp(time)[..16].to_owned());
     let temporary = format!("{}/", workspace.temporary().display());
     let mut states = Vec::new();
     for line in finished.output.lines() {
@@ -183,7 +184,7 @@ fn read_states(finished: &Finished, workspace: &Workspace, steps: usize) -> Resu
         if let Some(Value::Array(marks)) = state.get_mut("marks") {
             marks.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         }
-        states.push(state.into_iter().map(|(field, value)| (field, normal(value, since, &temporary))).collect());
+        states.push(state.into_iter().map(|(field, value)| (field, normal(value, &run, &temporary))).collect());
     }
     if states.len() != steps + 1 {
         return Err(format!("{} states for {steps} steps; one is due at startup and one after each step", states.len()).into());
@@ -192,17 +193,17 @@ fn read_states(finished: &Finished, workspace: &Workspace, steps: usize) -> Resu
 }
 
 /// Replaces what may differ between two correct runs: times during the run, and random temporary names.
-fn normal(value: Value, since: &str, temporary: &str) -> Value {
+fn normal(value: Value, run: &[String; 2], temporary: &str) -> Value {
     match value {
-        Value::String(text) => Value::String(without_random_names(&without_times(&text, since), temporary)),
-        Value::Array(items) => Value::Array(items.into_iter().map(|v| normal(v, since, temporary)).collect()),
-        Value::Object(fields) => Value::Object(fields.into_iter().map(|(k, v)| (k, normal(v, since, temporary))).collect()),
+        Value::String(text) => Value::String(without_random_names(&without_times(&text, run), temporary)),
+        Value::Array(items) => Value::Array(items.into_iter().map(|v| normal(v, run, temporary)).collect()),
+        Value::Object(fields) => Value::Object(fields.into_iter().map(|(k, v)| (k, normal(v, run, temporary))).collect()),
         other => other,
     }
 }
 
-/// "2026-12-24 17:55" becomes "(now)" if it isn't before `since`, which has the same form.
-fn without_times(text: &str, since: &str) -> String {
+/// "2026-12-24 17:55" becomes "(now)" if it lies in the run, whose first and last minute have the same form.
+fn without_times(text: &str, [since, until]: &[String; 2]) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
@@ -210,7 +211,7 @@ fn without_times(text: &str, since: &str) -> String {
             t.bytes().zip(since.bytes()).all(|(c, like)| if like.is_ascii_digit() { c.is_ascii_digit() } else { c == like })
         };
         match rest.split_at_checked(since.len()) {
-            Some((time, after)) if is_time(time) && time >= since => {
+            Some((time, after)) if is_time(time) && (since.as_str()..=until.as_str()).contains(&time) => {
                 out += "(now)";
                 rest = after;
             }
@@ -239,11 +240,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn times_during_the_run_are_dropped_and_older_ones_kept() {
-        let since = "2026-12-24 17:55";
-        assert_eq!(without_times("a · 2026-12-24 17:56 · é", since), "a · (now) · é");
-        assert_eq!(without_times("2027-01-01 00:00", since), "(now)");
-        assert_eq!(without_times("2020-03-01 12:00 x", since), "2020-03-01 12:00 x");
+    fn only_times_during_the_run_are_dropped() {
+        let run = ["2026-12-24 17:55".to_owned(), "2026-12-24 17:57".to_owned()];
+        assert_eq!(without_times("a · 2026-12-24 17:56 · é", &run), "a · (now) · é");
+        assert_eq!(without_times("2026-12-24 17:55, 2026-12-24 17:57", &run), "(now), (now)");
+        for other in ["2027-01-01 00:00", "2026-12-24 17:58", "2026-12-24 17:54", "2020-03-01 12:00 x"] {
+            assert_eq!(without_times(other, &run), other);
+        }
     }
 
     #[test]

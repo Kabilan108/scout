@@ -7,6 +7,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
+use nix::sys::signal::Signal;
 use scout_core::logging;
 
 const SEGV: i32 = 11;
@@ -115,22 +116,19 @@ fn child() {
         std::process::abort();
     }
     logging::info("about to crash");
-    // Sent to the process, so it arrives on the main thread, which is waiting for this one.
-    let raise = |signal| {
-        rustix::process::kill_process(rustix::process::getpid(), signal).unwrap();
-        std::thread::sleep(std::time::Duration::from_secs(20));
-    };
+    // Sent to this thread. The kernel may hand a signal for the process to any of its threads.
+    let raise = |signal| nix::sys::signal::raise(signal).unwrap();
     match what.as_str() {
         "abort" => std::process::abort(),
         "overflow" => println!("{}", overflow_the_stack(1)),
         "overflow in a thread" => println!("{}", std::thread::spawn(|| overflow_the_stack(1)).join().unwrap()),
-        "segv" => raise(rustix::process::Signal::SEGV),
-        "bus" => raise(rustix::process::Signal::BUS),
-        "fpe" => raise(rustix::process::Signal::FPE),
-        "ill" => raise(rustix::process::Signal::ILL),
-        "term" => raise(rustix::process::Signal::TERM),
-        "hup" => raise(rustix::process::Signal::HUP),
-        "int" => raise(rustix::process::Signal::INT),
+        "segv" => raise(Signal::SIGSEGV),
+        "bus" => raise(Signal::SIGBUS),
+        "fpe" => raise(Signal::SIGFPE),
+        "ill" => raise(Signal::SIGILL),
+        "term" => raise(Signal::SIGTERM),
+        "hup" => raise(Signal::SIGHUP),
+        "int" => raise(Signal::SIGINT),
         "panic" => {
             let caught = std::thread::Builder::new().name("worker".into()).spawn(|| panic!("two\nlines")).unwrap().join();
             assert!(caught.is_err());
@@ -179,7 +177,7 @@ fn child() {
         "exit" => std::process::exit(7),
         "segv after rotation" => {
             fs::rename(&path, path.with_extension("moved")).unwrap();
-            raise(rustix::process::Signal::SEGV);
+            raise(Signal::SIGSEGV);
         }
         other => panic!("no such child: {other}"),
     }
@@ -211,9 +209,8 @@ fn crashes_log_the_signal_and_a_backtrace() {
     {
         let child = run(what);
         assert_crash(&child, signal, name);
-        // The program's own functions have names, not just addresses.
-        let function = if what == "abort" { "c7_logging::child" } else { "test::run_tests" };
-        assert!(child.log.contains(function), "{what}: {}", child.log);
+        // The thread that got the signal, and the program's own functions by name.
+        assert!(child.log.contains("c7_logging::child"), "{what}: {}", child.log);
     }
 }
 

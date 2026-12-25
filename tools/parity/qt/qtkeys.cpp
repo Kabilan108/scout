@@ -149,6 +149,7 @@ QJsonObject state(MainWindow &w) {
     const FileEntry *cursor = w.currentEntry();
     const bool typing = w.prompt()->isOpen() && w.prompt()->style() != PromptSpec::Style::Confirm;
     const HeaderBar *header = w.headerBar();
+    const QModelIndex top = w.currentView()->indexAt(QPoint(1, 1));
     QJsonValue failure;
     if (w.m_failure->isVisible())
         failure = QJsonArray::fromStringList(QStringList{w.m_failure->title(), w.m_failure->m_meta} + w.m_failure->lines());
@@ -172,6 +173,7 @@ QJsonObject state(MainWindow &w) {
             {"message", w.statusBar()->message()},
             {"status", QJsonArray::fromStringList(status)},
             {"names", QJsonArray::fromStringList(names)},
+            {"first_row", top.isValid() ? QJsonValue(top.row() + 1) : QJsonValue()},
             {"undo_depth", w.undoDepth()},
             {"launched", g_launched}};
 }
@@ -352,7 +354,7 @@ int main(int argc, char *argv[]) {
         giveUp("the window never became active");
     // Pages move by the rows that fit, so the same number has to fit everywhere.
     const int row = Theme::instance().rowHeight();
-    w.resize(w.width(), w.height() + kRows * row + row / 2 - w.currentView()->viewport()->height());
+    w.resize(w.width(), w.height() + kRows * row - w.currentView()->viewport()->height());
     QTest::qWait(1);
     if (w.currentView()->visibleRows() != kRows)
         giveUp(qPrintable(QStringLiteral("%1 rows fit, not %2").arg(w.currentView()->visibleRows()).arg(kRows)));
