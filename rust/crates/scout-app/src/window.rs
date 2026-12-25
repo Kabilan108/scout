@@ -217,7 +217,7 @@ impl Scout {
         look.refresh();
         let undo_stack = UndoStack::with_trash(places.trash.clone());
         let changed = handle.clone();
-        let watcher = FolderWatcher::new(move |folders| changed.update_if(move |s, _| s.folders_changed(&folders)));
+        let watcher = FolderWatcher::new(move |folders| changed.update_if(move |s, tx| s.folders_changed(&folders, tx)));
         let recolored = handle.clone();
         let stylix_watcher = FolderWatcher::new(move |_| recolored.update_if(Self::stylix_changed)).ok();
         if let (Some(watcher), Some(folder)) = (&stylix_watcher, places.stylix.parent()) {
@@ -255,7 +255,7 @@ impl Scout {
             visual: None,
             editor_open: None,
             preview: Pane::new(handle.clone()),
-            shelf: Shelf::default(),
+            shelf: Shelf::new(handle.clone()),
             overlays: Overlays::with_tasks(task_hooks()),
             files: Files::default(),
             undo_stack,
@@ -298,11 +298,12 @@ impl Scout {
         let overlays = self.poll_overlays(now, tx);
         let moved = self.settle(tx);
         let released = self.release_held_keys(now, tx) | self.poll_keys(now, tx);
-        let previewed = self.poll_preview(now, tx) | self.poll_properties();
-        self.expire_message(now) | self.poll_menu(now, tx) | self.poll_drag(now) | moved | released | overlays | previewed
+        let previewed = self.poll_preview(now, tx) | self.poll_properties(now, tx);
+        self.expire_message(now) | self.poll_menu(now, tx) | self.poll_drag(now, tx) | moved | released | overlays | previewed
     }
 
-    pub(crate) fn watch(&self) {
+    pub(crate) fn watch(&mut self) {
+        self.preview.inside_is_watched(&self.inside.path);
         if let Some(watcher) = &self.watcher {
             let shown = [&self.parent, &self.current, &self.inside];
             watcher.watch(&shown.iter().filter(|f| !f.path.as_os_str().is_empty()).map(|f| f.path.clone()).collect::<Vec<_>>());
@@ -331,6 +332,8 @@ impl Scout {
         if !self.never_opened && !self.in_chooser {
             self.save_session(tx);
         }
+        self.preview.stop();
+        self.shelf.stop();
         self.files.cancel();
         // Windows of the service share this thread, and the service itself waits before it ends.
         if self.ticket.is_none() {

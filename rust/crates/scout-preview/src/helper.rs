@@ -55,6 +55,30 @@ pub fn file_argument(path: &Path) -> OsString {
     if path.is_absolute() { path.into() } else { Path::new(".").join(path).into() }
 }
 
+/// What a new process does between fork and exec, where only system calls are safe.
+#[allow(unsafe_code)]
+mod child {
+    use std::io;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+
+    use rustix::process::{Signal, getpid, getppid, set_parent_process_death_signal};
+
+    /// The kernel ends the program with the thread that starts it, however that ends. Windows close with `_exit`,
+    /// which leaves nobody to do it. So the thread has to stay until it is done with the program, as
+    /// [`run`](super::run) does.
+    pub fn end_with_this_thread(command: &mut Command) {
+        let scout = getpid();
+        let ask = move || {
+            set_parent_process_death_signal(Some(Signal::KILL))?;
+            // The thread may have ended before it was asked.
+            if getppid() == Some(scout) { Ok(()) } else { Err(io::ErrorKind::NotFound.into()) }
+        };
+        // SAFETY: two system calls and a comparison. Neither they nor making this error allocate or take a lock.
+        unsafe { command.pre_exec(ask) };
+    }
+}
+
 struct Running(Child);
 
 impl Drop for Running {
@@ -71,8 +95,10 @@ pub fn run(program: &Path, args: &[OsString], limit: Duration, cancel: &Cancel, 
     if cancel.is_cancelled() {
         return None;
     }
-    let child = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let Ok(child) = child else { return Some(None) };
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    child::end_with_this_thread(&mut command);
+    let Ok(child) = command.spawn() else { return Some(None) };
     let mut running = Running(child);
     let Some(mut stdout) = running.0.stdout.take() else { return Some(None) };
 
@@ -108,5 +134,25 @@ pub fn run(program: &Path, args: &[OsString], limit: Duration, cancel: &Cancel, 
             Ok(None) => std::thread::sleep(POLL / 10),
             Err(_) => return Some(None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn helpers_end_with_the_thread_that_started_them() {
+        use std::os::unix::process::ExitStatusExt;
+        let start = || {
+            let mut command = Command::new("sleep");
+            command.arg("60").stdin(Stdio::null());
+            child::end_with_this_thread(&mut command);
+            command.spawn()
+        };
+        let started = Instant::now();
+        let mut left_behind = std::thread::spawn(start).join().unwrap().unwrap();
+        assert_eq!(left_behind.wait().unwrap().signal(), Some(9));
+        assert!(started.elapsed() < Duration::from_secs(30));
     }
 }

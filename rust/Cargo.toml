@@ -21,6 +21,12 @@ zbus = "5"
 [workspace.lints.rust]
 unsafe_code = "deny"
 
+# Nearly four fifths of a test program was debug data. Backtraces still name files and lines.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 debug = "line-tables-only"
 

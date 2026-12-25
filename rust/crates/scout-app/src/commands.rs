@@ -62,6 +62,7 @@ impl Scout {
             Id::Reload => {
                 use crate::navigation::Slot::{Current, Parent};
                 [Current, Parent].into_iter().for_each(|slot| self.list(slot));
+                self.reload_preview(tx);
                 self.apps = Arc::default();
             }
             Id::ToggleMark => {

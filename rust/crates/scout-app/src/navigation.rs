@@ -69,8 +69,11 @@ impl Scout {
             Some(parent) => self.open_at_top(Slot::Parent, parent, tx),
             None => self.parent.close(),
         }
-        // What was previewed stays until this folder is listed.
+        // What was previewed and described stays until this folder is listed.
         self.preview.stop();
+        if self.shelf.follows_cursor() {
+            self.shelf.stop();
+        }
         self.list(Slot::Current);
         if !self.parent.path.as_os_str().is_empty() {
             self.list(Slot::Parent);
@@ -249,9 +252,9 @@ impl Scout {
     }
 
     /// From the watcher: some folders on screen changed.
-    pub(crate) fn folders_changed(&mut self, folders: &[PathBuf]) -> bool {
+    pub(crate) fn folders_changed(&mut self, folders: &[PathBuf], tx: &mut Tx) -> bool {
         for slot in [Slot::Parent, Slot::Current, Slot::Inside] {
-            if folders.contains(&self.folder(slot).path) {
+            if folders.contains(&self.folder(slot).path) && !(slot == Slot::Inside && self.watch_of_inside_began(tx)) {
                 self.list(slot);
             }
         }

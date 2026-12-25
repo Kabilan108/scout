@@ -133,20 +133,20 @@ impl Scout {
     }
 
     /// False: what it lists again redraws by itself.
-    pub(crate) fn poll_drag(&mut self, now: f64) -> bool {
+    pub(crate) fn poll_drag(&mut self, now: f64, tx: &mut Tx) -> bool {
         if self.drag.leaves.is_some_and(|until| now >= until) {
-            self.no_drag();
+            self.no_drag(tx);
         }
         false
     }
 
     /// Shows what changed under a drag that is over. A pointer press says so too, should the end of one get lost:
     /// Wayland has none while something is dragged.
-    pub(crate) fn no_drag(&mut self) {
+    pub(crate) fn no_drag(&mut self, tx: &mut Tx) {
         (self.drag.hovering, self.drag.leaves, self.drag.over) = (false, None, None);
         let changed = std::mem::take(&mut self.drag.changed);
         if !changed.is_empty() {
-            self.folders_changed(&changed);
+            self.folders_changed(&changed, tx);
         }
     }
 
@@ -164,7 +164,7 @@ impl Scout {
         let kind = allowed(wanted(tx.drag_mods(), from_rows(files)), tx.drag_operations());
         ROW_DRAG.set(None);
         self.start_transfer(kind, files.to_vec(), into, tx);
-        self.no_drag();
+        self.no_drag(tx);
     }
 }
 

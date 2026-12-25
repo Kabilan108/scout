@@ -15,7 +15,7 @@ rune-webp = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d
 image = { version = "0.25", default-features = false, features = ["hdr", "pnm", "qoi", "tga", "tiff"] }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-concatenated", "tzdb-zoneinfo"] }
 libc = "0.2"
-rustix = { version = "1", features = ["event", "fs"] }
+rustix = { version = "1", features = ["event", "fs", "process"] }
 jxl-oxide = { version = "0.12", default-features = false }
 tiff = "0.11"
 zune-core = "0.5"

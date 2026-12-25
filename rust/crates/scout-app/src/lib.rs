@@ -8,6 +8,7 @@ pub mod files;
 pub mod finder;
 pub mod folder;
 pub mod input;
+pub mod latest;
 pub mod look;
 pub mod menu;
 pub mod navigation;

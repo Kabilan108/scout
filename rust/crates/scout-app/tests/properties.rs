@@ -104,3 +104,73 @@ fn links_and_odd_names_are_described() {
     w.keys("j");
     w.wait_for("the odd name", |w| title(w) == "\u{fffd}.txt" && value(w, "Size").ends_with("(3 bytes)"));
 }
+
+#[test]
+fn sizes_never_come_from_other_targets_with_the_same_title() {
+    let root = tree();
+    let home = root.path().join("home");
+    for (project, size) in [("a", 111), ("b", 222)] {
+        fs::create_dir_all(home.join(project).join("src")).unwrap();
+        fs::write(home.join(project).join("src/file"), vec![0; size]).unwrap();
+    }
+    for (name, size) in [("1", 10), ("2", 20), ("3", 300)] {
+        fs::write(home.join(name), vec![0; size]).unwrap();
+    }
+    // Each folder has to be opened: enough to count that a size carried over stays on screen for some frames.
+    for i in 0..8000 {
+        fs::create_dir_all(home.join(format!("b/src/{i}/{i}/{i}"))).unwrap();
+    }
+    let mut w = Window::open(root, "home/a");
+    w.press(Key::Enter, ALT);
+    w.wait_for("the first", |w| value(w, "Total size").contains("(111 bytes)"));
+    let place = w.path("home/b");
+    w.rt.update(move |s, tx| {
+        s.cd(&place, None, true, tx);
+    });
+    let watch = |w: &mut Window, wrong: &str, right: &str, moved: &dyn Fn(&Window) -> bool| {
+        w.wait_for(right, |w| {
+            assert!(!moved(w) || !value(w, "Total size").contains(wrong), "the size of what was described before");
+            value(w, "Total size").contains(right)
+        });
+    };
+    watch(&mut w, "(111 bytes)", "(222 bytes)", &|w| value(w, "Where") == "~/b");
+
+    w.go("home/1");
+    w.keys("  ");
+    w.wait_for("two marks", |w| value(w, "Total size").contains("(30 bytes)"));
+    let marks = ["home/3", "home/b/src"].map(|name| w.path(name));
+    w.rt.update(move |s, _| s.marks.set(marks));
+    watch(&mut w, "(30 bytes)", "(522 bytes)", &|w| value(w, "Where") == "2 folders");
+}
+
+#[test]
+fn reload_counts_again_and_keeps_the_last_total_meanwhile() {
+    let mut w = Window::open(tree(), "home");
+    w.press(Key::Enter, ALT);
+    w.wait_for("the total", |w| value(w, "Total size").contains("(12 bytes)"));
+    // Nothing in the listing of home changes with this.
+    fs::write(w.path("home/alpha/one.txt"), "1234567890").unwrap();
+    w.run_now("reload");
+    w.wait_for("the new total", |w| {
+        let size = value(w, "Total size");
+        assert!(size.contains("(12 bytes)") || size.contains("(17 bytes)"), "{size}");
+        size.contains("(17 bytes)")
+    });
+}
+
+#[test]
+fn leaving_a_folder_stops_counting_it() {
+    let mut w = Window::open(tree(), "home");
+    w.run_now("properties");
+    assert!(w.rt.state.shelf.is_working());
+    let beta = w.path("home/beta");
+    w.rt.update(move |s, tx| {
+        s.cd(&beta, None, true, tx);
+    });
+    assert!(!w.rt.state.shelf.is_working());
+    w.settle();
+    w.wait_for("nothing there", |w| title(w) == "Nothing selected");
+    // Back on the same folder it is counted after all.
+    w.keys("hgg");
+    w.wait_for("the total", |w| title(w) == "alpha" && value(w, "Total size").contains("(12 bytes)"));
+}
