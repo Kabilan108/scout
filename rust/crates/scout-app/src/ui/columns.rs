@@ -9,6 +9,7 @@ use scout_core::theme::{Palette, Rgb, mix, readable};
 use crate::folder::{Emptiness, Folder};
 use crate::look::color;
 use crate::navigation::Slot;
+use crate::ui::card;
 use crate::ui::icon::icon;
 use crate::window::Scout;
 
@@ -44,6 +45,7 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
             let (version, cursor) = (shown.version, shown.cursor);
             base.scroll(ScrollSpec::default())
                 .on_scroll_offset(move |at| {
+                    viewport.width.set(at.viewport[0]);
                     viewport.height.set(at.viewport[1]);
                     viewport.offset.set(at.offset[1]);
                 })
@@ -103,6 +105,12 @@ fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool
     }
     let name = display_name(&entry.name);
     let hit = if matches!(slot, Slot::Current) { s.search.shown.find(&name) } else { None };
+    // Just the match when the name is shown whole, else all of it.
+    let hit = hit.map(|range| {
+        let beside = if right.is_empty() { 0.0 } else { card::width(&s.look, &right) + 6.0 };
+        let room = s.current.viewport.width.get() - icon_size - beside - 24.0;
+        if card::width(&s.look, &name) > room { 0..name.len() } else { range }
+    });
     let mut name = text(name)
         .font(s.look.font())
         .color(color(name_color(entry, kind, marked, row_bg, p)))
@@ -111,7 +119,7 @@ fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool
         .truncate_middle();
     if let Some(range) = hit {
         let tint = TextHighlight::new(range, color(p.search_tint(row_bg))).color(color(p.yellow));
-        name = name.text_highlight(tint.pad(2.0).radius(3.0));
+        name = name.text_highlight(tint.pad(2.0).vpad(0.0).radius(3.0));
     }
     line = line.child(icon(kind, icon_size, p)).child(name);
     if !right.is_empty() {

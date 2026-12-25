@@ -156,7 +156,9 @@ pub fn trash_original_path(_trashed: &Path) -> Option<PathBuf> {
 }
 /// $XDG_DATA_HOME/Trash
 pub fn home_trash() -> PathBuf {
-    todo!("C1")
+    let set = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
+    let data = set("XDG_DATA_HOME").unwrap_or_else(|| set("HOME").unwrap_or_else(|| "/".into()).join(".local/share"));
+    data.join("Trash")
 }
 
 /// Renames every pair, staging so that swaps and cycles work. Never replaces a path that isn't

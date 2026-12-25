@@ -11,10 +11,11 @@ use scout_core::matcher::NameMatcher;
 
 type Accept = Rc<dyn Fn(&FileEntry) -> bool>;
 
-/// Written while drawing, read by the next key: how tall the list is and how far it is scrolled.
+/// Written while drawing, read by the next key: how big the list is and how far it is scrolled.
 #[derive(Default)]
 pub struct Viewport {
     pub height: Cell<f32>,
+    pub width: Cell<f32>,
     pub offset: Cell<f32>,
 }
 
@@ -66,7 +67,19 @@ impl Folder {
         self.version += 1;
     }
 
-    pub fn fill(&mut self, listed: Result<Vec<FileEntry>, String>, options: ViewOptions) {
+    /// Takes a new listing. False when it says what the folder already shows, as the first report of a
+    /// watched folder usually does.
+    pub fn fill(&mut self, mut listed: Result<Vec<FileEntry>, String>, options: ViewOptions) -> bool {
+        if let Ok(entries) = &mut listed {
+            sort_entries(entries, options);
+        }
+        let same = match &listed {
+            Ok(entries) => self.error.is_none() && self.all == *entries,
+            Err(error) => self.error.as_ref() == Some(error),
+        };
+        if self.loaded && same {
+            return false;
+        }
         self.loaded = true;
         match listed {
             Ok(entries) => {
@@ -79,6 +92,7 @@ impl Folder {
             }
         }
         self.arrange(options);
+        true
     }
 
     /// Sorts and filters again.

@@ -286,7 +286,8 @@ fn word_before(text: &str, from: usize) -> usize {
 impl Scout {
     pub fn open_prompt(&mut self, spec: Spec, tx: &mut Tx) {
         self.settle(tx);
-        self.keys.reset();
+        self.cancel_pending_keys(tx);
+        self.close_overlay(tx);
         self.close_prompt(tx);
         self.prompt_id += 1;
         let mut edit = TextEdit::new(spec.text.clone());

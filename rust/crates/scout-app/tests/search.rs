@@ -36,13 +36,13 @@ const ESCAPE: (Key, Mods) = (Key::Escape, Mods::NONE);
 fn the_search_bar_counts_matches_and_takes_globs() {
     let mut w = window();
     w.keys("/");
-    assert!(w.rect("prompt")[1] < w.rect("status")[1]);
+    assert!(w.rect("prompt").unwrap()[1] < w.rect("status").unwrap()[1]);
     w.keys("file");
     assert_eq!((w.under_cursor(), info(&w)), ("file2.txt".into(), says("1 of 2")));
-    assert!(w.shows("1 of 2"));
+    assert!(w.shows("prompt", "1 of 2"));
     assert_eq!(w.rt.state.search.shown.pattern(), "file");
     // The count follows the cursor when a click moves it.
-    let [x, y, width, _] = w.rect("current");
+    let [x, y, width, _] = w.rect("current").unwrap();
     w.click(x + width / 2.0, y + 3.5 * w.rt.state.look.row_height());
     assert_eq!((w.under_cursor(), info(&w)), ("file10.txt".into(), says("2 of 2")));
     w.click(x + width / 2.0, y + 2.5 * w.rt.state.look.row_height());

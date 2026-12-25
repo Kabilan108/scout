@@ -9,15 +9,15 @@ desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
 fileOperations	C1	
 textPreviewsShowLineNumbers	U3	
 switchingHighlightedPreviewsIsSafe	U3	
-pdfPreviewRendersWithoutWritingFiles	C5	
-svgPreviewsFillThePane	C5	
+pdfPreviewRendersWithoutWritingFiles	C5	scout-preview:tests::pdf_preview_renders_without_writing_files
+svgPreviewsFillThePane	C5	scout-preview:tests::svg_previews_fill_the_pane
 transparentImagesSitOnACheckerboard	U3	
 animatedGifsPlayWhilePreviewed	U3	
 pdfPreviewsTurnPagesWithJK	U3	
 navigationAndPreview	APP	
 copyPasteRenameCreate	APP	
-paletteMarksKeysFromConfig	U1	
-filterFindAndCommands	U1	
+paletteMarksKeysFromConfig	U1	scout-app:keys_from_the_config_are_marked
+filterFindAndCommands	U1	scout-app:the_filter_takes_globs, scout-app:the_finder_goes_to_what_it_found, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it
 themeSwitchRepaintsColumns	APP	
 textMeetsContrastInEveryTheme	C3	scout-core:theme::tests::text_meets_contrast_in_every_theme
 deleteNeverFollowsSymlinks	C1	
@@ -27,17 +27,17 @@ failedCopyLeavesNothingBehind	C1
 mimeRemovalOnlyAffectsLowerLevels	C4	scout-core:desktop::tests::removals_only_affect_lower_lists
 filterKeepsRememberedCursor	APP	
 nameMatcherTakesSubstringsAndGlobs	C2	scout-core:matcher::tests::takes_substrings_and_globs
-filterTakesGlobs	U1	
-searchBarCountsMatchesAndTakesGlobs	U1	
-paletteMergesHelpAndRunsArguments	U1	
-keyMapSheetFollowsTheBindings	U2	
+filterTakesGlobs	U1	scout-app:the_filter_takes_globs
+searchBarCountsMatchesAndTakesGlobs	U1	scout-app:the_search_bar_counts_matches_and_takes_globs
+paletteMergesHelpAndRunsArguments	U1	scout-app:rows_hold_every_key_and_are_found_by_them, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it, scout-app:a_search_without_a_match_runs_nothing, scout-app:the_old_names_open_the_palette
+keyMapSheetFollowsTheBindings	U2	scout-app:key_map_sheet_follows_the_bindings, scout-app:the_key_map_scrolls_and_the_list_stays
 propertiesShelfFollowsTheCursor	U3	
 tabsShowEvenWhenThereIsOne	U4	
 crossDeviceMoveCopiesThenRemoves	C1	
 unreadableFolderCopyCleansUp	C1	
 dropCopiesIntoFolder	U5	
 tabsKeepTheirOwnPlace	U4	
-whichKeySkipsCountsAndFitsSmallWindows	U2	
+whichKeySkipsCountsAndFitsSmallWindows	U2	scout-app:which_key_skips_counts_and_fits_small_windows, scout-app:which_key_waits_then_follows_the_keys
 visualModeMarksARange	U4	
 visualModeSurvivesRandomUse	U4	
 undoTrashMoveRenameAndCopy	C1	
@@ -61,10 +61,11 @@ configCheckFindsErrorsAndOverrides	C3	scout-core:config::tests::finds_errors_and
 configErrorsReachStatusBarAndLog	APP	
 configChecksActionsAndMenus	C3	scout-core:config::tests::checks_actions_and_menus, scout-core:actions::tests::options_end_where_the_program_starts
 contextMenuFollowsTheConfig	U5	
-actionIconsKeepTheirColors	C5	
+actionIconsKeepTheirColors	C5	scout-preview:tests::action_icons_keep_their_colors
 actionsRunOnTheSelection	U5	
 actionOutputIsCopied	U5	
-failedActionsShowACard	U2	
+# U5 adds app tests to the next row: a failing action and one whose program is missing show the card. Those listed only call show_failure.
+failedActionsShowACard	U2	scout-app:a_failure_shows_until_dismissed, scout-app:long_failures_wrap_and_keep_their_end, scout-core:launcher::tests::a_failure_keeps_its_last_words
 # U5 adds an app test to the next row: a real window, closed while its action runs. The one listed only drops a stand-in.
 actionsOutliveTheirWindow	C4	scout-core:actions_outlive_their_window
 logWritesLinesAndRotates	C7	scout-core:lines_are_written_and_the_file_rotates

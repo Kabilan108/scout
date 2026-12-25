@@ -103,3 +103,15 @@ fn a_missing_folder_says_so() {
     assert_eq!(w.rt.state.message.as_ref().unwrap().text, "no such directory: ~/nope");
     w.frame();
 }
+
+#[test]
+fn a_listing_that_says_nothing_new_changes_nothing() {
+    let mut w = Window::open(tree(), "home");
+    let before = w.rt.state.current.version;
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(400);
+    while std::time::Instant::now() < until {
+        w.frame();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(w.rt.state.current.version, before);
+}

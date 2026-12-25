@@ -133,23 +133,29 @@ fn spawn(program: PathBuf, launch: &Launch, prepare: impl FnOnce(&mut Command)) 
         command.env("XDG_ACTIVATION_TOKEN", token);
     }
     prepare(&mut command);
-    child::keep_exit_statuses();
     command.spawn().map_err(StartError::Program)
 }
 
 fn spawn_detached(launch: &Launch) -> io::Result<()> {
     let mut between = spawn(program_file(launch)?, launch, child::leave_scout_for_good)?;
-    // The child in between ends at once.
-    between.wait()?;
-    Ok(())
+    // The child in between ends at once. With SIGCHLD ignored the kernel has already reaped it.
+    match between.wait() {
+        Err(error) if error.raw_os_error() != Some(Errno::CHILD.raw_os_error()) => Err(error),
+        _ => Ok(()),
+    }
 }
 
 static FILE_LIMIT: OnceLock<Rlimit> = OnceLock::new();
 
-/// Records the limit on open files, for `main` to call before it raises scout's own. Programs then
-/// start with the one recorded: some break with a high limit, those that use select() for one.
-pub fn remember_file_limit() {
+/// For `main` to call before anything else: while there is one thread, before it raises the limit on
+/// open files, and before anything handles SIGCHLD or starts a program.
+///
+/// Records that limit, so programs start with the one scout got: some break with a high one, those
+/// that use select() for example. And undoes an ignored SIGCHLD, which whoever started scout may have
+/// left: the kernel would throw exit statuses away, and waiting for any program would fail.
+pub fn prepare_process() -> io::Result<()> {
     FILE_LIMIT.get_or_init(|| getrlimit(Resource::Nofile));
+    child::keep_exit_statuses()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -299,18 +305,14 @@ mod child {
         unsafe { command.pre_exec(move || become_a_program(limit).and_then(|()| fork_again())) };
     }
 
-    /// Whoever started scout may have ignored SIGCHLD. The kernel then throws exit statuses away, and
-    /// waiting for a program fails.
-    pub fn keep_exit_statuses() {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        // SAFETY: the structure may be all zeros and outlives the calls. A handler is left alone.
-        ONCE.call_once(|| unsafe {
-            let mut action: libc::sigaction = std::mem::zeroed();
-            if libc::sigaction(libc::SIGCHLD, std::ptr::null(), &mut action) == 0 && action.sa_sigaction == libc::SIG_IGN {
-                action.sa_sigaction = libc::SIG_DFL;
-                libc::sigaction(libc::SIGCHLD, &action, std::ptr::null_mut());
-            }
-        });
+    pub fn keep_exit_statuses() -> io::Result<()> {
+        // SAFETY: all zeros stands for the default action with no flags, so without SA_NOCLDWAIT too,
+        // and the structure outlives the call.
+        let failed = unsafe {
+            let default: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(libc::SIGCHLD, &default, std::ptr::null_mut()) != 0
+        };
+        if failed { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
     fn become_a_program(limit: Option<Rlimit>) -> io::Result<()> {
@@ -537,6 +539,29 @@ mod tests {
         }
         let absolute = folder.canonicalize().unwrap();
         assert_eq!(find_executable("tool".as_ref(), Some(absolute.as_os_str())), Some(absolute.join("tool")));
+    }
+
+    /// The standard library empties the mask as well, but before this and not as a promise.
+    #[test]
+    #[allow(unsafe_code)]
+    fn a_new_program_has_no_blocked_or_ignored_signals() {
+        use std::os::unix::process::CommandExt;
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "grep '^Sig[BI]' /proc/self/status"]);
+        // SAFETY: these calls are async-signal-safe, and the set outlives them.
+        unsafe {
+            command.pre_exec(|| {
+                let mut set: libc::sigset_t = std::mem::zeroed();
+                libc::sigaddset(&mut set, libc::SIGUSR1);
+                libc::sigprocmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+                libc::signal(libc::SIGUSR2, libc::SIG_IGN);
+                Ok(())
+            });
+        }
+        let ask = |command: &mut Command| String::from_utf8(command.output().unwrap().stdout).unwrap();
+        assert_eq!(ask(&mut command), "SigBlk:\t0000000000000200\nSigIgn:\t0000000000000800\n");
+        child::start_a_session(&mut command);
+        assert_eq!(ask(&mut command), "SigBlk:\t0000000000000000\nSigIgn:\t0000000000000000\n");
     }
 
     #[test]
