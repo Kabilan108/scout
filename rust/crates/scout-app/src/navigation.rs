@@ -13,7 +13,7 @@ use crate::folder::Folder;
 use crate::window::Scout;
 
 /// Which of the window's folders a listing is for.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     Parent,
     Current,
@@ -215,6 +215,9 @@ impl Scout {
 
     /// From the watcher: some folders on screen changed.
     pub(crate) fn folders_changed(&mut self, folders: &[PathBuf]) -> bool {
+        if self.hold_changes(folders) {
+            return false;
+        }
         for slot in [Slot::Parent, Slot::Current, Slot::Inside] {
             if folders.contains(&self.folder(slot).path) {
                 self.list(slot);

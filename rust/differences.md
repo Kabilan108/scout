@@ -62,6 +62,18 @@ Each needs Tony's approval before the switch.
 - `J` and `K` do nothing until the preview of the file under the cursor is there. Qt scrolls the one before.
 - Byte counts in the properties are grouped with commas in every locale.
 - The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
+- The right-click menu opens when the button is let go, where Qt opens it on the press.
+- The menu key and Shift-F10 open the menu under the cursor's row. In Qt they do nothing. In the menu j, k, h and l work
+  like the arrows, and Space like Enter.
+- Rune tells programs it starts no activation token: it has them for global shortcuts only, not for a key pressed in a window.
+  Qt gives none either.
+- With Shift, Ctrl or both pressed during a drag, the keys held at the drop decide. The cursor can still show the operation without
+  them: sway tells no window about keys during a drag, niri only the one with the keyboard, so not scout for another program's
+  drag. In those cases Qt also does what the cursor shows, a copy for Shift over files from another program.
+- Under a drag, folders are listed again only after it ends, so that rows don't move under the pointer.
+- A folder dropped on itself is refused. Qt starts a task that fails.
+- Lists on cards scroll with a touchpad. Qt drops steps smaller than a wheel's notch, so they stay put.
+- Finder results with the same score and length keep the order they were found in. Qt's order among them is arbitrary.
 - scout.log: messages from libwayland itself (Qt's `captureWaylandLog`) aren't logged. Rune speaks Wayland without libwayland.
 - `scout --report` also redacts the home folder where Qt shows it: after a host in a URL (`file://localhost/home/you`), with encoded or doubled slashes, `.` or `..` in it, as `$HOME` or `~you`, and under its real path when `/home` is a symlink.
 - `scout --report` redacts a file name that holds a line break to its end. Qt stops at the break and shows the rest of the name.

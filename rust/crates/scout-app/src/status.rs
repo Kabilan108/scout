@@ -99,6 +99,9 @@ impl Scout {
         if let Some(tasks) = self.files.status() {
             right.push((tasks, p.subtext));
         }
+        if let Some(actions) = self.programs.status() {
+            right.push((actions, p.yellow));
+        }
         if self.keys.is_pending() {
             right.push((self.keys.pending_display(), p.yellow));
         }

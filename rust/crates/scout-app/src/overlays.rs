@@ -294,6 +294,7 @@ impl Scout {
         } else {
             tx.live_only();
         }
+        self.window_activated(focused, tx);
     }
 
     /// False when the view stays as it is.
