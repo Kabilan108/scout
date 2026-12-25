@@ -183,6 +183,8 @@ pub fn draggable_row(row: El, slot: Slot, path: &Path) -> El {
     row.drag_out(move |s: &Scout| s.row_drag(slot, &path))
         .drag_threshold(THRESHOLD)
         .on_drag_start(move |s: &mut Scout, tx| {
+            // The range stays as it was, whichever row the drag starts on.
+            s.end_visual(tx);
             ROW_DRAG.set(Some(RowDrag { paths: s.row_paths(&started), ended: false }));
             let name = started.file_name().filter(|_| slot == Slot::Current);
             let row = name.and_then(|name| s.current.row_of(name));

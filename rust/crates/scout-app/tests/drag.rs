@@ -388,3 +388,15 @@ fn nothing_drops_behind_a_menu() {
     w.settle();
     assert!(w.rt.state.files.tasks.is_empty());
 }
+
+#[test]
+fn a_drag_ends_visual_mode_with_the_range_it_had() {
+    let mut w = window();
+    w.keys("vj");
+    let range = w.rt.state.marks.paths();
+    let at = w.row_at("file2.txt");
+    let (_, drag) = pull(&mut w, at).unwrap();
+    end(&mut w, drag);
+    assert!(!w.rt.state.is_visual());
+    assert_eq!((w.rt.state.marks.paths(), w.under_cursor()), (range, "file2.txt".into()));
+}

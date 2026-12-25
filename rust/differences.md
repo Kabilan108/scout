@@ -221,3 +221,9 @@ File dialogs and the service (U6):
 - The rows of the right-click menu act on the files it was opened on, even if another program took them away meanwhile. In the Qt build
   Open, Copy, Cut, Rename, Move to Trash, Copy Path and Other Application take whatever is under the cursor by then.
 - Keys typed before a folder is listed are dropped when the menu opens. They would act behind it, or on the file it was opened on.
+- Keys typed right after changing folders wait until the new folder is listed, for a second at most. The Qt build applies them to
+  the folder before.
+- After zooming, the list scrolls so that the cursor stays in sight.
+- `new-tab some/folder` counts from the folder on screen. In the Qt build it counts from the one scout was started in.
+- Dragging a row ends visual mode and leaves the marked range as it was.
+- A click on the tab that is already on screen does nothing, and a click on another one closes an open prompt first.

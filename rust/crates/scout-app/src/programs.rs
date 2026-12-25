@@ -31,6 +31,8 @@ pub struct Programs {
     pub menu: Vec<String>,
     /// Labels of the actions running now.
     pub running: Vec<String>,
+    /// How many times files are being opened with their default apps.
+    pub(crate) opening: usize,
     /// Whether the window has the keyboard.
     active: bool,
     /// An action's label and output, copied once the window is active.
@@ -39,7 +41,7 @@ pub struct Programs {
 
 impl Default for Programs {
     fn default() -> Self {
-        Self { menu: actions::default_menu(), running: Vec::new(), active: false, waiting_copy: None }
+        Self { menu: actions::default_menu(), running: Vec::new(), opening: 0, active: false, waiting_copy: None }
     }
 }
 

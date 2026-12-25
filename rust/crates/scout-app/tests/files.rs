@@ -445,3 +445,22 @@ fn keys_that_waited_run_before_a_new_one() {
     w.wait(0.1);
     assert_eq!(w.under_cursor(), "two.txt");
 }
+
+/// `yp` copies a path, and a path on the clipboard is a file to paste. `yn` copies a word, which is not.
+#[test]
+fn copied_text_counts_before_what_was_cut() {
+    let (mut w, _clipboard) = open("home");
+    w.run("cd ~/zebra");
+    w.keys("dd");
+    w.run("cd ~/notes.md");
+    w.keys("yn");
+    w.keys("yp");
+    w.run("cd ~/beta");
+    w.keys("pp");
+    assert_eq!((text(w.path("home/beta/notes.md")), w.path("home/zebra").exists()), ("notes".into(), true));
+    w.run("cd ~/zebra");
+    w.keys("yn");
+    w.run("cd ~/beta");
+    w.keys("pp");
+    assert_eq!((text(w.path("home/beta/zebra")), w.path("home/zebra").exists()), ("z".into(), false));
+}
