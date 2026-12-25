@@ -104,7 +104,7 @@ fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool
     let icon_size = (s.look.line_height() * 0.8).round();
     let mut line = row().w_full().h(s.look.row_height() - 1.0).radius(4.0).center_y().pl(8.0).pr(4.0).gap(6.0);
     if under_drag {
-        line = line.fill(color(p.surface)).border(1.5, color(p.accent)).border_dash(6.0, 3.0);
+        line = line.fill(color(p.surface)).border(1.5, color(p.accent)).border_dash(7.5, 1.5);
     } else if at_cursor {
         line = line.fill(color(p.surface));
         if matches!(slot, Slot::Current) {

@@ -17,7 +17,7 @@ const PADDING: f32 = 4.0;
 /// Inside a row, above and below, and at the sides.
 const ROW_PADDING: (f32, f32) = (4.0, 18.0);
 /// Between the names and the keys.
-const GAP: f32 = 12.0;
+const GAP: f32 = 11.0;
 const DIVIDER: f32 = 9.0;
 const DIVIDER_SIDE: f32 = 6.0;
 const FRAME: f32 = BORDER + PADDING;
@@ -171,7 +171,7 @@ fn line(s: &Scout, list: &List, part: Part, i: usize, item: &Row, measured: &Mea
     }
     line = line.child(words(&item.label, ink).w(measured.labels + GAP)).child(words(&item.keys, ink));
     if *does == Does::OpensSubmenu {
-        let arrow = Shape::new().fill(vec![[0.0, 0.0], [4.0, 4.0], [0.0, 8.0]], color(p.subtext));
+        let arrow = Shape::new().fill(vec![[0.0, 0.0], [4.0, 4.0], [0.0, 8.0]], color(p.muted));
         let left = measured.size.0 - 2.0 * FRAME - 13.0;
         line = line.child(canvas(arrow).size(4.0, 8.0).absolute(left, (height - 8.0) / 2.0));
     }

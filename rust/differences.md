@@ -51,3 +51,12 @@ Each needs Tony's approval before the switch.
 - Scripts with no telling name or type are highlighted by their `#!` line, which Qt doesn't look at.
 - Icons for actions follow a photo's EXIF orientation.
 - The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
+- The right-click menu opens when the button is let go, where Qt opens it on the press.
+- The menu key and Shift-F10 open the menu under the cursor's row. In Qt they do nothing. In the menu j, k, h and l work
+  like the arrows, and Space like Enter.
+- Rune tells programs it starts no activation token: it has them for global shortcuts only, not for a key pressed in a window.
+  Qt gives none either.
+- A drop from another program with Shift moves the files, though the cursor shows a copy until the drop: compositors tell only the window
+  with the keyboard which keys are held. Qt copies there.
+- Under a drag, folders are listed again only after it ends, so that rows don't move under the pointer.
+- A folder dropped on itself is refused. Qt starts a task that fails.

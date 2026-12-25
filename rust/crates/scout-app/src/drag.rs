@@ -8,6 +8,7 @@ use scout_core::clipboard::{ClipboardFiles, PLAIN, URI_LIST};
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry};
 use scout_core::fileops::TaskKind;
+use scout_core::logging;
 
 use crate::navigation::Slot;
 use crate::programs::PLAIN_UTF8;
@@ -71,6 +72,8 @@ fn announced(kind: TaskKind) -> DragOperation {
 impl Scout {
     /// Starts copying, moving or linking what was dropped.
     pub fn start_transfer(&mut self, kind: TaskKind, sources: Vec<PathBuf>, into: &Path, tx: &mut Tx) {
+        let what = count(sources.len(), "item");
+        logging::info(&format!("dropped {what} into {}: {kind:?}", into.display()));
         self.drag.transfers.push(Transfer { kind, sources, into: into.into() });
         self.unported("dropping files", tx);
     }
