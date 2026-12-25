@@ -53,3 +53,4 @@ Each needs Tony's approval before the switch.
 - The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
 - Lists on cards scroll with a touchpad. Qt drops steps smaller than a wheel's notch, so they stay put.
 - Finder results with the same score and length keep the order they were found in. Qt's order among them is arbitrary.
+- A card's hint that is wider than the card is cut at its edge. In Qt it runs on past it.
