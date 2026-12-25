@@ -194,7 +194,8 @@ fn a_second_bulk_rename_replaces_the_first() {
     fs::rename(first, w.path("first-editor")).unwrap();
     edit_with(&mut w, "sed -i s/file/second/ \"$1\"");
     w.keys("R");
-    assert_eq!(open_editors(&w), 1, "the first one's file is gone");
+    // None if the second editor is done by now.
+    assert!(open_editors(&w) <= 1, "the first one's file is gone");
     fs::write(gate, "").unwrap();
     wait_for_question(&mut w);
     assert_eq!(asked(&w), ["file2.txt  →  second2.txt", "file10.txt  →  second10.txt"]);
