@@ -5,46 +5,38 @@ Tony decides on the first section before the switch. The others are for referenc
 
 ## What you would notice
 
-1. **`A` creates a folder where you are.** The Qt build puts the cursor after the "/", so typing "photos" tries to create
-   `/photos` and fails.
-2. **The left column is a little darker**, also in dialogs. The Qt build asks for this shade too, but its stylesheet overrides it
+1. **The left column is a little darker**, also in dialogs. The Qt build asks for this shade too, but its stylesheet overrides it
    until the theme changes.
-3. **Code has other colors in places.** Rune's highlighter sorts words differently, and colors are moved to where they can be
+2. **Code has other colors in places.** Rune's highlighter sorts words differently, and colors are moved to where they can be
    read. Some rarer languages show plain: see "Previews".
-4. **Keys typed right after changing folders wait for the new folder**, for a second at most. The Qt build applies them to the
+3. **Keys typed right after changing folders wait for the new folder**, for a second at most. The Qt build applies them to the
    folder before. Escape never waits, and calls the waiting keys off. So does opening the menu.
-5. **The menu acts on the file it was opened on**, even if that file goes away meanwhile. In the Qt build most entries take whatever
-   is under the cursor by then. It also opens when the button is let go, not on the press, and with the menu key or Shift-F10,
-   and j, k, h, l and Space work in it.
-6. **Shift moves files dropped from other programs.** The Qt build copies them. The cursor can still say "copy" until the drop,
+4. **The right-click menu opens when the button is let go**, not on the press, and with the menu key or Shift-F10, and j, k, h, l
+   and Space work in it. If its file goes away or the marks change meanwhile, it still acts on what it was opened on, and the
+   action says what is missing. The Qt build does nothing then.
+5. **Shift moves files dropped from other programs.** The Qt build copies them. The cursor can still say "copy" until the drop,
    since the compositor doesn't tell scout about the key.
-7. **A file dialog stays above the window that asked for it.** The Qt build opens a window of its own.
-8. **Closing and zooming don't wait for a busy disk.** After a power cut, the last change of tabs or zoom may be forgotten.
-9. **A bulk rename that fails takes everything back.** The Qt build keeps the renames that worked.
-10. **A previewed file that changes is shown again** at once. The Qt build shows the old contents until the cursor leaves.
-11. **While a preview loads, the last one stays** for 0.15 seconds at most. Then the caption or "reading archive…" shows.
+6. **A file dialog stays above the window that asked for it.** The Qt build opens a window of its own.
+7. **Closing and zooming don't wait for a busy disk.** After a power cut, the last change of tabs or zoom may be forgotten.
+8. **A bulk rename that fails takes everything back.** The Qt build keeps the renames that worked.
+9. **A previewed file that changes is shown again** at once. The Qt build shows the old contents until the cursor leaves.
+10. **While a preview loads, the last one stays** for 0.15 seconds at most. Then the caption or "reading archive…" shows.
     `J` and `K` do nothing until the new preview is there.
-12. **Going back to a tab shows its files at once**, then lists the folder again.
-13. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
+11. **Going back to a tab shows its files at once**, then lists the folder again.
+12. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
     about 210 MB and the Qt build 65; with 100,000 files 260 and 100. Holding `j` at 120 keys a second takes about half of one
     core, and the Qt build a twentieth. Both keep up with the keys.
 
 ## Safer with files
 
-- A move to another disk removes the originals only once the copies are on that disk, and shows "writing to the disk…" meanwhile.
-  The Qt build removes them at once, and a power cut or an unplugged disk can lose them.
-- Two tasks whose files overlap take turns. In the Qt build, deleting a folder while something moves into it can lose files.
-- Deleting stops at a file system that is mounted inside the folder: "is a mount point". The Qt build deletes what is on it.
 - Nothing touches a copy that is still being made: "is still being copied". This also holds for a second scout.
 - Nobody else can read a copy until it is finished. Copies keep access lists and extended attributes, and exactly the
   original's mode (without setuid and setgid). The Qt build drops the first two and applies the umask.
-- A folder that can't be read to the end fails the copy, and shows an error when it is listed. The Qt build takes the part it
-  could read for everything.
+- A folder that can't be read to the end shows an error when it is listed. The Qt build shows the part it could read.
 - Trashing never overwrites a trashed file that lost its info file, and fails if the original can't be removed.
 - Info files in the trash can be read by the user only.
-- Saving as "name/" says there is no such folder. The Qt build saves or replaces a file called "name". Saving several files, or
-  choosing a folder, also says so when the folder is gone.
-- Pasted plain text always copies. The Qt build moves the files if another format on the clipboard said "cut".
+- Saving several files, or choosing a folder, says so when the folder is gone.
+- Tasks also wait for each other's trash on other disks, and for the info files in a trash.
 - A `state.json` that can't be read is left alone. The Qt build replaces it.
 
 ## Files and names

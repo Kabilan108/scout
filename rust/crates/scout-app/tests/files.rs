@@ -236,6 +236,8 @@ fn creating_never_replaces() {
     w.keys("azebra");
     enter(&mut w);
     assert_eq!((w.message(), text(w.path("home/zebra"))), ("~/zebra already exists", "z".into()));
+    w.keys("A");
+    enter(&mut w);
     w.keys("Anew/inner");
     enter(&mut w);
     assert!(w.path("home/new/inner").is_dir());

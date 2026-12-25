@@ -512,21 +512,24 @@ impl Scout {
 
     /// `a`
     pub(crate) fn ask_to_create(&mut self, tx: &mut Tx) {
-        self.ask_for_name("", None, tx);
+        self.ask_for_name("create", "name, or name/ for a folder", |s, name, tx| s.create(name, tx), tx);
     }
-    /// `A`, with the cursor before the "/" that makes it a folder.
+    /// `A`
     pub(crate) fn ask_to_create_folder(&mut self, tx: &mut Tx) {
-        self.ask_for_name("/", Some(0..0), tx);
+        let create = |s: &mut Self, name: &str, tx: &mut Tx| {
+            if !name.trim().is_empty() {
+                s.create(&format!("{}/", name.trim()), tx);
+            }
+        };
+        self.ask_for_name("create folder", "name", create, tx);
     }
 
-    fn ask_for_name(&mut self, text: &str, selection: Option<std::ops::Range<usize>>, tx: &mut Tx) {
+    fn ask_for_name(&mut self, label: &str, placeholder: &str, create: fn(&mut Self, &str, &mut Tx), tx: &mut Tx) {
         let spec = Spec {
-            label: "create".into(),
-            placeholder: "name, or name/ for a folder".into(),
+            label: label.into(),
+            placeholder: placeholder.into(),
             hint: "Enter create · Esc cancel".into(),
-            text: text.into(),
-            selection,
-            on_accept: Some(Rc::new(|s, answer, tx| s.create(&answer.text, tx))),
+            on_accept: Some(Rc::new(move |s, answer, tx| create(s, &answer.text, tx))),
             ..Spec::default()
         };
         self.open_prompt(spec, tx);

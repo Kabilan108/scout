@@ -72,3 +72,17 @@ debugReportRedactsHomePaths	scout-core:report::tests::home_paths_are_redacted
 debugReportSectionsCrashTraceAndMissingLog	scout-core:report::tests::a_report_without_files_says_so, scout-core:report::tests::a_report_shows_the_config_the_tail_and_an_older_crash, scout-core:report::tests::a_crash_cut_by_the_tail_is_not_repeated
 debugReportFromCommandLineAndPalette	scout-app:reports_without_a_display, scout-app:the_debug_report_is_copied
 showItemsGroupsByFolder	scout-service:tests::items_are_grouped_by_folder
+aWaitingTaskLeavesReplacedFilesAlone	scout-core:fileops::tests::other_jobs::a_waiting_task_leaves_replaced_files_alone
+queuedDeleteLeavesANewerFileAlone	scout-core:fileops::tests::other_jobs::a_waiting_task_leaves_replaced_files_alone
+closingAWindowKeepsOtherWindowsTasks	scout-app:closing_waits_for_no_file_task_but_the_service_does, scout-app:other_windows_wait_for_their_tasks
+contextMenuKeepsItsFile	scout-app:a_row_acts_on_the_file_the_menu_was_opened_on, scout-app:rename_takes_the_clicked_file_and_trash_the_marked_one
+crossDeviceMoveOfAFolderAndSomethingInIt	scout-core:fileops::tests::cross_device_move_of_a_folder_and_something_in_it
+crossDeviceMoveWaitsForTheDisk	scout-core:fileops::tests::across::the_source_goes_only_once_the_copy_is_on_the_disk, scout-core:fileops::tests::across::a_disk_that_fails_costs_nothing
+deleteStopsAtMountPoints	scout-core:fileops::tests::across::mounted_folders_are_never_emptied
+deletingAFolderKeepsFilesMovedIntoIt	scout-core:fileops::tests::other_jobs::jobs_on_the_same_files_take_turns, scout-core:fileops::queue::tests::jobs_that_must_not_run_together
+newFolderIsMadeInTheCurrentOne	scout-app:creating_never_replaces
+overlappingTasksAreRecognized	scout-core:fileops::queue::tests::jobs_that_must_not_run_together, scout-core:fileops::queue::tests::symlinks_on_the_way_are_seen_through
+partlyReadFoldersFailTheCopy	n/a: every read of a folder hands on its error, and nothing here can make the kernel fail halfway through one
+pastedTextIsNeverCut	scout-core:clipboard::tests::only_the_format_that_names_the_files_can_cut_them
+savingAsAFolderNeverTakesAFile	scout-app:a_slash_at_the_end_means_a_folder
+waitingTasksLetOthersPassAndCanBeCancelled	scout-core:fileops::tests::other_jobs::jobs_on_the_same_files_take_turns, scout-core:fileops::queue::tests::cancelling_wakes_a_waiting_task
