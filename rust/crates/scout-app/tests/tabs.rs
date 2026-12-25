@@ -239,3 +239,36 @@ fn more_tabs_than_fit_leave_room_for_the_path() {
     assert!(path[2] >= 60.0 && path[0] + path[2] <= strip[0], "{path:?} {strip:?}");
     assert_eq!(last[0] + last[2], 1200.0 - 8.0, "the last tab is in view");
 }
+
+/// The bars have nothing in front of the strip, so it can be clicked while one is open.
+#[test]
+fn a_click_on_the_strip_takes_no_prompt_along() {
+    let mut w = Window::open(tree(), "tree");
+    w.run("new-tab alpha");
+    assert_eq!(here(&w), PathBuf::from("tree/alpha"), "from the folder on screen");
+    w.keys("a");
+    w.keys("leaked.txt");
+    w.click_in("tabs", "tab-1", Mods::NONE);
+    assert!(w.rt.state.prompt.is_none());
+    w.press(Key::Enter, Mods::NONE);
+    assert!(!w.path("tree/leaked.txt").exists() && !w.path("tree/alpha/leaked.txt").exists());
+}
+
+#[test]
+fn a_click_on_the_tab_on_screen_changes_nothing() {
+    let mut w = Window::open(tree(), "tree");
+    w.keys("fmd");
+    w.press(Key::Enter, Mods::NONE);
+    w.keys("v");
+    w.click_in("tabs", "tab-1", Mods::NONE);
+    assert_eq!((w.names(), w.rt.state.is_visual()), (vec!["notes.md".into()], true));
+}
+
+#[test]
+fn a_second_tab_on_the_same_folder_is_up_to_date() {
+    let mut w = Window::open(tree(), "tree/alpha");
+    w.run("new-tab");
+    let asked = w.rt.state.current.asked;
+    w.keys("gt");
+    assert!(w.rt.state.current.asked > asked, "it lists the folder again");
+}

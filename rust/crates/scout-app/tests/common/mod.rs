@@ -12,6 +12,8 @@ pub struct Window {
     pub root: tempfile::TempDir,
 }
 
+/// Only for what never happens: a busy disk can take many seconds.
+const PATIENCE: Duration = Duration::from_secs(60);
 /// Seconds between frames.
 const FRAME: f64 = 0.016;
 
@@ -72,7 +74,7 @@ impl Window {
 
     /// Draws until every folder is listed.
     pub fn settle(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + PATIENCE;
         self.frame();
         self.frame();
         while !self.rt.state.is_idle() {
@@ -227,7 +229,7 @@ impl Window {
 
     /// Draws until it happens.
     pub fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + PATIENCE;
         while !done(self) {
             assert!(Instant::now() < deadline, "never happened: {what} (message: {})", self.message());
             std::thread::sleep(Duration::from_millis(2));

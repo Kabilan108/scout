@@ -218,3 +218,9 @@ File dialogs and the service (U6):
 - Trashing that fails leaves no empty trash folder behind.
 - If the file a tab remembers was renamed in another tab, the cursor goes to the row it had. The Qt build may go to the first row.
 - Alt with a letter or digit types nothing in a prompt. In the Qt build it types the character.
+- Keys typed right after changing folders wait until the new folder is listed, for a second at most. The Qt build applies them to
+  the folder before.
+- After zooming, the list scrolls so that the cursor stays in sight.
+- `new-tab some/folder` counts from the folder on screen. In the Qt build it counts from the one scout was started in.
+- Dragging a row ends visual mode and leaves the marked range as it was.
+- A click on the tab that is already on screen does nothing, and a click on another one closes an open prompt first.

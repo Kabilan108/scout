@@ -88,7 +88,7 @@ impl Scout {
         let path = match path.map(str::trim) {
             Some(typed) => {
                 let path = clipboard::path_from_url(typed).unwrap_or_else(|| commands::expand_home(typed, &self.places.home));
-                self.places.here.join(path)
+                self.current.path.join(path)
             }
             None => self.current.path.clone(),
         };
@@ -141,7 +141,11 @@ impl Scout {
 
     /// A click on the strip.
     pub(crate) fn press_tab(&mut self, index: usize, tx: &mut Tx) {
-        // Whatever was typed so far was meant for the folder on screen.
+        if index == self.tabs.active {
+            return;
+        }
+        // Whatever was typed so far was meant for the folder on screen, also in a prompt.
+        self.close_prompt(tx);
         self.cancel_pending_keys(tx);
         self.typed_ahead.clear();
         if index < self.tabs.count() {
@@ -203,7 +207,11 @@ impl Scout {
             }
         }
         self.wanted = None;
+        let stays = self.current.path == path;
         let went = self.cd(path, None, false, tx);
+        if stays {
+            self.list(Slot::Current);
+        }
         self.last_row = last_row;
         self.show_kept_listings(tx);
         went
