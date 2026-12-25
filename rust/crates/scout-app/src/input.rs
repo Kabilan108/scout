@@ -59,12 +59,16 @@ impl Scout {
             self.typed_ahead.push(event.clone());
             return true;
         }
+        self.overlays.running_together = !self.typed_ahead.is_empty();
         self.replay_keys(tx);
-        self.handle_key(event, tx)
+        let taken = self.handle_key(event, tx);
+        self.overlays.running_together = false;
+        taken
     }
 
     /// Runs the keys that waited for the listing. One that changes folders makes the rest wait again.
     pub(crate) fn replay_keys(&mut self, tx: &mut Tx) {
+        let outer = std::mem::replace(&mut self.overlays.running_together, true);
         let mut waiting = std::mem::take(&mut self.typed_ahead).into_iter();
         for event in waiting.by_ref() {
             self.handle_key(&event, tx);
@@ -73,12 +77,22 @@ impl Scout {
             }
         }
         self.typed_ahead.extend(waiting);
+        self.overlays.running_together = outer;
+    }
+
+    /// Skips building the view after a key that changed nothing in it.
+    fn keep_view(&self, tx: &mut Tx) {
+        if !self.overlays.running_together {
+            tx.live_only();
+        }
     }
 
     fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(token) = token(event) else { return false };
         if let Some(overlay) = self.overlays.open {
-            self.handle_overlay_key(overlay, &token, tx);
+            if !self.handle_overlay_key(overlay, &token, tx) {
+                self.keep_view(tx);
+            }
             return true;
         }
         if token == "<Esc>" {
@@ -92,23 +106,26 @@ impl Scout {
             }
             return true;
         }
+        let waited = self.keys.is_pending();
         let result = self.keys.feed(&token);
-        self.run_keys(result, tx);
+        self.run_keys(result, waited, tx);
         true
     }
 
     /// Runs a binding that waited for a longer one.
     pub(crate) fn flush_keys(&mut self, tx: &mut Tx) {
         let result = self.keys.flush();
-        self.run_keys(result, tx);
+        self.run_keys(result, true, tx);
     }
 
-    fn run_keys(&mut self, result: KeyResult, tx: &mut Tx) {
+    /// `waited`: the status bar shows keys or a count typed before.
+    fn run_keys(&mut self, result: KeyResult, waited: bool, tx: &mut Tx) {
         if result == KeyResult::Pending {
             return self.await_more_keys(tx);
         }
         self.overlays.ambiguity_timer.stop(tx);
         self.hide_which_key(tx);
+        tx.instant();
         match result {
             KeyResult::Command { command, count, keys } => {
                 self.trigger = keymap::display(&keys);
@@ -119,9 +136,8 @@ impl Scout {
                 };
                 if moves != 0 {
                     self.move_cursor(moves * i64::from(count.unwrap_or(1)), tx);
-                    // Keys that waited are still in the status bar.
-                    if count.is_none() && keys.len() == 1 {
-                        tx.live_only();
+                    if !waited {
+                        self.keep_view(tx);
                     }
                 } else {
                     self.settle(tx);

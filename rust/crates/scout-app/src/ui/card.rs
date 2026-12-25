@@ -1,7 +1,7 @@
 //! What every popup is drawn with, so they look alike. Qt source: namespace card in overlays.cpp.
 
 use rune::text::measure;
-use rune::{Color, El, Shadow, Tx, col, el, row, text};
+use rune::{Color, El, PointerButton, PointerPress, Shadow, Tx, col, el, row, text};
 use scout_core::theme::Rgb;
 
 use crate::look::{Look, color};
@@ -60,11 +60,20 @@ pub fn frame(look: &Look) -> El {
         .fill(color(p.mantle))
         .border(1.0, color(p.overlay))
         .radius(RADIUS)
+        .clip_soft(0.0)
         .on_background_press(|_: &mut Scout, tx: &mut Tx| tx.live_only())
         .preserve_focus_on_press(true);
     // Stacked translucent outlines: darkest at the edge, fading outward.
     (1..=10)
         .fold(card, |card, spread| card.box_shadow(Shadow { y: 4.0, spread: spread as f32, color: shade, ..Shadow::default() }))
+}
+
+/// Runs `f` for a click with any mouse button.
+pub fn on_any_button(area: El, f: fn(&mut Scout, &mut Tx)) -> El {
+    area.on_background_press(f)
+        .press_on_down()
+        .pointer_buttons([PointerButton::Middle, PointerButton::Back, PointerButton::Forward])
+        .on_secondary_press(move |s: &mut Scout, _: PointerPress, tx: &mut Tx| f(s, tx))
 }
 
 /// Dims the window behind a card.

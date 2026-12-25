@@ -37,7 +37,7 @@ pub fn card(look: &Look, tasks: &[TaskRow], selected: usize, room: Room) -> El {
     let bottom = |i: usize| header + i as f32 * (task_height + 2.0) + task_height - 1.0;
     let fitting = tasks.iter().enumerate().take_while(|(i, _)| bottom(*i) <= height - footer);
     list = list.children(fitting.map(|(i, task)| {
-        let row = task_row(look, task, i == selected, width - 2.0 * card::PADDING);
+        let row = task_row(look, task, i == selected, (width - 2.0 * card::PADDING).max(0.0));
         row.key(format!("task-{}", task.id.0)).h(task_height)
     }));
     card::frame(look)
@@ -52,8 +52,9 @@ pub fn card(look: &Look, tasks: &[TaskRow], selected: usize, room: Room) -> El {
 fn task_row(look: &Look, task: &TaskRow, selected: bool, inner: f32) -> El {
     let p = look.palette();
     let line = card::row_height(look);
+    let fraction = task.fraction.clamp(0.0, 1.0);
     let (state, state_color) = match task.state {
-        TaskState::Running => (format!("{}%", (task.fraction * 100.0).round()), p.subtext),
+        TaskState::Running => (format!("{}%", (fraction * 100.0).round()), p.subtext),
         TaskState::Done => ("done".into(), p.green),
         TaskState::Failed => (crate::status::count(task.errors.len(), "error"), p.red),
         TaskState::Cancelled => ("cancelled".into(), p.yellow),
@@ -71,7 +72,7 @@ fn task_row(look: &Look, task: &TaskRow, selected: bool, inner: f32) -> El {
         .w((inner - STATE_WIDTH - 6.0).max(0.0))
         .truncate_middle();
     let state = card::words(look, state, state_color).w(STATE_WIDTH).align(Align::End);
-    let done = inner * task.fraction.clamp(0.0, 1.0) as f32;
+    let done = inner * fraction as f32;
     let bar = el()
         .w(inner)
         .h(3.0)
