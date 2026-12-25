@@ -1889,6 +1889,8 @@ version = "0.5.0"
 dependencies = [
  "icu_casemap",
  "icu_properties",
+ "jiff",
+ "landlock",
  "libc",
  "nix",
  "rustc-demangle",
