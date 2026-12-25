@@ -225,9 +225,10 @@ impl Task {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = TaskId(NEXT.fetch_add(1, Ordering::Relaxed));
         let progress = Progress { total_items: job.sources().len(), ..Progress::default() };
-        // In this order, no task can end unnoticed between the two.
-        let turn = queue::QUEUE.enter(id);
+        // In this order, every task that ends after the first look counts.
+        let ended_before = queue::QUEUE.ended();
         let stamps = job.sources().into_iter().map(FileStamp::of).collect();
+        let turn = queue::QUEUE.enter(id, ended_before);
         let (cancel, progress, ended) = (Cancel::default(), Mutex::new(progress), Condvar::new());
         let inner = Arc::new(Shared { id, job, stamps, cancel, progress, ended });
         let changed = Arc::new(changed);

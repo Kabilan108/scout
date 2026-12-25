@@ -90,13 +90,16 @@ pub(super) fn move_to_unique(run: &Run<'_>, from: &Place, folder: impl AsFd, int
 /// Renames every pair, also when they swap names or pass them on in a circle. Never replaces a path that isn't
 /// itself being renamed away. Returns the applied pairs and the problems. After a problem, everything is as before.
 pub fn rename_all(renames: &[(PathBuf, PathBuf)]) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
-    if let Err(problem) = check(renames) {
+    // Where the paths lead now. A folder can be named in several ways, and a symlink on the way can be renamed too.
+    let real: Vec<(PathBuf, PathBuf)> =
+        renames.iter().map(|(from, to)| (sys::resolved_entry(from), sys::resolved_entry(to))).collect();
+    if let Err(problem) = check(renames, &real) {
         return (Vec::new(), vec![problem]);
     }
-    let moves: Vec<&(PathBuf, PathBuf)> = renames.iter().filter(|(from, to)| from != to).collect();
+    let (given, moves): (Vec<_>, Vec<_>) = renames.iter().zip(&real).filter(|(_, (from, to))| from != to).unzip();
     let mut steps = Vec::new();
     match rename_in_order(&moves, &mut steps) {
-        Ok(()) => (moves.into_iter().cloned().collect(), Vec::new()),
+        Ok(()) => (given.into_iter().cloned().collect(), Vec::new()),
         Err(problem) => (Vec::new(), [vec![problem], put_back(&moves, &steps)].concat()),
     }
 }
@@ -124,19 +127,17 @@ pub(super) fn put_back(moves: &[&(PathBuf, PathBuf)], steps: &[Renamed]) -> Vec<
     left.map(|((from, _), place)| format!("{} was left as {}", base_name(from), base_name(place))).collect()
 }
 
-fn check(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<(), String> {
-    let real: Vec<PathBuf> = renames.iter().map(|(from, _)| sys::resolved_entry(from)).collect();
-    let sources: HashSet<&Path> = real.iter().map(PathBuf::as_path).collect();
-    let moving = renames.iter().zip(&real).filter(|((from, to), _)| from != to);
-    let moving: HashMap<&Path, &Path> = moving.map(|((from, _), real)| (real.as_path(), from.as_path())).collect();
+fn check(renames: &[(PathBuf, PathBuf)], real: &[(PathBuf, PathBuf)]) -> std::result::Result<(), String> {
+    let sources: HashSet<&Path> = real.iter().map(|(from, _)| from.as_path()).collect();
+    let moving = renames.iter().zip(real).filter(|(_, (from, to))| from != to);
+    let moving: HashMap<&Path, &Path> = moving.map(|((from, _), (real, _))| (real.as_path(), from.as_path())).collect();
     let mut targets = HashSet::new();
     let mut seen = HashSet::new();
-    for ((from, to), real) in renames.iter().zip(&real) {
+    for ((from, to), (real, real_to)) in renames.iter().zip(real) {
         if let Err(error) = from.symlink_metadata() {
             return Err(format!("{}: {}", base_name(from), os_message(&error)));
         }
-        let real_to = sys::resolved_entry(to);
-        if !targets.insert(real_to.clone()) {
+        if !targets.insert(real_to) {
             return Err(format!("two entries would be named {}", base_name(to)));
         }
         if !sources.contains(real_to.as_path()) && to.symlink_metadata().is_ok() {
@@ -144,8 +145,8 @@ fn check(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<(), String> {
         }
         // Paths through a folder stop working once it is renamed.
         let around = |path: &Path| path.ancestors().skip(1).find_map(|folder| moving.get(folder));
-        if from != to
-            && let Some(folder) = around(real).or_else(|| around(&real_to))
+        if real != real_to
+            && let Some(folder) = around(real).or_else(|| around(real_to))
         {
             return Err(format!("{} is inside {}, which is being renamed too", base_name(from), base_name(folder)));
         }
@@ -165,15 +166,12 @@ pub(super) fn rename_in_order(moves: &[&(PathBuf, PathBuf)], steps: &mut Vec<Ren
         steps.push(Renamed { index, from: from.to_owned(), to: to.to_owned(), entry });
         Ok(())
     };
-    // The same folder can be named in several ways, through a symlink for example.
-    let real: Vec<(PathBuf, PathBuf)> =
-        moves.iter().map(|(from, to)| (sys::resolved_entry(from), sys::resolved_entry(to))).collect();
-    let heir: HashMap<&Path, usize> = real.iter().enumerate().map(|(i, (_, to))| (to.as_path(), i)).collect();
-    let mut taken: HashSet<&Path> = real.iter().map(|(from, _)| from.as_path()).collect();
+    let heir: HashMap<&Path, usize> = moves.iter().enumerate().map(|(i, (_, to))| (to.as_path(), i)).collect();
+    let mut taken: HashSet<&Path> = moves.iter().map(|(from, _)| from.as_path()).collect();
     let mut left: Vec<bool> = vec![true; moves.len()];
     // Where an entry of a circle waits meanwhile.
     let mut hidden: Option<(usize, PathBuf)> = None;
-    let mut ready: Vec<usize> = (0..moves.len()).rev().filter(|&i| !taken.contains(real[i].1.as_path())).collect();
+    let mut ready: Vec<usize> = (0..moves.len()).rev().filter(|&i| !taken.contains(moves[i].1.as_path())).collect();
     let mut first_left = 0;
     loop {
         while let Some(i) = ready.pop() {
@@ -182,8 +180,8 @@ pub(super) fn rename_in_order(moves: &[&(PathBuf, PathBuf)], steps: &mut Vec<Ren
             rename(i, now.as_deref().unwrap_or(from), to)
                 .map_err(|e| format!("{} → {}: {}", base_name(from), base_name(to), os_message(&e)))?;
             left[i] = false;
-            if taken.remove(real[i].0.as_path()) {
-                ready.extend(heir.get(real[i].0.as_path()));
+            if taken.remove(from.as_path()) {
+                ready.extend(heir.get(from.as_path()));
             }
         }
         while left.get(first_left) == Some(&false) {
@@ -194,8 +192,8 @@ pub(super) fn rename_in_order(moves: &[&(PathBuf, PathBuf)], steps: &mut Vec<Ren
         let temp = name.and_then(|(name, folder)| unique_destination(folder, &sys::hidden_name(name, "rename")));
         let made = temp.ok_or(Errno::EXIST.into()).and_then(|temp| rename(first_left, from, &temp).map(|()| temp));
         hidden = Some((first_left, made.map_err(|e| format!("{}: {}", base_name(from), os_message(&e)))?));
-        taken.remove(real[first_left].0.as_path());
-        ready.extend(heir.get(real[first_left].0.as_path()));
+        taken.remove(from.as_path());
+        ready.extend(heir.get(from.as_path()));
     }
 }
 

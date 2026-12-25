@@ -580,6 +580,17 @@ fn rename_all_handles_swaps_and_refuses_collisions() {
     assert_eq!(rename_all(&swap), (swap.to_vec(), vec![]));
     let back = [pair("alias/one.md", "alias/inner"), pair("alpha/inner", "alpha/one.md")];
     assert_eq!(rename_all(&back), (back.to_vec(), vec![]));
+    // Through a symlink that is renamed too, while another one takes its name.
+    fs::create_dir(base.join("omega")).unwrap();
+    write(base.join("omega/one.md"), "not this");
+    symlink(base.join("omega"), base.join("other")).unwrap();
+    let circle = [pair("alias", "old"), pair("other", "alias"), pair("alias/one.md", "alias/1.md")];
+    assert_eq!(rename_all(&circle), (circle.to_vec(), vec![]));
+    assert!(exists(base.join("alpha/1.md")) && !exists(base.join("alpha/one.md")));
+    assert_eq!((names(base.join("omega")), read(base.join("omega/one.md"))), (vec!["one.md".into()], "not this".into()));
+    assert_eq!(rename_all(&[pair("alias", "other"), pair("old", "alias"), pair("old/1.md", "old/one.md")]).1, [""; 0]);
+    // Another way to say the same name.
+    assert_eq!(rename_all(&[pair("alpha/one.md", "alias/one.md")]), (vec![], vec![]));
     let both = [pair("alpha/one.md", "alpha/1.md"), pair("alias", "alias2")];
     assert_eq!(rename_all(&both), (both.to_vec(), vec![]));
     assert_eq!(rename_all(&[pair("alpha", "alpha"), pair("alpha/1.md", "alpha/one.md")]).1, [""; 0]);

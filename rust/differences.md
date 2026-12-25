@@ -131,6 +131,8 @@ Tony decides on the first section before the switch. The others are for referenc
 - If a second scout deletes the destination folder just when copies get their final names, files can be lost.
 - Files can still change unnoticed in the instant between scout's last look and their removal, or through a memory mapping.
 - Trashing never copies. A file on a disk where the user can't create a trash stays, with "could not move to trash".
+- Where a file system keeps no creation times (NFS, sshfs, ext3), a task that waited for another one leaves alone any file or folder
+  that changed in between, even if it is still the same one.
 - Undo can't tell a file from one that replaced it within the same few milliseconds.
 - Names longer than 245 bytes can't be trashed.
 - Programs started from scout get no activation token, so the compositor may not give them the focus.

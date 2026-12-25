@@ -79,11 +79,15 @@ impl Queue {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Takes the last place.
-    pub fn enter(&self, id: TaskId) -> Turn<'_> {
-        let mut state = self.lock();
-        state.waiting.push(Waiting { id, claims: None, since: Instant::now() });
-        Turn { queue: self, id, ended_before: state.ended }
+    /// How many tasks have run so far.
+    pub fn ended(&self) -> usize {
+        self.lock().ended
+    }
+
+    /// Takes the last place. `ended_before` is [`Queue::ended`] from when the task was given.
+    pub fn enter(&self, id: TaskId, ended_before: usize) -> Turn<'_> {
+        self.lock().waiting.push(Waiting { id, claims: None, since: Instant::now() });
+        Turn { queue: self, id, ended_before }
     }
 
     /// A task that is still waiting leaves the queue, even while it is stuck looking up its paths.
@@ -343,7 +347,7 @@ mod tests {
     fn a_cancelled_task_leaves_the_queue_at_once() {
         let queue = Queue::new();
         // One that never comes back from looking up its paths, and one that hasn't begun.
-        let (_stuck, early, last) = (queue.enter(TaskId(1)), queue.enter(TaskId(2)), queue.enter(TaskId(3)));
+        let (_stuck, early, last) = (queue.enter(TaskId(1), 0), queue.enter(TaskId(2), 0), queue.enter(TaskId(3), 0));
         queue.cancel(TaskId(1));
         queue.cancel(TaskId(2));
         assert!(!early.wait(|| panic!("a cancelled task looks at its files")));
@@ -353,11 +357,11 @@ mod tests {
     #[test]
     fn cancelling_wakes_a_waiting_task() {
         let queue = Queue::new();
-        let first = queue.enter(TaskId(1));
+        let first = queue.enter(TaskId(1), 0);
         assert!(first.wait(|| deleting("/a")));
         std::thread::scope(|scope| {
             let (sender, receiver) = mpsc::channel();
-            let second = queue.enter(TaskId(2));
+            let second = queue.enter(TaskId(2), 0);
             scope.spawn(move || {
                 let runs = second.wait(|| {
                     sender.send(None).unwrap();
@@ -379,11 +383,11 @@ mod tests {
     #[test]
     fn paths_are_looked_up_again_after_another_task() {
         let queue = Queue::new();
-        let first = queue.enter(TaskId(1));
+        let first = queue.enter(TaskId(1), 0);
         assert!(first.wait(|| deleting("/a")));
         std::thread::scope(|scope| {
             let (sender, receiver) = mpsc::channel();
-            let second = queue.enter(TaskId(2));
+            let second = queue.enter(TaskId(2), 0);
             scope.spawn(move || {
                 let times = Cell::new(0);
                 let runs = second.wait(|| {
