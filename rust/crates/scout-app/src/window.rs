@@ -3,9 +3,12 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use rune::{App, AppHandle, AppSpec, KeyEvent, Tx};
+use scout_core::actions::Action;
 use scout_core::commands::default_bindings;
+use scout_core::desktop::DesktopApps;
 use scout_core::keymap::KeyMap;
 use scout_core::listing::{FolderWatcher, ViewOptions};
 use scout_core::marks::Marks;
@@ -13,6 +16,7 @@ use scout_core::state::StateFile;
 
 use crate::folder::Folder;
 use crate::look::Look;
+use crate::palette::Work;
 use crate::prompt::Prompt;
 use crate::search::Search;
 use crate::status::Message;
@@ -81,7 +85,16 @@ pub struct Scout {
 
     // Prompts
     pub prompt: Option<Prompt>,
+    /// Goes up with every prompt opened, so that late answers can tell theirs is gone.
+    pub(crate) prompt_id: u64,
+    pub(crate) work: Work,
     pub search: Search,
+    /// Read when first needed, on another thread.
+    pub apps: Arc<OnceLock<DesktopApps>>,
+    /// From scout.conf's `action` lines.
+    pub actions: Vec<Action>,
+    /// This window is a file dialog.
+    pub in_chooser: bool,
 
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
@@ -145,7 +158,12 @@ impl Scout {
             trigger: String::new(),
             message: None,
             prompt: None,
+            prompt_id: 0,
+            work: Work::default(),
             search: Search::default(),
+            apps: Arc::default(),
+            actions: Vec::new(),
+            in_chooser: false,
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,
@@ -162,7 +180,8 @@ impl Scout {
 
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let moved = self.settle(tx);
-        self.expire_message(now) | moved
+        let released = self.release_held_keys(now, tx);
+        self.expire_message(now) | moved | released
     }
 
     pub(crate) fn watch(&self) {
@@ -185,6 +204,6 @@ impl Scout {
     /// Every folder on screen is listed and nothing waits to be applied.
     pub fn is_idle(&self) -> bool {
         let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded;
-        ready(&self.parent) && ready(&self.current) && ready(&self.inside) && self.pending_moves == 0
+        ready(&self.parent) && ready(&self.current) && ready(&self.inside) && self.pending_moves == 0 && self.work.is_done()
     }
 }
