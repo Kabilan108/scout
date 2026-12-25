@@ -1,4 +1,4 @@
-//! Installed applications and terminals. Owner: C4. Qt source: desktopentry.cpp.
+//! Installed applications and terminals. Qt source: desktopentry.cpp.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};

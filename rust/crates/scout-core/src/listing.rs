@@ -1,4 +1,4 @@
-//! Reading, sorting and watching folders. Owner: C2. Qt source: dirmodel.cpp.
+//! Reading, sorting and watching folders. Qt source: dirmodel.cpp.
 
 mod watcher;
 

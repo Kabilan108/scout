@@ -1,4 +1,4 @@
-//! The windows of `scout --service`. Owner: U6. Qt source: service.cpp.
+//! The windows of `scout --service`. Qt source: service.cpp.
 //! [`Desk`] stands at the bus thread and hands everything to [`Service`] on the UI thread.
 
 use std::collections::{HashMap, HashSet};

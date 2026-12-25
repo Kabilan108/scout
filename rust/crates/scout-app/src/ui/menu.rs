@@ -1,4 +1,4 @@
-//! Drawing the right-click menu. Owner: U5. Qt source: the QMenu rules in theme.cpp.
+//! Drawing the right-click menu. Qt source: the QMenu rules in theme.cpp.
 
 use rune::{El, PointerEvent, PointerPress, ScrollSpec, Shape, SurfaceFit, Tx, canvas, col, el, row, text};
 use scout_core::theme::Rgb;

@@ -210,7 +210,7 @@ fn crashes_log_the_signal_and_a_backtrace() {
         let child = run(what);
         assert_crash(&child, signal, name);
         // The thread that got the signal, and the program's own functions by name.
-        assert!(child.log.contains("c7_logging::child"), "{what}: {}", child.log);
+        assert!(child.log.contains("logging::child"), "{what}: {}", child.log);
     }
 }
 
@@ -220,7 +220,7 @@ fn a_stack_overflow_is_logged_on_any_thread() {
         let child = run(what);
         assert_crash(&child, SEGV, "SIGSEGV");
         let trace = child.log.split_once("backtrace follows\n").unwrap().1;
-        assert!(trace.lines().next().unwrap().contains("(c7_logging::overflow_the_stack+0x"), "{what}: {trace}");
+        assert!(trace.lines().next().unwrap().contains("(logging::overflow_the_stack+0x"), "{what}: {trace}");
     }
 }
 
@@ -281,8 +281,8 @@ fn a_panic_is_logged_with_message_place_and_backtrace() {
     let child = run("panic");
     assert!(child.status.success(), "{}", child.stderr);
     let (_, panic) = child.log.split_once("] F crash: panic in thread worker at ").expect(&child.log);
-    assert!(panic.starts_with("crates/scout-core/tests/c7_logging.rs:"), "{panic}");
-    assert!(panic.contains(": two\n    lines, backtrace follows\n") && panic.contains("c7_logging::child"), "{panic}");
+    assert!(panic.starts_with("crates/scout-core/tests/logging.rs:"), "{panic}");
+    assert!(panic.contains(": two\n    lines, backtrace follows\n") && panic.contains("logging::child"), "{panic}");
     assert!(child.log.ends_with("] I exit status 0\n"), "{}", child.log);
 }
 

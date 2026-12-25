@@ -1,4 +1,4 @@
-//! Colors. Owner: C3. Qt source: theme.cpp.
+//! Colors. Qt source: theme.cpp.
 
 use std::fmt;
 use std::path::PathBuf;

@@ -1,4 +1,4 @@
-//! A thread that only ever does the newest of the jobs given to it. Owner: U3.
+//! A thread that only ever does the newest of the jobs given to it.
 //!
 //! Holding a key down asks for a preview and a description of every row it passes. None of those is worth a thread
 //! of its own, and most aren't worth starting.

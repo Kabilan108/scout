@@ -1,5 +1,5 @@
 //! Every program scout starts goes through here, so tests can watch without starting any.
-//! Owner: C4. Qt source: launcher.cpp.
+//! Qt source: launcher.cpp.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;

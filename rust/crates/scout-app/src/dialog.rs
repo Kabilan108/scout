@@ -1,4 +1,4 @@
-//! File chooser windows. Owner: U6. Qt source: the chooser parts of mainwindow.cpp and chooser.cpp.
+//! File chooser windows. Qt source: the chooser parts of mainwindow.cpp and chooser.cpp.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;

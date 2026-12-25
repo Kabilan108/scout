@@ -1,4 +1,4 @@
-//! The command table and default key bindings, as plain data. Owner: C3.
+//! The command table and default key bindings, as plain data.
 //! `tests/golden.rs` holds both to what the Qt build has.
 
 use std::ffi::OsString;

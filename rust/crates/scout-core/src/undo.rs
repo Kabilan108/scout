@@ -1,4 +1,4 @@
-//! What `uu` takes back. Owner: C1. Qt source: UndoStep, pushUndo, undo and onTaskFinished in mainwindow.cpp.
+//! What `uu` takes back. Qt source: UndoStep, pushUndo, undo and onTaskFinished in mainwindow.cpp.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -200,7 +200,7 @@ mod tests {
 
     impl Setup {
         fn new() -> Self {
-            let tree = tempfile::Builder::new().prefix("scout-C1-").tempdir().unwrap();
+            let tree = tempfile::Builder::new().prefix("scout-test-").tempdir().unwrap();
             for name in ["notes.md", "file2.txt", "file10.txt"] {
                 fs::write(tree.path().join(name), name).unwrap();
             }

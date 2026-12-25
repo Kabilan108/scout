@@ -1,4 +1,4 @@
-//! Tabs and the saved session. Owner: U4. Qt source: saveTab to updateTabs and restoreSession in mainwindow.cpp.
+//! Tabs and the saved session. Qt source: saveTab to updateTabs and restoreSession in mainwindow.cpp.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;

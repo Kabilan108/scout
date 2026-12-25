@@ -1,4 +1,4 @@
-//! The bar of a file dialog, under the columns. Owner: U6. Qt source: ChooserBar in chooser.cpp.
+//! The bar of a file dialog, under the columns. Qt source: ChooserBar in chooser.cpp.
 
 use rune::{
     Align, CaretStyle, Cursor, Cx, El, InputPress, KeyEvent, PointerPress, ScrollSpec, SelectionStyle, Shape, Side, Tx,

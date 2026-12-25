@@ -1,4 +1,4 @@
-//! Actions, terminals, new windows and copying as text. Owner: U5. Qt source: runAction to copyActionOutput in mainwindow.cpp.
+//! Actions, terminals, new windows and copying as text. Qt source: runAction to copyActionOutput in mainwindow.cpp.
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;

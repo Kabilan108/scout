@@ -1,4 +1,4 @@
-//! What the preview pane shows, loaded off the UI thread. Owner: C5. Qt source: preview.cpp.
+//! What the preview pane shows, loaded off the UI thread. Qt source: preview.cpp.
 //! No views here: the app draws a [`Preview`].
 
 mod animation;

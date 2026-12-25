@@ -1,4 +1,4 @@
-//! The preview pane. Owner: U3. Qt source: updatePreview, preview-down and preview-up in mainwindow.cpp, and preview.cpp.
+//! The preview pane. Qt source: updatePreview, preview-down and preview-up in mainwindow.cpp, and preview.cpp.
 //!
 //! The pane shows one thing at a time, [`Shown`]. It changes only when its replacement is ready, or when that
 //! takes so long that the old one would mislead.

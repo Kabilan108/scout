@@ -1,4 +1,4 @@
-//! The properties shelf. Owner: U3. Qt source: toggleProperties and updateProperties in mainwindow.cpp, PropertiesShelf in overlays.cpp.
+//! The properties shelf. Qt source: toggleProperties and updateProperties in mainwindow.cpp, PropertiesShelf in overlays.cpp.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};

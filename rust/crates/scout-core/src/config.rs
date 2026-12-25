@@ -1,4 +1,4 @@
-//! scout.conf. Owner: C3. Qt source: config.cpp, and startup::checkConfig for `check`.
+//! scout.conf. Qt source: config.cpp, and startup::checkConfig for `check`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;

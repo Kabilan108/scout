@@ -50,7 +50,7 @@ A program started through `parity` also gets:
 - `TZ=UTC`, `LC_ALL=C.UTF-8`, `TERMINAL=foot`, `EDITOR=nvim`. `foot` and `nvim`
   exist on `PATH`, but can't be run. `pdftoppm` and `pdfinfo` do run.
 
-## File operations: what lane C1 implements
+## File operations: what the Rust side implements
 
 `PROGRAM OPERATIONS.json TRASH`. The file is an array. Apply its operations in
 order, wait for each to end, and print one line of JSON after each. Paths are
@@ -110,7 +110,7 @@ Not covered: a full disk, files that appear during a copy, trashing from another
 file system (Qt would use a trash there, outside the workspace), and the source
 paths themselves not being UTF-8, which Qt can't express.
 
-## Keys: what the app lane implements
+## Keys: what the Rust side implements
 
 `scout --key-script STEPS.json [PATH]`. Start as `scout [PATH]` would, config and
 saved session included, but show no window, start no program and write no log.

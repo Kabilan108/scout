@@ -1,4 +1,4 @@
-//! state.json, readable by the Qt build and written the way it does. Owner: C3. Qt source: state.cpp.
+//! state.json, readable by the Qt build and written the way it does. Qt source: state.cpp.
 
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Write};

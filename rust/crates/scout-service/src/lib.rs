@@ -1,4 +1,4 @@
-//! `scout --service`: org.freedesktop.FileManager1 and the FileChooser portal backend. Owner: C6.
+//! `scout --service`: org.freedesktop.FileManager1 and the FileChooser portal backend.
 //! Qt source: service.cpp.
 //! Knows nothing of windows: the app implements [`Windows`].
 

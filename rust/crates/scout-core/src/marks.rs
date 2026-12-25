@@ -1,4 +1,4 @@
-//! Paths marked for a bulk operation, across folders and tabs. Owner: C2.
+//! Paths marked for a bulk operation, across folders and tabs.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

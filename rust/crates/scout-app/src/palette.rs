@@ -1,4 +1,4 @@
-//! The command palette, the finder and open-with. Owner: U1. Qt source: promptCommand, commandItems, updateCommandList, promptFind, updateFinderList and showOpenWith in mainwindow.cpp.
+//! The command palette, the finder and open-with. Qt source: promptCommand, commandItems, updateCommandList, promptFind, updateFinderList and showOpenWith in mainwindow.cpp.
 
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};

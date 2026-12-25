@@ -1,4 +1,4 @@
-//! Files on the clipboard, in the formats Nautilus and Dolphin use. Owner: C4. Qt source: clipboard.cpp.
+//! Files on the clipboard, in the formats Nautilus and Dolphin use. Qt source: clipboard.cpp.
 
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};

@@ -1,4 +1,4 @@
-//! File dialogs without the dialog. Owner: C6. Qt source: chooser.cpp and the chooser parts of mainwindow.cpp.
+//! File dialogs without the dialog. Qt source: chooser.cpp and the chooser parts of mainwindow.cpp.
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};

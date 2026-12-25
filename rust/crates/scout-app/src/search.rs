@@ -1,4 +1,4 @@
-//! `/`, `n`, `N` and `f`. Owner: U1. Qt source: promptFilter, promptSearch, searchNext and searchPosition in mainwindow.cpp.
+//! `/`, `n`, `N` and `f`. Qt source: promptFilter, promptSearch, searchNext and searchPosition in mainwindow.cpp.
 
 use std::rc::Rc;
 

@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn symlinks_on_the_way_are_seen_through() {
-        let tree = tempfile::Builder::new().prefix("scout-C1-").tempdir().unwrap();
+        let tree = tempfile::Builder::new().prefix("scout-test-").tempdir().unwrap();
         let path = |name: &str| tree.path().join(name);
         std::fs::create_dir_all(path("real/sub")).unwrap();
         std::os::unix::fs::symlink(path("real"), path("link")).unwrap();

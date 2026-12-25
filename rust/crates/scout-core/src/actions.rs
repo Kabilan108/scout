@@ -1,4 +1,4 @@
-//! `action` and `menu` lines. Owner: C3. Qt source: actions.cpp, and fillContextMenu in mainwindow.cpp for `menu_rows`.
+//! `action` and `menu` lines. Qt source: actions.cpp, and fillContextMenu in mainwindow.cpp for `menu_rows`.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;

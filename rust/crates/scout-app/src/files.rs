@@ -1,4 +1,4 @@
-//! Copying, moving, trashing, creating and undoing. Owner: lead. Qt source: yank to confirmDelete, undo to applyRenames in mainwindow.cpp.
+//! Copying, moving, trashing, creating and undoing. Qt source: yank to confirmDelete, undo to applyRenames in mainwindow.cpp.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};

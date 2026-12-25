@@ -1,4 +1,4 @@
-//! What dragging looks like. Owner: U5. Qt source: startFileDrag in columnview.cpp, the chip in StatusBar::paintEvent.
+//! What dragging looks like. Qt source: startFileDrag in columnview.cpp, the chip in StatusBar::paintEvent.
 
 use rune::render::cpu_boot::CpuPainter;
 use rune::tok::TextStyle;

@@ -1,4 +1,4 @@
-//! Lane C3 against the Qt build's answers in rust/golden.
+//! Config, keys and actions against the Qt build's answers in rust/golden.
 
 use std::collections::BTreeSet;
 use std::path::Path;

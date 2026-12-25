@@ -1,4 +1,4 @@
-//! `scout --report`: a debug report safe to post in public. Owner: C7. Qt source: report.cpp.
+//! `scout --report`: a debug report safe to post in public. Qt source: report.cpp.
 //!
 //! One fenced Markdown block that names no paths under the user's home other than scout's own
 //! config and log, and no environment variables other than the two it lists.
@@ -653,7 +653,7 @@ mod tests {
             };
             Fixture { _dir: dir, environment, home: home.to_str().unwrap().to_owned() }
         }
-        /// Stands in for C3's `analyze`: one error and one note.
+        /// Stands in for the config's `analyze`: one error and one note.
         fn build(&self) -> String {
             let report = build(&self.environment, |text| {
                 assert_eq!(text, "bogus\nunmap gr\n");

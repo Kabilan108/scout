@@ -1,4 +1,4 @@
-//! Vim-style multi-key bindings with a count prefix ("5j"). Owner: C3. Qt source: keymap.cpp.
+//! Vim-style multi-key bindings with a count prefix ("5j"). Qt source: keymap.cpp.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::{Bound, RangeInclusive};

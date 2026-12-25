@@ -1,4 +1,4 @@
-//! Visual mode. Owner: U4. Qt source: startVisual, endVisual and updateVisual in mainwindow.cpp.
+//! Visual mode. Qt source: startVisual, endVisual and updateVisual in mainwindow.cpp.
 
 use std::ffi::OsString;
 

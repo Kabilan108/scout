@@ -1,4 +1,4 @@
-//! Dragging files out, and taking drops. Owner: U5. Qt source: startFileDrag and ColumnView's drag and drop in columnview.cpp.
+//! Dragging files out, and taking drops. Qt source: startFileDrag and ColumnView's drag and drop in columnview.cpp.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

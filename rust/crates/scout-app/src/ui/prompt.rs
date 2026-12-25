@@ -1,4 +1,4 @@
-//! Drawing the open prompt: the bar above the status bar, or the card over the dimmed window. Owner: U1.
+//! Drawing the open prompt: the bar above the status bar, or the card over the dimmed window.
 //! Qt source: PickerList and Prompt in prompt.cpp, positionOverlays in mainwindow.cpp.
 
 use rune::text::Span;

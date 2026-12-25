@@ -1,4 +1,4 @@
-//! The right-click menu. Owner: U5. Qt source: showContextMenu to addOpenWithMenu in mainwindow.cpp.
+//! The right-click menu. Qt source: showContextMenu to addOpenWithMenu in mainwindow.cpp.
 
 use std::cell::Cell;
 use std::collections::HashMap;

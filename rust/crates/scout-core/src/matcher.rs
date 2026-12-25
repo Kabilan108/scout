@@ -1,4 +1,4 @@
-//! What `/` and `f` match against names. Owner: C2. Qt source: NameMatcher in dirmodel.cpp.
+//! What `/` and `f` match against names. Qt source: NameMatcher in dirmodel.cpp.
 
 use std::ops::Range;
 

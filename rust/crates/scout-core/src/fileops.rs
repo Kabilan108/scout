@@ -1,4 +1,4 @@
-//! Copy, move, trash, delete and restore. Owner: C1. Qt source: fileops.cpp.
+//! Copy, move, trash, delete and restore. Qt source: fileops.cpp.
 //! This is where user data can be lost: see "Invariants" in CLAUDE.md.
 
 mod across;

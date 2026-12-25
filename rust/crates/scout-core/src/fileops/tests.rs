@@ -44,7 +44,7 @@ fn chmod(path: impl AsRef<Path>, mode: u32) {
 }
 
 fn tree() -> TempDir {
-    let base = tempfile::Builder::new().prefix("scout-C1-").tempdir().unwrap();
+    let base = tempfile::Builder::new().prefix("scout-test-").tempdir().unwrap();
     write(base.path().join("alpha/inner/deep.txt"), "hello\n");
     write(base.path().join("alpha/one.md"), "# One\n");
     write(base.path().join("file10.txt"), "ten\n");
@@ -57,7 +57,7 @@ fn tree() -> TempDir {
 /// A folder on another file system, or `None` after saying why there is none.
 fn other_device(base: &TempDir) -> Option<TempDir> {
     let shm = Path::new("/dev/shm");
-    let other = tempfile::Builder::new().prefix("scout-C1-").tempdir_in(shm);
+    let other = tempfile::Builder::new().prefix("scout-test-").tempdir_in(shm);
     let Ok(other) = other else {
         println!("skipped: /dev/shm isn't writable");
         return None;

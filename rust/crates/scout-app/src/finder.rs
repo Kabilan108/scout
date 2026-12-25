@@ -1,4 +1,4 @@
-//! Matching for `Ctrl-f`, off the UI thread and while the walk goes on. Owner: U1.
+//! Matching for `Ctrl-f`, off the UI thread and while the walk goes on.
 //! Qt source: updateFinderList in mainwindow.cpp.
 
 use std::ffi::OsString;

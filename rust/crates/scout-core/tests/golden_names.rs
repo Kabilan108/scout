@@ -1,4 +1,4 @@
-//! Names, matching, fuzzy scores and skipped folders against the Qt build's answers. Owner: C2.
+//! Names, matching, fuzzy scores and skipped folders against the Qt build's answers.
 
 use std::ffi::OsStr;
 use std::path::Path;

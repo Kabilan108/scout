@@ -1,4 +1,4 @@
-//! Bulk rename through an editor. Owner: U4. Qt source: bulkRename to finishBulkRename in mainwindow.cpp.
+//! Bulk rename through an editor. Qt source: bulkRename to finishBulkRename in mainwindow.cpp.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

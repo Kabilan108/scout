@@ -1,4 +1,4 @@
-//! Which-key, tasks, the key map sheet and the failure card. Owner: U2. Qt source: showWhichKey, handleOverlayKey, showTasks and showKeyMap in mainwindow.cpp; the cards in overlays.cpp.
+//! Which-key, tasks, the key map sheet and the failure card. Qt source: showWhichKey, handleOverlayKey, showTasks and showKeyMap in mainwindow.cpp; the cards in overlays.cpp.
 
 use std::cell::Cell;
 use std::rc::Rc;

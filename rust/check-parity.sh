@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# check-parity.sh [OWNER]: fails unless every Qt test (or every one of OWNER's) names
-# Rust tests that cargo would really run, or gives a reason. Entries look like
+# check-parity.sh: fails unless every Qt test names Rust tests that cargo would really
+# run, or gives a reason. CARGO names another cargo command. Entries look like
 # scout-core:fileops::tests::renames_never_replace, comma separated, or "n/a: reason".
 cd "$(dirname "$0")" || exit 1
-run=/vault/userdata/cache/scout-rune/run
-[ -x "$run" ] && cargo=("$run" mbx) || cargo=(cargo)
+read -ra cargo <<< "${CARGO:-cargo}"
 status=0 rows=0
 problem() { echo "$*"; status=1; }
 declare -A lists
@@ -17,18 +16,18 @@ runs() { # CRATE TEST
 }
 diff <(sed -n '/private slots:/,$p' ../tests/test_scout.cpp | grep -oP '^    void \K\w+(?=\(\) \{)' | grep -vE '^(init|cleanup)TestCase$' | sort) \
     <(grep -v '^#' parity.tsv | cut -f1 | sort) || problem "parity.tsv and tests/test_scout.cpp list different tests"
-while IFS=$'\t' read -r qt owner tests || [ -n "$qt" ]; do
-    [[ $qt == \#* || ( -n ${1:-} && $owner != "$1" ) ]] && continue
+while IFS=$'\t' read -r qt tests || [ -n "$qt" ]; do
+    [[ $qt == \#* ]] && continue
     rows=$((rows + 1))
     if [[ $tests == n/a:* ]]; then
         [[ ${tests#n/a:} =~ [a-z]{3} ]] || problem "$qt: n/a needs a reason"
         continue
     fi
     read -ra names <<< "${tests//,/ }"
-    [ ${#names[@]} -gt 0 ] || problem "unported: $qt ($owner)"
+    [ ${#names[@]} -gt 0 ] || problem "unported: $qt"
     for t in "${names[@]}"; do
         [[ $t == *:* ]] && runs "${t%%:*}" "${t#*:}" || problem "$qt: no such test: $t"
     done
 done < parity.tsv
-[ "$rows" -gt 0 ] || problem "no rows for ${1:-anyone}"
+[ "$rows" -gt 0 ] || problem "parity.tsv has no rows"
 exit $status

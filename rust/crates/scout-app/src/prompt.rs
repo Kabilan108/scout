@@ -1,4 +1,4 @@
-//! The input line and the card with a list under it: bars, palettes and questions. Owner: U1.
+//! The input line and the card with a list under it: bars, palettes and questions.
 //! Qt source: prompt.cpp, and openPrompt and confirm in mainwindow.cpp.
 
 use std::cell::Cell;

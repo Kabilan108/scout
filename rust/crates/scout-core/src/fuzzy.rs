@@ -1,4 +1,4 @@
-//! fzf-style matching. Owner: C2. Qt source: fuzzy.cpp.
+//! fzf-style matching. Qt source: fuzzy.cpp.
 
 use std::ops::Range;
 

@@ -1,4 +1,4 @@
-//! One listed file, and how it is described. Owner: C2. Qt source: dirmodel.cpp.
+//! One listed file, and how it is described. Qt source: dirmodel.cpp.
 
 use std::ffi::{OsStr, OsString};
 use std::io;

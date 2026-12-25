@@ -1,4 +1,4 @@
-//! Renaming many files as lines of text. Owner: C1. Qt source: bulkRenameLines to finishBulkRename and
+//! Renaming many files as lines of text. Qt source: bulkRenameLines to finishBulkRename and
 //! editorCommand in mainwindow.cpp.
 
 use std::ffi::{OsStr, OsString};
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn the_editor_comes_from_the_settings_the_environment_or_the_path() {
-        let programs = tempfile::Builder::new().prefix("scout-C1-").tempdir().unwrap();
+        let programs = tempfile::Builder::new().prefix("scout-test-").tempdir().unwrap();
         for (name, mode) in [("nvim", 0o644), ("nano", 0o755)] {
             std::fs::write(programs.path().join(name), "").unwrap();
             std::fs::set_permissions(programs.path().join(name), std::fs::Permissions::from_mode(mode)).unwrap();

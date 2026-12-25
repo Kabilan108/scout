@@ -1,4 +1,4 @@
-//! Walks a tree breadth first for `Ctrl-f`. Owner: C2. Qt source: finder.cpp.
+//! Walks a tree breadth first for `Ctrl-f`. Qt source: finder.cpp.
 
 use std::collections::VecDeque;
 use std::ffi::OsStr;

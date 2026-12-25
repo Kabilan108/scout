@@ -1,4 +1,4 @@
-//! scout.log, shared by every scout process. Owner: C7. Qt source: logging.cpp.
+//! scout.log, shared by every scout process. Qt source: logging.cpp.
 //!
 //! Every process appends whole lines with `O_APPEND`. Whichever notices that the file is full
 //! moves it aside under a lock on the old inode, and the others follow once they see that their
