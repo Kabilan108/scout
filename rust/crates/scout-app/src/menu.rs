@@ -79,17 +79,26 @@ impl List {
     }
 }
 
+/// What a menu was opened for. The rows under it can change while it is open.
+#[derive(Clone, Debug, Default)]
+pub struct Files {
+    /// The marked files, or the one clicked.
+    pub targets: Vec<PathBuf>,
+    pub clicked: Option<FileEntry>,
+}
+
 pub struct Open {
     /// Tells this menu from a later one when an answer comes from another thread.
     id: u64,
     /// The corner next to the pointer.
     pub at: (f32, f32),
+    files: Files,
     pub main: List,
     /// Open With's applications.
     pub apps: List,
     pub submenu: bool,
-    /// The pointer went to this row while the submenu was open, and when that counts.
-    leaving: Option<(usize, f64)>,
+    /// The pointer went to this row, or out of the menu, while the submenu was open, and when that counts.
+    leaving: Option<(Option<usize>, f64)>,
 }
 
 /// What an icon is drawn from: the file, its size in pixels and the color of single-tone ones.
@@ -110,6 +119,8 @@ pub struct Menu {
     pub layout: Cell<Layout>,
     /// `None` for one that can't be read.
     pub icons: HashMap<IconKey, Option<Pixels>>,
+    /// Set while a row's command runs.
+    pub(crate) acting: Option<Files>,
     opened: u64,
 }
 
@@ -198,6 +209,9 @@ impl Scout {
     pub fn open_menu(&mut self, row: Option<usize>, at: (f32, f32), tx: &mut Tx) {
         // The menu acts on the range as it was, whichever row it opens on.
         self.end_visual(tx);
+        // Half a key sequence, or keys that wait for a listing, would act behind the menu or after it.
+        self.cancel_pending_keys(tx);
+        self.typed_ahead.clear();
         tx.instant();
         if let Some(row) = row {
             self.set_cursor(row as i64, tx);
@@ -211,12 +225,13 @@ impl Scout {
         self.menu.opened += 1;
         let id = self.menu.opened;
         self.load_icons(&rows);
-        if let Some(entry) = entry.filter(|_| rows.iter().any(|r| r.does == Some(Does::OpensSubmenu))) {
+        if let Some(entry) = entry.clone().filter(|_| rows.iter().any(|r| r.does == Some(Does::OpensSubmenu))) {
             self.load_apps(id, entry);
         }
         let apps = List { rows: vec![other_app()], ..List::default() };
         let main = List { rows, ..List::default() };
-        self.menu.open = Some(Open { id, at, main, apps, submenu: false, leaving: None });
+        let files = Files { targets: self.targets(), clicked: entry };
+        self.menu.open = Some(Open { id, at, files, main, apps, submenu: false, leaving: None });
     }
 
     /// Finding out a file's type may read it, and the applications are hundreds of files.
@@ -376,10 +391,13 @@ impl Scout {
             self.open_submenu(false);
             return;
         }
+        let files = std::mem::take(&mut open.files);
         self.close_menu(tx);
         match does {
             Does::Command(line) => {
+                self.menu.acting = Some(files);
                 self.run_line(line, None, tx);
+                self.menu.acting = None;
             }
             Does::Action(name, paths) => self.run_action_on(&name, paths, tx),
             Does::App(id, paths) => {
@@ -393,7 +411,8 @@ impl Scout {
 
     pub(crate) fn menu_pointed(&mut self, part: Part, row: usize, tx: &mut Tx) {
         let Some(open) = &mut self.menu.open else { return };
-        if open.list(part).selected == Some(row) && open.leaving.is_none() {
+        let wanted = open.list(part).rows[row].enabled.then_some(row);
+        if open.list(part).selected == wanted && open.leaving.is_none() {
             tx.live_only();
             return;
         }
@@ -401,16 +420,15 @@ impl Scout {
         if part == Part::Main && open.submenu {
             if open.main.selected == Some(row) {
                 open.leaving = None;
-            } else if open.leaving.is_none_or(|(to, _)| to != row) {
+            } else if open.leaving.is_none_or(|(to, _)| to != Some(row)) {
                 let since = open.leaving.map_or(tx.clock() + PATIENCE, |(_, due)| due);
-                open.leaving = Some((row, since));
+                open.leaving = Some((Some(row), since));
                 tx.wake_at_key(LEAVING, since);
             }
             return;
         }
         open.leaving = None;
-        let enabled = open.list(part).rows[row].enabled;
-        open.list_mut(part).selected = enabled.then_some(row);
+        open.list_mut(part).selected = wanted;
         if part == Part::Main {
             self.open_submenu(false);
         }
@@ -420,18 +438,23 @@ impl Scout {
     pub(crate) fn menu_left(&mut self, part: Part, row: usize, tx: &mut Tx) {
         tx.instant();
         let Some(open) = &mut self.menu.open else { return };
-        let keeps = part == Part::Main && open.submenu;
-        if !keeps && open.list(part).selected == Some(row) {
+        if part == Part::Main && open.submenu {
+            // Entering another row, or the submenu, comes after this and says so.
+            if let Some((to, _)) = open.leaving.as_mut().filter(|(to, _)| *to == Some(row)) {
+                *to = None;
+            }
+        } else if open.list(part).selected == Some(row) {
             open.list_mut(part).selected = None;
         }
     }
 
     /// True when the submenu closed because the pointer stayed away.
-    pub(crate) fn poll_menu(&mut self, now: f64) -> bool {
+    pub(crate) fn poll_menu(&mut self, now: f64, tx: &mut Tx) -> bool {
         let Some(open) = &mut self.menu.open else { return false };
         let Some((row, _)) = open.leaving.filter(|(_, due)| now >= *due) else { return false };
+        tx.instant();
         open.close_submenu();
-        open.main.selected = open.main.rows[row].enabled.then_some(row);
+        open.main.selected = row.filter(|&row| open.main.rows[row].enabled);
         self.open_submenu(false);
         true
     }

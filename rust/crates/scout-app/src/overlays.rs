@@ -292,12 +292,14 @@ impl Scout {
     }
 
     pub(crate) fn on_focus(&mut self, focused: bool, tx: &mut Tx) {
+        let mut changed = self.window_activated(focused, tx);
         if !focused && self.keys.is_pending() {
             self.cancel_pending_keys(tx);
-        } else {
+            changed = true;
+        }
+        if !changed {
             tx.live_only();
         }
-        self.window_activated(focused, tx);
     }
 
     /// False when the view stays as it is.

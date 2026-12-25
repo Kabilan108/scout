@@ -138,7 +138,7 @@ impl Scout {
         let question = Question {
             title: format!("{}?", action.label),
             meta: count(paths.len(), "item"),
-            items: paths.iter().map(|p| self.item_about(p)).collect(),
+            items: self.items_about(&paths),
             body: String::new(),
             yes: "run".into(),
             accept: Rc::new(move |s, tx| s.start_action(action.clone(), paths.clone(), tx)),
@@ -198,17 +198,25 @@ impl Scout {
         self.say(Level::Success, format!("{label}: {} copied", if link { "link" } else { "output" }), tx);
     }
 
-    /// The window got or lost the keyboard.
-    pub(crate) fn window_activated(&mut self, active: bool, tx: &mut Tx) {
+    /// The window got or lost the keyboard. True if that changed what it shows.
+    pub(crate) fn window_activated(&mut self, active: bool, tx: &mut Tx) -> bool {
         self.programs.active = active;
-        if active && let Some((label, text)) = self.programs.waiting_copy.take() {
-            self.copy_action_output(&label, text, tx);
+        if !active {
+            let open = self.menu.open.is_some();
+            if open {
+                self.close_menu(tx);
+            }
+            return open;
         }
+        let Some((label, text)) = self.programs.waiting_copy.take() else { return false };
+        self.copy_action_output(&label, text, tx);
+        true
     }
 
     /// `T`
     pub(crate) fn open_terminal(&mut self, tx: &mut Tx) {
-        let Some(terminal) = desktop::terminal_program() else {
+        let path = std::env::var_os("PATH");
+        let Some(terminal) = desktop::terminal_program_from(self.places.terminal.as_deref(), path.as_deref()) else {
             self.error("no terminal found; set $TERMINAL", tx);
             return;
         };

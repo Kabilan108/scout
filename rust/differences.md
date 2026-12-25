@@ -225,6 +225,9 @@ File dialogs and the service (U6):
 - In a dialog too narrow for a useful piece of the hint, there is none.
 - A line separates a dialog's bar from the columns, since both have the same color on the left.
 - Closing a window of the service while it copies or deletes doesn't wait for that to stop. The service stays until it has.
+- The rows of the right-click menu act on the files it was opened on, even if another program took them away meanwhile. In the Qt build
+  Open, Copy, Cut, Rename, Move to Trash, Copy Path and Other Application take whatever is under the cursor by then.
+- Keys typed before a folder is listed are dropped when the menu opens. They would act behind it, or on the file it was opened on.
 - Keys typed right after changing folders wait until the new folder is listed, for a second at most. The Qt build applies them to
   the folder before.
 - After zooming, the list scrolls so that the cursor stays in sight.

@@ -115,7 +115,7 @@ impl Scout {
         let now = Situation {
             folder: &self.current.path,
             marks: &marks,
-            cursor: self.current.at_cursor(),
+            cursor: self.target_entry(),
             name,
             from_cursor,
             home: &self.places.home,

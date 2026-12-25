@@ -299,7 +299,7 @@ impl Scout {
         let moved = self.settle(tx);
         let released = self.release_held_keys(now, tx) | self.poll_keys(now, tx);
         let previewed = self.poll_preview(now, tx) | self.poll_properties();
-        self.expire_message(now) | self.poll_menu(now) | moved | released | overlays | previewed
+        self.expire_message(now) | self.poll_menu(now, tx) | self.poll_drag(now) | moved | released | overlays | previewed
     }
 
     pub(crate) fn watch(&self) {

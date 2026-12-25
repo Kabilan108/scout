@@ -368,12 +368,7 @@ impl Scout {
         let question = Question {
             title: "Delete permanently?".into(),
             meta: format!("{} · skips the trash", count(sources.len(), "item")),
-            items: sources
-                .iter()
-                .enumerate()
-                // The rest is only counted.
-                .map(|(i, path)| if i < SHOWN + 1 { self.item_about(path) } else { Item::default() })
-                .collect(),
+            items: self.items_about(&sources),
             body: String::new(),
             yes: "delete".into(),
             accept: Rc::new(move |s, tx| {
@@ -383,6 +378,12 @@ impl Scout {
             reject: Some(Rc::new(|s, tx| s.info("delete cancelled", tx))),
         };
         self.ask(question, tx);
+    }
+
+    /// The rows of a question. Those after the ones shown are only counted.
+    pub(crate) fn items_about(&self, paths: &[PathBuf]) -> Vec<Item> {
+        let paths = paths.iter().enumerate();
+        paths.map(|(i, path)| if i < SHOWN + 1 { self.item_about(path) } else { Item::default() }).collect()
     }
 
     /// A row of a question, which says where the file is unless it is here.
@@ -461,7 +462,7 @@ impl Scout {
         if name.is_empty() && self.marks.len() > 1 {
             return self.bulk_rename(tx);
         }
-        let Some(entry) = self.current.at_cursor() else { return };
+        let Some(entry) = self.target_entry() else { return };
         let from = entry.path.clone();
         if !name.is_empty() {
             self.rename_to(&from, &expand_home(name, &self.places.home), tx);

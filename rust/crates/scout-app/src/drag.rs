@@ -2,9 +2,8 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
-use rune::{DragItem, DragOperation, DragOperations, DropFeedback, El, Mods, Tx};
+use rune::{DragItem, DragOperation, DragOperations, DragOutcome, DropFeedback, El, Mods, Tx, WakeKey};
 use scout_core::clipboard::{ClipboardFiles, PLAIN, URI_LIST};
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry};
@@ -19,13 +18,15 @@ use crate::window::Scout;
 /// How far the pointer moves before a press becomes a drag.
 const THRESHOLD: f32 = 10.0;
 
-/// A drag's source can hear of its end before the window under it hears of the drop.
-const LATEST_DROP: Duration = Duration::from_secs(2);
+/// A drag leaves a window right before it drops there. Rows that moved in between would take the wrong drop.
+const LATEST_DROP: f64 = 0.25;
+const LEFT: WakeKey = WakeKey::new(51);
 
-/// The last drag of rows in any of this program's windows.
+/// The last drag of rows in any of this program's windows, until it is dropped.
 struct RowDrag {
     paths: Vec<PathBuf>,
-    ended: Option<Instant>,
+    /// The source can hear of the end before the window under the drag hears of the drop.
+    ended: bool,
 }
 
 thread_local! {
@@ -35,10 +36,7 @@ thread_local! {
 /// Whether these files come from rows of scout. A drop inside the window it began in counts for Rune as a
 /// drag of its own, so only the files tell.
 fn from_rows(files: &[PathBuf]) -> bool {
-    ROW_DRAG.with_borrow(|drag| {
-        let recent = |drag: &&RowDrag| drag.ended.is_none_or(|ended| ended.elapsed() < LATEST_DROP);
-        drag.as_ref().filter(recent).is_some_and(|drag| drag.paths == files)
-    })
+    ROW_DRAG.with_borrow(|drag| drag.as_ref().is_some_and(|drag| drag.paths == files))
 }
 
 #[derive(Default)]
@@ -46,9 +44,11 @@ pub struct Drag {
     /// The folder row that would take the drop.
     pub over: Option<(Slot, PathBuf)>,
     hovering: bool,
+    /// The drag left or ended, and at this time it won't drop here any more.
+    leaves: Option<f64>,
     /// Held in this window.
     pub(crate) mods: Mods,
-    /// Folders that changed while a drag hovered. Listing them then would move the rows under it.
+    /// Folders listed again while a drag hovered. Showing that would move the rows under it.
     changed: Vec<PathBuf>,
 }
 
@@ -113,45 +113,68 @@ impl Scout {
         }
     }
 
-    /// From the window: some drag came in, or it left or dropped.
-    pub(crate) fn file_drag(&mut self, inside: bool, _: &mut Tx) {
-        self.drag.hovering = inside;
-        if !inside {
-            self.drag_is_over();
+    /// From the window: some drag came in, or it left, also to drop.
+    pub(crate) fn file_drag(&mut self, inside: bool, tx: &mut Tx) {
+        if inside {
+            (self.drag.hovering, self.drag.leaves) = (true, None);
+            // What comes in after a drag ended is another one, whatever it carries.
+            ROW_DRAG.with_borrow_mut(|drag| drag.take_if(|drag| drag.ended));
+        } else {
+            self.drag_leaves(tx);
         }
     }
 
-    /// Lists what changed under the drag.
-    pub(crate) fn drag_is_over(&mut self) {
-        self.drag.hovering = false;
-        self.drag.over = None;
+    fn drag_leaves(&mut self, tx: &mut Tx) {
+        if self.drag.hovering {
+            let until = tx.clock() + LATEST_DROP;
+            self.drag.leaves = Some(until);
+            tx.wake_at_key(LEFT, until);
+        }
+    }
+
+    /// False: what it lists again redraws by itself.
+    pub(crate) fn poll_drag(&mut self, now: f64) -> bool {
+        if self.drag.leaves.is_some_and(|until| now >= until) {
+            self.no_drag();
+        }
+        false
+    }
+
+    /// Shows what changed under a drag that is over. A pointer press says so too, should the end of one get lost:
+    /// Wayland has none while something is dragged.
+    pub(crate) fn no_drag(&mut self) {
+        (self.drag.hovering, self.drag.leaves, self.drag.over) = (false, None, None);
         let changed = std::mem::take(&mut self.drag.changed);
         if !changed.is_empty() {
             self.folders_changed(&changed);
         }
     }
 
-    /// True if these have to wait for the drag to end.
-    pub(crate) fn hold_changes(&mut self, folders: &[PathBuf]) -> bool {
-        if self.drag.hovering {
-            let new = folders.iter().filter(|f| !self.drag.changed.contains(f)).cloned().collect::<Vec<_>>();
-            self.drag.changed.extend(new);
+    /// True if this folder's new rows have to wait for the drag to end.
+    pub(crate) fn waits_for_drag(&mut self, folder: &Path) -> bool {
+        if self.drag.hovering && !self.drag.changed.iter().any(|f| f == folder) {
+            self.drag.changed.push(folder.into());
         }
         self.drag.hovering
     }
 
     fn dropped(&mut self, files: &[PathBuf], into: &Path, tx: &mut Tx) {
         self.settle(tx);
-        self.drag.over = None;
         // The keys held at the release decide. What the compositor settled on can lag behind them.
         let kind = allowed(wanted(tx.drag_mods(), from_rows(files)), tx.drag_operations());
+        ROW_DRAG.set(None);
         self.start_transfer(kind, files.to_vec(), into, tx);
+        self.no_drag();
     }
 }
 
 /// Lets `source` be dragged out as the files `paths` gives.
 pub fn draggable(source: El, paths: impl Fn(&Scout) -> Vec<PathBuf> + 'static) -> El {
-    source.drag_out(move |s: &Scout| s.drag_item(&paths(s))).drag_threshold(THRESHOLD)
+    source
+        .drag_out(move |s: &Scout| s.drag_item(&paths(s)))
+        .drag_threshold(THRESHOLD)
+        .on_drag_start(|_: &mut Scout, _| ROW_DRAG.set(None))
+        .on_drag_end(|s: &mut Scout, _, tx| s.drag_leaves(tx))
 }
 
 /// A row, which takes the other marked files along if it is marked itself.
@@ -162,7 +185,7 @@ pub fn draggable_row(row: El, slot: Slot, path: &Path) -> El {
         .on_drag_start(move |s: &mut Scout, tx| {
             // The range stays as it was, whichever row the drag starts on.
             s.end_visual(tx);
-            ROW_DRAG.set(Some(RowDrag { paths: s.row_paths(&started), ended: None }));
+            ROW_DRAG.set(Some(RowDrag { paths: s.row_paths(&started), ended: false }));
             let name = started.file_name().filter(|_| slot == Slot::Current);
             let row = name.and_then(|name| s.current.row_of(name));
             if let Some(row) = row {
@@ -170,25 +193,30 @@ pub fn draggable_row(row: El, slot: Slot, path: &Path) -> El {
                 s.set_cursor(row as i64, tx);
             }
         })
-        .on_drag_end(|s: &mut Scout, _, _| {
+        .on_drag_end(|s: &mut Scout, outcome, tx| {
+            let dropped = !matches!(outcome, DragOutcome::NotAccepted | DragOutcome::Escaped | DragOutcome::Cancelled);
             ROW_DRAG.with_borrow_mut(|drag| {
-                if let Some(drag) = drag {
-                    drag.ended = Some(Instant::now());
-                }
+                *drag = drag.take().filter(|_| dropped).map(|drag| RowDrag { ended: true, ..drag });
             });
-            s.drag_is_over();
+            s.drag_leaves(tx);
         })
 }
 
 /// Lets `target` take files into the folder `into`.
 pub fn takes_drops(target: El, into: &Path) -> El {
-    let (into, itself) = (into.to_owned(), into.to_owned());
+    let (into, itself, refused) = (into.to_owned(), into.to_owned(), into.to_owned());
     target
         .on_drop_files(move |s: &mut Scout, files, tx| s.dropped(files, &into, tx))
         .accepts_drag(move |_: &Scout, files| !files.contains(&itself))
-        .drop_feedback(|_: &Scout, info| {
+        .drop_feedback(move |_: &Scout, info| {
+            // Rune asks also about what isn't accepted.
+            if info.paths().contains(&refused) {
+                return DropFeedback::none();
+            }
             let kind = allowed(wanted(info.mods(), from_rows(info.paths())), info.allowed());
-            DropFeedback::from(announced(kind))
+            // The keys can change what is wanted right before the drop. With only that accepted, the compositor's last
+            // choice would no longer fit, and Rune would refuse the drop.
+            DropFeedback::from(announced(kind)).accepts(info.allowed())
         })
 }
 

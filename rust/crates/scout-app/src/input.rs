@@ -58,7 +58,6 @@ pub fn token(event: &KeyEvent) -> Option<String> {
 
 impl Scout {
     pub(crate) fn on_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        self.drag_is_over();
         if self.menu.open.is_some() {
             self.menu_key(event, tx);
             return true;
