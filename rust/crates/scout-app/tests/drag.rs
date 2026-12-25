@@ -224,3 +224,18 @@ fn folders_are_not_listed_again_under_a_drag() {
     w.rt.drag_files_leave();
     w.until("the folder shows", |w| w.names().contains(&"aaa".into()));
 }
+
+#[test]
+fn the_preview_image_is_dragged_out() {
+    let mut w = window();
+    let image = w.path("home/zz.svg");
+    fs::write(&image, "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80'><path d='M0 0h80v80H0z'/></svg>").unwrap();
+    w.until("it is listed", |w| w.names().contains(&"zz.svg".into()));
+    w.keys("G");
+    w.until("the image shows", |w| w.rect("preview-image").is_some());
+    let [x, y, width, height] = w.rect("preview-image").unwrap();
+    assert_eq!(dragged(&mut w, (x + width / 2.0, y + height / 2.0)), [image.clone()]);
+    // Unlike a row, it copies in scout too.
+    let beta = w.row_at("beta");
+    assert_eq!(drop_at(&mut w, &[image], beta, Mods::NONE, BOTH).0, TaskKind::Copy);
+}

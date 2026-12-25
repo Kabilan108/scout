@@ -50,6 +50,15 @@ Each needs Tony's approval before the switch.
   Agda, Stan, log files, SRT and VTT subtitles, email, vCard and iCalendar, Debian control and changelog files.
 - Scripts with no telling name or type are highlighted by their `#!` line, which Qt doesn't look at.
 - Icons for actions follow a photo's EXIF orientation.
+- A previewed file that is written to, replaced or changes its permissions is shown again. Qt keeps showing what it first
+  read until the cursor leaves. The place a text was scrolled to and a PDF's page stay.
+- While a preview loads, the last one stays, for 0.15 seconds at most. Then the file's caption shows, or "reading archive…".
+  Qt shows those at once.
+- An image that was cut down for a small pane is drawn again when the pane or the display's scale grows. Qt stretches it.
+- Highlighting uses the theme's own colors, moved to where they can be read: comments are darker than Qt's on light themes
+  and lighter on dark ones.
+- `J` and `K` do nothing until the preview of the file under the cursor is there. Qt scrolls the one before.
+- Byte counts in the properties are grouped with commas in every locale.
 - The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
 - The right-click menu opens when the button is let go, where Qt opens it on the press.
 - The menu key and Shift-F10 open the menu under the cursor's row. In Qt they do nothing. In the menu j, k, h and l work

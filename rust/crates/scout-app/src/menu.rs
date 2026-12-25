@@ -162,6 +162,7 @@ impl Scout {
             "terminal" => ("terminal", "Open Terminal Here"),
             "toggle-hidden" if self.options.show_hidden => ("toggle-hidden", "Hide Hidden Files"),
             "toggle-hidden" => ("toggle-hidden", "Show Hidden Files"),
+            "properties" if self.shelf.is_open() => ("properties", "Hide Properties"),
             "properties" => ("properties", "Properties"),
             _ => return None,
         })

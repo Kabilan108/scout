@@ -7,13 +7,13 @@ commandLineSplitting	C3	scout-core:commands::tests::splits_command_lines
 clipboardEncoding	C4	scout-core:clipboard::tests::files_are_encoded_for_nautilus_and_dolphin
 desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
 fileOperations	C1	scout-core:fileops::tests::file_operations
-textPreviewsShowLineNumbers	U3	
-switchingHighlightedPreviewsIsSafe	U3	
+textPreviewsShowLineNumbers	U3	scout-app:text_previews_show_line_numbers
+switchingHighlightedPreviewsIsSafe	U3	scout-app:switching_highlighted_previews_shows_the_last
 pdfPreviewRendersWithoutWritingFiles	C5	scout-preview:tests::pdf_preview_renders_without_writing_files
 svgPreviewsFillThePane	C5	scout-preview:tests::svg_previews_fill_the_pane
-transparentImagesSitOnACheckerboard	U3	
-animatedGifsPlayWhilePreviewed	U3	
-pdfPreviewsTurnPagesWithJK	U3	
+transparentImagesSitOnACheckerboard	U3	scout-app:transparent_images_sit_on_a_checkerboard,scout-app:ui::preview::tests::the_checkerboard_differs_from_the_background
+animatedGifsPlayWhilePreviewed	U3	scout-app:animated_gifs_play_while_previewed
+pdfPreviewsTurnPagesWithJK	U3	scout-app:pdf_previews_turn_pages_with_j_and_k
 navigationAndPreview	APP	
 copyPasteRenameCreate	APP	scout-app:copy_paste_rename_create
 paletteMarksKeysFromConfig	U1	scout-app:keys_from_the_config_are_marked
@@ -31,7 +31,7 @@ filterTakesGlobs	U1	scout-app:the_filter_takes_globs
 searchBarCountsMatchesAndTakesGlobs	U1	scout-app:the_search_bar_counts_matches_and_takes_globs
 paletteMergesHelpAndRunsArguments	U1	scout-app:rows_hold_every_key_and_are_found_by_them, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it, scout-app:a_search_without_a_match_runs_nothing, scout-app:the_old_names_open_the_palette
 keyMapSheetFollowsTheBindings	U2	scout-app:key_map_sheet_follows_the_bindings, scout-app:the_key_map_scrolls_and_the_list_stays
-propertiesShelfFollowsTheCursor	U3	
+propertiesShelfFollowsTheCursor	U3	scout-app:properties_shelf_follows_the_cursor
 tabsShowEvenWhenThereIsOne	U4	
 crossDeviceMoveCopiesThenRemoves	C1	scout-core:fileops::tests::cross_device_move_copies_then_removes
 unreadableFolderCopyCleansUp	C1	scout-core:fileops::tests::unreadable_folder_copy_cleans_up

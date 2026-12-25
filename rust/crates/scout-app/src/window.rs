@@ -22,8 +22,10 @@ use crate::look::Look;
 use crate::menu::Menu;
 use crate::overlays::Overlays;
 use crate::palette::Work;
+use crate::preview::Pane;
 use crate::programs::Programs;
 use crate::prompt::Prompt;
+use crate::properties::Shelf;
 use crate::search::Search;
 use crate::status::Message;
 use crate::ui;
@@ -95,6 +97,10 @@ pub struct Scout {
     /// The keys that ran the current command, for the log.
     pub(crate) trigger: String,
     pub message: Option<Message>,
+
+    // The preview pane and the properties shelf.
+    pub preview: Pane,
+    pub shelf: Shelf,
 
     // Which-key, tasks, the key map and the failure card.
     pub overlays: Overlays,
@@ -194,6 +200,8 @@ impl Scout {
             loading_config: false,
             trigger: String::new(),
             message: None,
+            preview: Pane::new(handle.clone()),
+            shelf: Shelf::default(),
             overlays: Overlays::with_tasks(task_hooks()),
             files: Files::default(),
             undo_stack,
@@ -225,7 +233,8 @@ impl Scout {
         let overlays = self.poll_overlays(now, tx);
         let moved = self.settle(tx);
         let released = self.release_held_keys(now, tx);
-        self.expire_message(now) | self.poll_menu(now) | moved | released | overlays
+        let previewed = self.poll_preview(now, tx) | self.poll_properties();
+        self.expire_message(now) | self.poll_menu(now) | moved | released | overlays | previewed
     }
 
     pub(crate) fn watch(&self) {
@@ -247,13 +256,14 @@ impl Scout {
         self.files.stop();
     }
 
-    /// Every folder on screen is listed and nothing waits to be applied.
+    /// Every folder on screen is listed, the preview is of the file under the cursor, and nothing waits to be applied.
     pub fn is_idle(&self) -> bool {
         let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded;
         ready(&self.parent)
             && ready(&self.current)
             && ready(&self.inside)
             && self.pending_moves == 0
+            && self.preview.is_idle()
             && self.work.is_done()
             && self.files.is_idle()
     }

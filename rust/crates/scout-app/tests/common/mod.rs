@@ -79,6 +79,25 @@ impl Window {
         self.settle();
     }
 
+    /// Draws until it is so.
+    pub fn wait_for(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done(self) {
+            assert!(Instant::now() < deadline, "never happened: {what}");
+            std::thread::sleep(Duration::from_millis(2));
+            self.frame();
+        }
+    }
+
+    /// Goes to a file as the palette's `cd` does.
+    pub fn go(&mut self, below: &str) {
+        let path = self.path(below);
+        self.rt.update(move |s, tx| {
+            s.cd(&path, None, true, tx);
+        });
+        self.settle();
+    }
+
     pub fn under_cursor(&self) -> String {
         self.rt.state.current.at_cursor().map(|e| e.name.to_string_lossy().into_owned()).unwrap_or_default()
     }

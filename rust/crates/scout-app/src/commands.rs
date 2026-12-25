@@ -68,7 +68,7 @@ impl Scout {
                 self.apply(Setting::Hidden(None), tx);
                 self.info(if self.options.show_hidden { "showing hidden files" } else { "hiding hidden files" }, tx);
             }
-            Id::TogglePreview => self.show_preview = !self.show_preview,
+            Id::TogglePreview => self.apply(Setting::Preview(None), tx),
             Id::Sort => match parse_sort(args) {
                 Ok(setting) => self.apply(setting, tx),
                 Err(problem) => self.error(problem, tx),

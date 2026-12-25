@@ -168,6 +168,10 @@ fn enter_runs_the_row_and_the_next_keys_go_to_what_it_opened() {
     assert!(!is_open(&w) && w.rt.state.options.show_hidden);
     assert!(menu_on(&mut w, "file1.txt").contains(&"Hide Hidden Files".into()));
 
+    w.press(Key::Escape, Mods::NONE);
+    w.run("properties");
+    assert!(menu_on(&mut w, "file1.txt").contains(&"Hide Properties".into()));
+
     // An action that asks first, answered in the same frame.
     w.press(Key::Escape, Mods::NONE);
     w.run("action nas NAS --confirm scout-no-such-program");
