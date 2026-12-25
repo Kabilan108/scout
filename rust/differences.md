@@ -96,6 +96,8 @@ Tony decides on the first section before the switch. The others are for referenc
   only after a drag.
 - Copying or cutting text in a prompt drops files that were cut or copied before, as copying in another program does.
 - In a prompt, Alt with a letter or digit types nothing.
+- Alt is not seen on a keyboard whose layout has no Alt key, as `wtype` makes: `wtype -M alt -k Return` is a plain Enter.
+  Rune looks for the key in the layout.
 - `map` works with an emoji as a key.
 - Lists on cards scroll with a touchpad. The key card shows its longest label whole. A hint wider than its card is cut.
 - Equal finder results keep the order they were found in.

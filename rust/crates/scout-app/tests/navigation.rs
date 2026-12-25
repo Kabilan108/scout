@@ -157,3 +157,14 @@ fn a_folder_comes_back_scrolled_to_its_cursor_and_no_further() {
     w.keys("H");
     assert_eq!((w.under_cursor(), w.rt.state.current.viewport.offset.get()), ("299".into(), from_above));
 }
+
+#[test]
+fn the_header_shortens_home() {
+    let mut w = Window::open(tree(), "home/alpha/deep");
+    let folder = |w: &Window| w.texts_in("path")[0].0.clone();
+    assert_eq!(folder(&w), "~/alpha/deep/");
+    w.keys("gh");
+    assert_eq!(folder(&w), "~/");
+    w.keys("h");
+    assert_eq!(folder(&w), format!("{}/", w.root.path().display()));
+}

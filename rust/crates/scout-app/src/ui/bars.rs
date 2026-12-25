@@ -12,7 +12,7 @@ use crate::window::Scout;
 
 pub fn header(s: &Scout) -> El {
     let p = s.look.palette();
-    let mut folder = s.current.path.display().to_string();
+    let mut folder = s.tilde(&s.current.path);
     if !folder.ends_with('/') {
         folder.push('/');
     }
