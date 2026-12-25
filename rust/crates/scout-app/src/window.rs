@@ -11,8 +11,11 @@ use scout_core::listing::{FolderWatcher, ViewOptions};
 use scout_core::marks::Marks;
 use scout_core::state::StateFile;
 
+use crate::drag::Drag;
 use crate::folder::Folder;
 use crate::look::Look;
+use crate::menu::Menu;
+use crate::programs::Programs;
 use crate::prompt::Prompt;
 use crate::status::Message;
 use crate::ui;
@@ -81,6 +84,11 @@ pub struct Scout {
     // Prompts
     pub prompt: Option<Prompt>,
 
+    // The right-click menu, actions and dragging
+    pub menu: Menu,
+    pub programs: Programs,
+    pub drag: Drag,
+
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     pub(crate) closing: Option<String>,
@@ -100,7 +108,14 @@ pub fn app(places: Places, start: &Path) -> App<Scout> {
     let handle = app.handle();
     let start = start.to_owned();
     handle.update(move |s, tx| s.start(&start, tx));
-    app.with_state(Scout::new(places, handle)).on_close(Scout::on_close)
+    app.with_state(Scout::new(places, handle))
+        .on_close(Scout::on_close)
+        .on_focus(Scout::window_activated)
+        .on_modifiers(|s, mods, tx| {
+            s.drag.mods = mods;
+            tx.live_only();
+        })
+        .on_file_drag(Scout::file_drag)
 }
 
 pub fn default_keymap(downloads: &Path) -> KeyMap {
@@ -143,6 +158,9 @@ impl Scout {
             trigger: String::new(),
             message: None,
             prompt: None,
+            menu: Menu::default(),
+            programs: Programs::default(),
+            drag: Drag::default(),
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,
@@ -159,7 +177,7 @@ impl Scout {
 
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let moved = self.settle(tx);
-        self.expire_message(now) | moved
+        self.expire_message(now) | self.poll_menu(now) | moved
     }
 
     pub(crate) fn watch(&self) {

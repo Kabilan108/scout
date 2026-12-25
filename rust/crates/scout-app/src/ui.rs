@@ -3,12 +3,15 @@
 pub mod bars;
 pub mod card;
 pub mod columns;
+pub mod drag;
 pub mod icon;
+pub mod menu;
 pub mod prompt;
 
 use rune::{Cx, El, col, el, row};
 
 use crate::look::color;
+use crate::menu::Layout;
 use crate::navigation::Slot;
 use crate::window::Scout;
 
@@ -21,7 +24,7 @@ fn column_width(index: usize, window: f32) -> f32 {
 
 pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
     let p = s.look.palette();
-    let (width, _) = cx.window_size();
+    let (width, height) = cx.window_size();
     let rule = || el().w(1.0).h_full().fill(color(p.overlay));
     let parent = columns::column(s, Slot::Parent, p.mantle).w(column_width(0, width) - 1.0);
     let current = columns::column(s, Slot::Current, p.base);
@@ -34,6 +37,11 @@ pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
     } else {
         columns.child(current.grow(1.0))
     };
+    let left = column_width(0, width);
+    let right = if s.show_preview { left + column_width(1, width) - 1.0 } else { width };
+    let top = s.look.bar_height();
+    let current = [left, top, right - left, height - top - s.look.bar_height()];
+    s.menu.layout.set(Layout { window: (width, height), scale: cx.env().scale, current });
     col()
         .w_full()
         .h_full()
@@ -43,4 +51,5 @@ pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
         .children(prompt::bar(s))
         .child(bars::status(s))
         .children(prompt::overlay(s, cx).into_iter().flatten())
+        .children(menu::menu(s))
 }

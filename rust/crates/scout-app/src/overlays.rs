@@ -5,6 +5,9 @@ use rune::Tx;
 use crate::window::Scout;
 
 impl Scout {
+    pub fn show_failure(&mut self, title: &str, meta: &str, _output: &[u8], tx: &mut Tx) {
+        self.error(format!("{title} ({meta})"), tx);
+    }
     /// `w`
     pub(crate) fn show_tasks(&mut self, tx: &mut Tx) {
         self.unported("tasks", tx);

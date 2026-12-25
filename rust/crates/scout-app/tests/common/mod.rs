@@ -113,6 +113,42 @@ impl Window {
         self.settle();
     }
 
+    pub fn right_click(&mut self, x: f32, y: f32) {
+        self.rt.pointer_move(x, y);
+        self.rt.secondary_down(x, y);
+        self.rt.secondary_up(x, y);
+        self.settle();
+    }
+
+    pub fn run(&mut self, line: &str) {
+        self.rt.update(|s, tx| {
+            s.run_line(line, None, tx);
+        });
+        self.settle();
+    }
+
+    /// The middle of a row of the middle column.
+    pub fn row_at(&self, name: &str) -> (f32, f32) {
+        let row = self.names().iter().position(|n| n == name).unwrap_or_else(|| panic!("no row {name}"));
+        let [x, y, w, _] = self.rect("current");
+        let height = self.rt.state.look.row_height();
+        (x + w / 2.0, y + (row as f32 + 0.5) * height - self.rt.state.current.viewport.offset.get())
+    }
+
+    pub fn message(&self) -> &str {
+        self.rt.state.message.as_ref().map_or("", |m| m.text.as_str())
+    }
+
+    /// Draws until it happens.
+    pub fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(self) {
+            assert!(Instant::now() < deadline, "never happened: {what} (message: {})", self.message());
+            std::thread::sleep(Duration::from_millis(2));
+            self.frame();
+        }
+    }
+
     pub fn click_on(&mut self, key: &str) {
         let [x, y, w, h] = self.rect(key);
         self.click(x + w / 2.0, y + h / 2.0);

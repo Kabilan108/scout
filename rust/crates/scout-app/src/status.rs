@@ -92,6 +92,9 @@ impl Scout {
         if !self.current.filter().is_empty() {
             right.push((format!("filter: {}", self.current.filter()), p.subtext));
         }
+        if let Some(actions) = self.programs.status() {
+            right.push((actions, p.yellow));
+        }
         if self.keys.is_pending() {
             right.push((self.keys.pending_display(), p.yellow));
         }
