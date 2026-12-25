@@ -13,6 +13,7 @@ use scout_core::state::StateFile;
 
 use crate::folder::Folder;
 use crate::look::Look;
+use crate::overlays::Overlays;
 use crate::preview::Pane;
 use crate::properties::Shelf;
 use crate::status::Message;
@@ -75,6 +76,8 @@ pub struct Scout {
     pub marks: Marks,
     pub keys: KeyMap,
     pub default_keys: KeyMap,
+    /// Bindings made while it is read count as the user's own in the key map.
+    pub(crate) loading_config: bool,
     /// The keys that ran the current command, for the log.
     pub(crate) trigger: String,
     pub message: Option<Message>,
@@ -82,6 +85,9 @@ pub struct Scout {
     // The preview pane and the properties shelf.
     pub preview: Pane,
     pub shelf: Shelf,
+
+    // Which-key, tasks, the key map and the failure card.
+    pub overlays: Overlays,
 
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
@@ -102,7 +108,7 @@ pub fn app(places: Places, start: &Path) -> App<Scout> {
     let handle = app.handle();
     let start = start.to_owned();
     handle.update(move |s, tx| s.start(&start, tx));
-    app.with_state(Scout::new(places, handle)).on_close(Scout::on_close)
+    app.with_state(Scout::new(places, handle)).on_close(Scout::on_close).on_focus(Scout::on_focus)
 }
 
 pub fn default_keymap(downloads: &Path) -> KeyMap {
@@ -142,10 +148,12 @@ impl Scout {
             marks: Marks::default(),
             default_keys: keys.clone(),
             keys,
+            loading_config: false,
             trigger: String::new(),
             message: None,
             preview: Pane::new(handle.clone()),
             shelf: Shelf::default(),
+            overlays: Overlays::default(),
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,
@@ -161,9 +169,10 @@ impl Scout {
     }
 
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let overlays = self.poll_overlays(now, tx);
         let moved = self.settle(tx);
         let previewed = self.poll_preview(now, tx) | self.poll_properties();
-        self.expire_message(now) | moved | previewed
+        self.expire_message(now) | moved | overlays | previewed
     }
 
     pub(crate) fn watch(&self) {

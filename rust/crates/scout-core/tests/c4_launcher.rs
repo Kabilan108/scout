@@ -139,12 +139,24 @@ fn finished_programs_leave_no_zombies() {
     });
 }
 
+#[allow(unsafe_code)]
+fn block_a_signal() {
+    // SAFETY: all zeros is an empty set, which outlives the calls.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigaddset(&mut set, libc::SIGUSR2);
+        assert_eq!(libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()), 0);
+    }
+}
+
 /// Not a test: stands in for scout in those that start it, because they kill it, give it other
 /// signals or look at its output.
 #[test]
 #[ignore = "started by other tests"]
 fn scout_stand_in() {
     let Some(folder) = std::env::var_os("SCOUT_STAND_IN").map(PathBuf::from) else { return };
+    launcher::prepare_process().unwrap();
+    block_a_signal();
     let program = folder.join("program").into();
     let answer = |name: &str| folder.join(name).into();
     launcher::start_detached(&program, &[answer("detached")], &folder, None).unwrap();
@@ -209,11 +221,11 @@ fn programs_get_the_file_limit_scout_started_with() {
     use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
     let _alone = alone();
     let started_with = getrlimit(Resource::Nofile);
-    launcher::remember_file_limit();
+    launcher::prepare_process().unwrap();
     let raised = started_with.current.map(|soft| if Some(soft) == started_with.maximum { soft - 1 } else { soft + 1 });
     setrlimit(Resource::Nofile, Rlimit { current: raised, ..started_with }).unwrap();
     // A later call changes nothing.
-    launcher::remember_file_limit();
+    launcher::prepare_process().unwrap();
     let expected = started_with.current.map_or("unlimited".into(), |soft| soft.to_string());
     both_ways("ulimit -S -n\n", |how, limit| assert_eq!(String::from_utf8(limit).unwrap().trim(), expected, "{how}"));
     setrlimit(Resource::Nofile, started_with).unwrap();

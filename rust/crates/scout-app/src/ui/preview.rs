@@ -210,12 +210,8 @@ fn code(s: &Scout, shown: &Text) -> El {
         .virtual_rows_version(shown.version)
         .virtual_row_heights(move |_: &Scout, _| height)
         .virtual_row_heights_version(height.to_bits());
-    let viewport = col()
-        .key(shown.key())
-        .scroll_xy()
-        .on_scroll_offset(move |at: ScrollPos| scrolled.set(&at))
-        .on_wheel(wheel)
-        .child(lines);
+    let viewport =
+        col().key(shown.key()).scroll_xy().on_scroll_offset(move |at: ScrollPos| scrolled.set(&at)).on_wheel(wheel).child(lines);
     let thumb = color(look.palette().overlay);
     let bar = ScrollBarStyle::native(thumb, thumb).inside().always_visible().webkit_parts(8.0, 1.0, 0.0).min_thumb(24.0);
     if !shown.has_long_lines {
@@ -257,11 +253,8 @@ fn code_line(s: &Scout, shown: &Text, i: usize, gutter: f32, cells: Cells) -> El
         let rest = &words[start..];
         let end = start + rest.char_indices().nth(PIECE).map_or(rest.len(), |(end, _)| end);
         let part = &words[start..end];
-        let width = if cells.fixed && part.is_ascii() {
-            cells.width * part.len() as f32
-        } else {
-            rune::text::advance(part, look.font())
-        };
+        let width =
+            if cells.fixed && part.is_ascii() { cells.width * part.len() as f32 } else { rune::text::advance(part, look.font()) };
         if at + width > from {
             line = line.child(piece(part, start, tokens, look).absolute(at, 0.0));
         }
@@ -296,7 +289,7 @@ fn wheel(s: &mut Scout, event: WheelEvent, tx: &mut Tx) -> bool {
     let Shown::Text(shown) = &s.preview.shown else { return false };
     let sideways = event.mods.shift || event.mods.alt;
     let (across, down) = if sideways { (across + down, 0.0) } else { (across, down) };
-    let (x, y) = shown.scrolled(-across * WHEEL_ACROSS, -down * WHEEL_LINES * s.look.line_height(), &s.look);
+    let (x, y) = shown.scrolled(-across * WHEEL_ACROSS, -down * WHEEL_LINES, &s.look);
     tx.scroll_to_instant(shown.key(), x, y);
     tx.live_only();
     true

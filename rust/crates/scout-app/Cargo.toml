@@ -17,6 +17,7 @@ rune.workspace = true
 rune-kit.workspace = true
 # At the revision of `rune` itself.
 rune-fs-watch = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rustix = { version = "1.1.5", features = ["process"] }
 scout-core.workspace = true
 scout-preview.workspace = true
 scout-service.workspace = true

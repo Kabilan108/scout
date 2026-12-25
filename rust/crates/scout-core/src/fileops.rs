@@ -1,11 +1,37 @@
 //! Copy, move, trash, delete and restore. Owner: C1. Qt source: fileops.cpp.
 //! This is where user data can be lost: see "Invariants" in CLAUDE.md.
 
+mod across;
+mod copy;
+mod metadata;
+mod queue;
+mod remove;
+mod rename;
+mod run;
+mod staging;
+mod sys;
+#[cfg(test)]
+mod tests;
+mod trash;
+mod walk;
+
 use std::ffi::{OsStr, OsString};
-use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use crate::{Cancel, display_name};
+use run::{Host, Run};
+
+pub use rename::{create, rename_all, rename_no_replace};
+pub(crate) use sys::Stat;
+pub(crate) use trash::clean;
+pub use trash::{home_trash, trash_info_path, trash_original_path};
+
+const INSIDE_ITSELF: &str = "cannot put a folder inside itself";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskKind {
@@ -46,6 +72,68 @@ pub enum Job {
     },
 }
 
+impl Job {
+    pub fn kind(&self) -> TaskKind {
+        match self {
+            Job::Copy { .. } => TaskKind::Copy,
+            Job::Move { .. } => TaskKind::Move,
+            Job::Link { .. } => TaskKind::Link,
+            Job::Trash { .. } => TaskKind::Trash,
+            Job::Delete { .. } => TaskKind::Delete,
+            Job::Restore { .. } => TaskKind::Restore,
+        }
+    }
+
+    pub fn sources(&self) -> Vec<&Path> {
+        match self {
+            Job::Copy { sources, .. }
+            | Job::Move { sources, .. }
+            | Job::Link { sources, .. }
+            | Job::Trash { sources, .. }
+            | Job::Delete { sources } => sources.iter().map(PathBuf::as_path).collect(),
+            Job::Restore { moves } => moves.iter().map(|(from, _)| from.as_path()).collect(),
+        }
+    }
+
+    /// "notes.md" or "3 items"
+    pub(crate) fn what(&self) -> String {
+        match self.sources()[..] {
+            [source] => base_name(source),
+            ref sources => format!("{} items", sources.len()),
+        }
+    }
+
+    /// Restores trashed items to where they came from.
+    pub fn restore_trashed(paths: &[PathBuf]) -> Result<Self, String> {
+        let mut moves = Vec::new();
+        let mut not_trashed = Vec::new();
+        for path in paths {
+            match trash_original_path(path) {
+                Some(original) => moves.push((path.clone(), original)),
+                None => not_trashed.push(base_name(path)),
+            }
+        }
+        match (moves.is_empty(), not_trashed.is_empty()) {
+            (false, _) => Ok(Job::Restore { moves }),
+            (true, true) => Err("nothing to restore".into()),
+            (true, false) => Err(format!("not in the trash: {}", not_trashed.join(", "))),
+        }
+    }
+}
+
+impl TaskKind {
+    pub(crate) fn done(self) -> &'static str {
+        match self {
+            TaskKind::Copy => "copied",
+            TaskKind::Move => "moved",
+            TaskKind::Link => "linked",
+            TaskKind::Trash => "trashed",
+            TaskKind::Delete => "deleted",
+            TaskKind::Restore => "restored",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TaskState {
     #[default]
@@ -62,6 +150,7 @@ pub struct Progress {
     pub done_bytes: u64,
     pub total_items: usize,
     pub done_items: usize,
+    /// The path being worked on, or "writing to the disk…".
     pub current: String,
     pub errors: Vec<String>,
     /// Where copied, moved, linked and restored items ended up.
@@ -77,44 +166,156 @@ pub struct TaskId(pub u64);
 /// A running or finished job. Clones watch the same one.
 #[derive(Clone)]
 pub struct Task {
-    inner: Arc<Job>,
+    inner: Arc<Shared>,
+}
+
+struct Shared {
+    id: TaskId,
+    job: Job,
+    cancel: Cancel,
+    progress: Mutex<Progress>,
+    ended: Condvar,
+}
+
+impl Shared {
+    fn progress(&self) -> MutexGuard<'_, Progress> {
+        self.progress.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Task {
-    /// Starts `job` on its own thread. `changed` is called from it, at most every 100 ms while
-    /// running and once more after the last change.
-    pub fn start(_job: Job, _changed: impl Fn() + Send + Sync + 'static) -> Self {
-        todo!("C1")
+    /// Starts `job` on its own thread. At most two run at once, and never two that work on the same files;
+    /// the others wait their turn. `changed` is called from that thread, about every 100 ms while there are
+    /// changes, and once more after the last one.
+    pub fn start(job: Job, changed: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::start_on(Host::default(), job, changed)
     }
+
+    fn start_on(host: Host, job: Job, changed: impl Fn() + Send + Sync + 'static) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = TaskId(NEXT.fetch_add(1, Ordering::Relaxed));
+        let progress = Progress { total_items: job.sources().len(), ..Progress::default() };
+        let inner =
+            Arc::new(Shared { id, job, cancel: Cancel::default(), progress: Mutex::new(progress), ended: Condvar::new() });
+        let mut turn = queue::Turn::queue(id, &inner.job);
+        let changed = Arc::new(changed);
+        let work = {
+            let (shared, changed) = (Arc::clone(&inner), Arc::clone(&changed));
+            move || {
+                let mut panicked = false;
+                if turn.wait(&shared.job, &shared.cancel) {
+                    let run = Run::new(&shared, host, &*changed);
+                    panicked = catch_unwind(AssertUnwindSafe(|| run.job(&shared.job))).is_err();
+                }
+                drop(turn);
+                shared.end(panicked.then(|| "scout failed unexpectedly; see scout.log".to_owned()));
+                changed();
+            }
+        };
+        if let Err(error) = std::thread::Builder::new().name("scout-task".into()).spawn(work) {
+            inner.end(Some(format!("could not start: {}", crate::os_message(&error))));
+            changed();
+        }
+        Self { inner }
+    }
+
     pub fn id(&self) -> TaskId {
-        todo!("C1")
+        self.inner.id
     }
     pub fn job(&self) -> &Job {
-        &self.inner
+        &self.inner.job
     }
     pub fn kind(&self) -> TaskKind {
-        todo!("C1")
+        self.job().kind()
     }
     /// "Copying 3 items to folder"
     pub fn title(&self) -> String {
-        todo!("C1")
+        let title = format!("{} {}", self.verb(), self.job().what());
+        match self.job() {
+            Job::Copy { into, .. } | Job::Move { into, .. } | Job::Link { into, .. } => {
+                format!("{title} to {}", base_name(into))
+            }
+            Job::Trash { .. } | Job::Delete { .. } | Job::Restore { .. } => title,
+        }
     }
     pub fn verb(&self) -> &'static str {
-        todo!("C1")
+        match self.kind() {
+            TaskKind::Copy => "Copying",
+            TaskKind::Move => "Moving",
+            TaskKind::Link => "Linking",
+            TaskKind::Trash => "Trashing",
+            TaskKind::Delete => "Deleting",
+            TaskKind::Restore => "Restoring",
+        }
     }
     pub fn progress(&self) -> Progress {
-        todo!("C1")
+        self.inner.progress().clone()
     }
     pub fn fraction(&self) -> f64 {
-        todo!("C1")
+        let p = self.inner.progress();
+        if p.state != TaskState::Running {
+            1.0
+        } else if p.total_bytes > 0 {
+            (p.done_bytes as f64 / p.total_bytes as f64).clamp(0.0, 1.0)
+        } else if p.total_items > 0 {
+            p.done_items as f64 / p.total_items as f64
+        } else {
+            0.0
+        }
+    }
+    /// What the status bar says once it has ended; empty while running.
+    pub fn summary(&self) -> String {
+        let p = self.inner.progress();
+        let verb = self.verb().to_lowercase();
+        match p.state {
+            TaskState::Running => String::new(),
+            TaskState::Done => {
+                let count = self.job().sources().len();
+                format!("{} {count} item{}", self.kind().done(), if count == 1 { "" } else { "s" })
+            }
+            TaskState::Failed => {
+                let more = match p.errors.len() {
+                    0 | 1 => String::new(),
+                    n => format!(" (+{} more, see tasks: w)", n - 1),
+                };
+                format!("{verb} failed: {}{more}", p.errors.first().map_or("", String::as_str))
+            }
+            TaskState::Cancelled => format!("{verb} cancelled"),
+        }
     }
     pub fn cancel(&self) {
-        todo!("C1")
+        self.inner.cancel.cancel();
+        queue::wake();
     }
     /// Blocks until it ends, or returns `None` after `limit`. Quitting must not hang on a dead network mount.
-    pub fn wait(&self, _limit: std::time::Duration) -> Option<Progress> {
-        todo!("C1")
+    pub fn wait(&self, limit: Duration) -> Option<Progress> {
+        let running = |p: &mut Progress| p.state == TaskState::Running;
+        let waited = self.inner.ended.wait_timeout_while(self.inner.progress(), limit, running);
+        let progress = waited.unwrap_or_else(PoisonError::into_inner).0;
+        (progress.state != TaskState::Running).then(|| progress.clone())
     }
+}
+
+impl Shared {
+    fn end(&self, problem: Option<String>) {
+        let mut p = self.progress();
+        p.errors.extend(problem);
+        p.current.clear();
+        p.state = if self.cancel.is_cancelled() {
+            TaskState::Cancelled
+        } else if p.errors.is_empty() {
+            TaskState::Done
+        } else {
+            TaskState::Failed
+        };
+        drop(p);
+        self.ended.notify_all();
+    }
+}
+
+/// The last part of a path, for messages.
+pub(crate) fn base_name(path: &Path) -> String {
+    path.file_name().map(display_name).unwrap_or_default()
 }
 
 /// First free "name", "name (2)", ... in `folder`.
@@ -142,30 +343,17 @@ fn split_extension(name: &[u8]) -> (&[u8], &[u8]) {
         _ => (name, b""),
     }
 }
-/// Fails with `AlreadyExists` instead of replacing.
-pub fn rename_no_replace(_from: &Path, _to: &Path) -> io::Result<()> {
-    todo!("C1")
-}
 /// `target` is `source` or below it, with symlinks in `target` resolved: copying `source` there would copy it into itself.
-pub fn is_same_or_inside(_target: &Path, _source: &Path) -> bool {
-    todo!("C1")
-}
-/// Where a file in a trash (`<trash>/files/<name>`) came from.
-pub fn trash_original_path(_trashed: &Path) -> Option<PathBuf> {
-    todo!("C1")
-}
-/// $XDG_DATA_HOME/Trash
-pub fn home_trash() -> PathBuf {
-    todo!("C1")
-}
-
-/// Renames every pair, staging so that swaps and cycles work. Never replaces a path that isn't
-/// itself being renamed away. Returns the applied pairs and the problems.
-pub fn rename_all(_renames: &[(PathBuf, PathBuf)]) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
-    todo!("C1")
-}
-/// Creates a file or a folder, and its missing parents. Fails with `AlreadyExists` for anything already
-/// there, a dangling symlink included.
-pub fn create(_path: &Path, _folder: bool) -> io::Result<()> {
-    todo!("C1")
+pub fn is_same_or_inside(target: &Path, source: &Path) -> bool {
+    if target.starts_with(source) {
+        return true;
+    }
+    // Copying or moving a symlink never touches what it points to.
+    if !source.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return false;
+    }
+    match (target.canonicalize(), source.canonicalize()) {
+        (Ok(target), Ok(source)) => target.starts_with(source),
+        _ => false,
+    }
 }

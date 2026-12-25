@@ -111,7 +111,9 @@ fn font_bytes(family: Family) -> Option<Arc<[u8]>> {
         .find(|files| !files.is_empty())?;
     let upright = |path: &&std::path::PathBuf| {
         let name = path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
-        !["bold", "italic", "oblique", "light", "thin", "black", "medium", "heavy", "condensed", "emoji"].iter().any(|style| name.contains(style))
+        !["bold", "italic", "oblique", "light", "thin", "black", "medium", "heavy", "condensed", "emoji"]
+            .iter()
+            .any(|style| name.contains(style))
     };
     let path = files.iter().find(upright).or(files.first())?;
     let bytes: Arc<[u8]> = fs::read(path).ok()?.into();

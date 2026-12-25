@@ -153,8 +153,7 @@ impl Scout {
         match &self.shelf.targets {
             None => false,
             Some(Targets::Marked(paths)) => {
-                paths.len() == self.marks.len()
-                    && self.marks.iter().zip(paths).all(|(a, b)| a.as_os_str() == b.as_os_str())
+                paths.len() == self.marks.len() && self.marks.iter().zip(paths).all(|(a, b)| a.as_os_str() == b.as_os_str())
             }
             Some(_) if self.marks.len() > 1 => false,
             Some(Targets::One(path)) => self.current.at_cursor().is_some_and(|e| e.path == *path),
@@ -177,11 +176,7 @@ fn show_total(content: &mut Content, total: &Total) {
     if let Some(children) = total.children {
         content.set("Contains", count(children, "item"));
     }
-    let size = if total.done {
-        size_with_bytes(total.bytes)
-    } else {
-        format!("counting… {} so far", human_size(total.bytes))
-    };
+    let size = if total.done { size_with_bytes(total.bytes) } else { format!("counting… {} so far", human_size(total.bytes)) };
     content.set("Total size", size);
 }
 
@@ -218,7 +213,8 @@ fn describe(paths: &[PathBuf], home: &Path) -> (Content, bool) {
         let rows = vec![("Total size", "counting…".into()), ("Where", place)];
         return (Content { title: count(paths.len(), "item"), meta: "marked".into(), rows }, true);
     };
-    let gone = |_| FileEntry { name: path.file_name().unwrap_or_default().to_owned(), path: path.clone(), ..FileEntry::default() };
+    let gone =
+        |_| FileEntry { name: path.file_name().unwrap_or_default().to_owned(), path: path.clone(), ..FileEntry::default() };
     let entry = FileEntry::stat(path).unwrap_or_else(gone);
     let kind = mime::for_path(path).comment;
     let mut rows = if entry.is_dir {

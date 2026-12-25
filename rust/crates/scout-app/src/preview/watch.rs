@@ -34,8 +34,7 @@ impl FileWatch {
             }
             let (sender, paths) = channel();
             let handle = self.handle.clone();
-            let started =
-                std::thread::Builder::new().name("preview-watcher".into()).spawn(move || watch(&paths, &handle));
+            let started = std::thread::Builder::new().name("preview-watcher".into()).spawn(move || watch(&paths, &handle));
             if let Err(e) = started {
                 logging::warning(&format!("can't watch the previewed file: {e}"));
                 return;

@@ -67,5 +67,61 @@ kill -CONT "$SCOUT_PID"
 FAILED=0
 quit_scout
 expect fail "a window that never opens" launch sleep 3
+SCOUT_PID=
+
+# What an independent reviewer got past an earlier version.
+liar() { { echo "#!$BASH"; cat; } > "$RUN/$1"; chmod +x "$RUN/$1"; }
+quits() { # LIAR: a whole run that only quitting can find fault with
+    launch "$RUN/$1" --no-config "$FILES"
+    quit_scout
+}
+liar honest <<< "'$BIN' \"\$@\""
+liar exits-42 <<< "'$BIN' \"\$@\"; exit 42"
+liar crashes-and-rotates <<EOF
+'$BIN' "\$@"
+cd "\$XDG_STATE_HOME/scout"
+echo "2026-01-01 00:00:00.000 [1] F crash: signal 11 (SIGSEGV), backtrace follows" >> scout.log
+mv scout.log scout.log.1
+echo "2026-01-01 00:00:00.000 [1] I exit status 0" > scout.log
+EOF
+expect pass "a clean exit" quits honest
+expect fail "an exit status of 42" quits exits-42
+expect fail "a crash that rotation moved away" quits crashes-and-rotates
+launch "$BIN" --no-config "$FILES"
+expect fail "a lost key after Escape" keys v -k Escape -k F9
+keys --any -k Escape
+expect fail "a lost key before one that works" keys -k F9 j
+expect fail "a tab in the text" keys $'a\tb'
+quit_scout
+
+no_session() {
+    [[ $XDG_RUNTIME_DIR == "$RUN"/* || $XDG_RUNTIME_DIR == /tmp/scout-harness.* ]] || fail "runtime folder $XDG_RUNTIME_DIR"
+    [ ! -e "${DBUS_SESSION_BUS_ADDRESS#unix:path=}" ] || fail "bus $DBUS_SESSION_BUS_ADDRESS"
+    [ -z "${NIRI_SOCKET:-}${DISPLAY:-}${WAYLAND_SOCKET:-}" ] || fail "a compositor's socket"
+}
+expect pass "nothing leads to the caller's session" no_session
+
+# A service that dies after its first dialog, which D-Bus starts again.
+if [ -n "${SCOUT_INSTALLED:-}" ]; then
+    mkdir -p "$RUN/prefix/bin"
+    ln -sfn "$(realpath "$(dirname "$SCOUT_INSTALLED")/../share")" "$RUN/prefix/share"
+    rm -f "${RUN:?}/died"
+    liar prefix/bin/scout <<EOF
+if [ -e "$RUN/died" ]; then exec '$SCOUT_INSTALLED' "\$@"; fi
+'$SCOUT_INSTALLED' "\$@" &
+until grep -q "file chooser accepted" "\$XDG_STATE_HOME/scout/scout.log"; do sleep 0.1; done
+sleep 0.3
+touch "$RUN/died"
+kill -SEGV \$!
+wait
+EOF
+    dies() {
+        SCOUT_HARNESS_DIR=$HARNESS/dies "$HARNESS_SOURCE/portal-e2e.sh" "$RUN/prefix/bin/scout" 2>&1 | grep -E "FAIL:|crash:" >&2
+        [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
+    }
+    expect fail "a service that crashes between dialogs" dies
+else
+    echo "skipped: a service that crashes between dialogs; set SCOUT_INSTALLED to an installed scout"
+fi
 [ "$WRONG" = 0 ] && echo "selftest: OK" || echo "selftest: FAILED"
 exit "$WRONG"

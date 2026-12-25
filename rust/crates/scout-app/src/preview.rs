@@ -268,7 +268,7 @@ impl Scout {
             changed |= self.update_preview(true, tx);
         }
         if self.preview.resized.rings(now, tx) && self.preview_is_current() && self.preview.wants_larger_image() {
-            self.load_again(None, tx);
+            self.load_again(None);
         }
         if self.preview.slow.rings(now, tx) {
             changed |= self.show_waiting();
@@ -302,34 +302,27 @@ impl Scout {
             // Images are loaded for the pane's size, known once a frame has been laid out.
             self.preview.follow.set(tx.clock() + DELAY, tx);
         } else if !self.is_shown(&entry.path) {
-            self.load(entry, 1, None, None, tx);
+            self.load(entry, 1, None, None);
             self.preview.slow.set(tx.clock() + SLOW, tx);
         } else if again && !matches!(self.preview.shown, Shown::Folder) {
-            self.load_again(Some(entry), tx);
+            self.load_again(Some(entry));
         }
         shelf
     }
 
     /// Loads the file shown once more: for a larger pane, or, given its listed entry, in case it changed.
-    fn load_again(&mut self, listed: Option<FileEntry>, tx: &mut Tx) {
+    fn load_again(&mut self, listed: Option<FileEntry>) {
         let pdf = self.preview.pdf();
         let page = pdf.map_or(1, |pdf| pdf.page);
         let known = (self.preview.entry.clone(), self.preview.stamp);
         match listed {
-            Some(entry) => self.load(entry, page, None, Some(known), tx),
-            None => self.load(known.0, page, pdf.and_then(|pdf| pdf.pages), None, tx),
+            Some(entry) => self.load(entry, page, None, Some(known)),
+            None => self.load(known.0, page, pdf.and_then(|pdf| pdf.pages), None),
         }
     }
 
     /// `known` is what the file was when last loaded: if it still is, nothing happens.
-    fn load(
-        &mut self,
-        entry: FileEntry,
-        page: u32,
-        pages: Option<u32>,
-        known: Option<(FileEntry, Option<Stamp>)>,
-        _tx: &mut Tx,
-    ) {
+    fn load(&mut self, entry: FileEntry, page: u32, pages: Option<u32>, known: Option<(FileEntry, Option<Stamp>)>) {
         self.preview.cancel();
         self.preview.last_id += 1;
         let (id, cancel) = (self.preview.last_id, Cancel::default());
@@ -387,7 +380,7 @@ impl Scout {
                 let old = if same { old } else { Shown::Nothing };
                 let shown = self.shown(preview, old);
                 self.replace_shown(shown, entry, stamp);
-                self.turn_back(tx);
+                self.turn_back();
             }
         }
         true
@@ -479,16 +472,16 @@ impl Scout {
                 tx.scroll_to_instant(ui::columns::key(Slot::Inside), 0.0, y);
             }
             Shown::Text(text) => {
-                let (x, y) = text.scrolled(0.0, by as f32 * STEP * self.look.line_height(), &self.look);
+                let (x, y) = text.scrolled(0.0, by as f32 * STEP, &self.look);
                 tx.scroll_to_instant(text.key(), x, y);
             }
-            Shown::Image(_) => self.turn_page(by, tx),
+            Shown::Image(_) => self.turn_page(by),
             Shown::Nothing | Shown::Waiting { .. } | Shown::Info { .. } => {}
         }
     }
 
     /// Stops at the first and last page. Pages turned past before they were drawn are skipped.
-    fn turn_page(&mut self, by: i64, tx: &mut Tx) {
+    fn turn_page(&mut self, by: i64) {
         let Some(Pdf { page, pages: Some(pages) }) = self.preview.pdf() else { return };
         let to = i64::from(page).saturating_add(by).clamp(1, i64::from(pages)) as u32;
         if to == page {
@@ -499,15 +492,15 @@ impl Scout {
             image.pdf = Some(Pdf { page: to, pages: Some(pages) });
             image.caption = format!("{} · page {to} of {pages}", caption(&entry));
         }
-        self.load(entry, to, Some(pages), None, tx);
+        self.load(entry, to, Some(pages), None);
     }
 
     /// A PDF that changed on disk may have lost the page that was shown.
-    fn turn_back(&mut self, tx: &mut Tx) {
+    fn turn_back(&mut self) {
         if let Some(Pdf { page, pages: Some(pages) }) = self.preview.pdf()
             && page > pages
         {
-            self.turn_page(0, tx);
+            self.turn_page(0);
         }
     }
 

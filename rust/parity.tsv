@@ -6,7 +6,7 @@ naturalSortAndSizes	C2	scout-core:listing::tests::natural_order, scout-core:entr
 commandLineSplitting	C3	scout-core:commands::tests::splits_command_lines
 clipboardEncoding	C4	scout-core:clipboard::tests::files_are_encoded_for_nautilus_and_dolphin
 desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
-fileOperations	C1	
+fileOperations	C1	scout-core:fileops::tests::file_operations
 textPreviewsShowLineNumbers	U3	scout-app:text_previews_show_line_numbers
 switchingHighlightedPreviewsIsSafe	U3	scout-app:switching_highlighted_previews_shows_the_last
 pdfPreviewRendersWithoutWritingFiles	C5	scout-preview:tests::pdf_preview_renders_without_writing_files
@@ -20,36 +20,36 @@ paletteMarksKeysFromConfig	U1
 filterFindAndCommands	U1	
 themeSwitchRepaintsColumns	APP	
 textMeetsContrastInEveryTheme	C3	scout-core:theme::tests::text_meets_contrast_in_every_theme
-deleteNeverFollowsSymlinks	C1	
-symlinkAliasCannotCopyIntoItself	C1	
-renamesNeverReplace	C1	
-failedCopyLeavesNothingBehind	C1	
+deleteNeverFollowsSymlinks	C1	scout-core:fileops::tests::delete_never_follows_symlinks, scout-core:fileops::tests::faults::delete_is_not_redirected_by_a_swapped_folder
+symlinkAliasCannotCopyIntoItself	C1	scout-core:fileops::tests::symlink_alias_cannot_copy_into_itself
+renamesNeverReplace	C1	scout-core:fileops::tests::renames_never_replace
+failedCopyLeavesNothingBehind	C1	scout-core:fileops::tests::failed_copy_leaves_nothing_behind
 mimeRemovalOnlyAffectsLowerLevels	C4	scout-core:desktop::tests::removals_only_affect_lower_lists
 filterKeepsRememberedCursor	APP	
 nameMatcherTakesSubstringsAndGlobs	C2	scout-core:matcher::tests::takes_substrings_and_globs
 filterTakesGlobs	U1	
 searchBarCountsMatchesAndTakesGlobs	U1	
 paletteMergesHelpAndRunsArguments	U1	
-keyMapSheetFollowsTheBindings	U2	
+keyMapSheetFollowsTheBindings	U2	scout-app:key_map_sheet_follows_the_bindings, scout-app:the_key_map_scrolls_and_the_list_stays
 propertiesShelfFollowsTheCursor	U3	scout-app:properties_shelf_follows_the_cursor
 tabsShowEvenWhenThereIsOne	U4	
-crossDeviceMoveCopiesThenRemoves	C1	
-unreadableFolderCopyCleansUp	C1	
+crossDeviceMoveCopiesThenRemoves	C1	scout-core:fileops::tests::cross_device_move_copies_then_removes
+unreadableFolderCopyCleansUp	C1	scout-core:fileops::tests::unreadable_folder_copy_cleans_up
 dropCopiesIntoFolder	U5	
 tabsKeepTheirOwnPlace	U4	
-whichKeySkipsCountsAndFitsSmallWindows	U2	
+whichKeySkipsCountsAndFitsSmallWindows	U2	scout-app:which_key_skips_counts_and_fits_small_windows, scout-app:which_key_waits_then_follows_the_keys
 visualModeMarksARange	U4	
 visualModeSurvivesRandomUse	U4	
-undoTrashMoveRenameAndCopy	C1	
-undoDoesNotReplaceANewFile	C1	
-restoreFromTrashFolder	C1	
-renameAllHandlesSwapsAndRefusesCollisions	C1	
+undoTrashMoveRenameAndCopy	C1	scout-core:undo::tests::undo_trash_move_rename_and_copy
+undoDoesNotReplaceANewFile	C1	scout-core:undo::tests::undo_does_not_replace_a_new_file
+restoreFromTrashFolder	C1	scout-core:fileops::tests::trashing::restore_from_trash_folder
+renameAllHandlesSwapsAndRefusesCollisions	C1	scout-core:fileops::tests::rename_all_handles_swaps_and_refuses_collisions
 bulkRenameThroughEditor	U4	
 bulkRenameRunsEditorInTerminal	U4	
-crossDeviceMoveKeepsLateArrivals	C1	
-undoLeavesReplacedFilesAlone	C1	
-bulkRenameKeepsCarriageReturnNames	C1	
-crossDeviceMoveJudgesHardLinksByName	C1	
+crossDeviceMoveKeepsLateArrivals	C1	scout-core:fileops::tests::faults::cross_device_move_keeps_late_arrivals
+undoLeavesReplacedFilesAlone	C1	scout-core:undo::tests::undo_leaves_replaced_files_alone
+bulkRenameKeepsCarriageReturnNames	C1	scout-core:bulk_rename::tests::bulk_rename_keeps_carriage_return_names
+crossDeviceMoveJudgesHardLinksByName	C1	scout-core:fileops::tests::cross_device_move_judges_hard_links_by_name
 chooserOpenSaveAndFolders	U6	
 portalOptionsAndResults	C6	scout-service:portal::tests::options_and_results, scout-core:chooser::tests::filters_match_qt, scout-service:options_and_results_on_the_wire, scout-service:cancelled_withdrawn_and_dropped_dialogs
 goKeysAndRemovedBindings	APP	
@@ -64,7 +64,8 @@ contextMenuFollowsTheConfig	U5
 actionIconsKeepTheirColors	C5	scout-preview:tests::action_icons_keep_their_colors
 actionsRunOnTheSelection	U5	
 actionOutputIsCopied	U5	
-failedActionsShowACard	U2	
+# U5 adds app tests to the next row: a failing action and one whose program is missing show the card. Those listed only call show_failure.
+failedActionsShowACard	U2	scout-app:a_failure_shows_until_dismissed, scout-app:long_failures_wrap_and_keep_their_end, scout-core:launcher::tests::a_failure_keeps_its_last_words
 # U5 adds an app test to the next row: a real window, closed while its action runs. The one listed only drops a stand-in.
 actionsOutliveTheirWindow	C4	scout-core:actions_outlive_their_window
 logWritesLinesAndRotates	C7	scout-core:lines_are_written_and_the_file_rotates

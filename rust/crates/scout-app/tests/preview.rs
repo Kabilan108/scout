@@ -76,11 +76,12 @@ fn center_is(w: &Window, color: [u8; 3]) -> bool {
 }
 
 fn caption(w: &Window) -> String {
-    w.texts("caption").pop().map(|(text, _)| text).unwrap_or_default()
+    let caption = w.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("caption"));
+    caption.and_then(|e| e.text).unwrap_or_default()
 }
 
 fn words(w: &Window) -> Vec<String> {
-    w.texts("preview").into_iter().map(|(text, _)| text).collect()
+    w.texts_in("preview").into_iter().map(|(text, _)| text).collect()
 }
 
 fn type_keys(w: &mut Window, keys: &str) {
@@ -98,9 +99,9 @@ fn text_previews_show_line_numbers() {
     assert!(hex[0].starts_with("00000000  00 01 02 ff fe "), "{hex:?}");
     w.go("home/notes.md");
     assert_eq!(words(&w)[0], "1");
-    w.command("set line-numbers false");
+    w.run("set line-numbers false");
     assert_eq!(words(&w), ["# Notes", "    tabbed"]);
-    w.command("set line-numbers toggle");
+    w.run("set line-numbers toggle");
     assert_eq!(words(&w)[0], "1");
 }
 
@@ -168,23 +169,23 @@ fn animated_gifs_play_while_previewed() {
     let root = tree();
     fs::write(root.path().join("home/two.gif"), GIF).unwrap();
     let mut w = Window::open(root, "home/two.gif");
-    w.wait("it plays", |w| w.rt.state.preview.is_animating());
+    w.wait_for("it plays", |w| w.rt.state.preview.is_animating());
     assert!(caption(&w).ends_with(" · 2 frames"), "{}", caption(&w));
     for color in [RED, BLUE, RED, BLUE] {
-        w.wait("the next frame", |w| center_is(w, color));
+        w.wait_for("the next frame", |w| center_is(w, color));
     }
 
-    w.command("set preview false");
+    w.run("set preview false");
     assert!(!w.rt.state.preview.is_animating() && w.rect("preview").is_none());
-    w.command("set preview true");
-    w.wait("it plays again", |w| w.rt.state.preview.is_animating());
+    w.run("set preview true");
+    w.wait_for("it plays again", |w| w.rt.state.preview.is_animating());
 
     w.rt.set_live_visible(false);
     w.frame();
     assert!(!w.rt.state.preview.is_animating(), "nobody sees a hidden window");
     w.rt.set_live_visible(true);
     w.frame();
-    w.wait("it plays once the window is back", |w| w.rt.state.preview.is_animating());
+    w.wait_for("it plays once the window is back", |w| w.rt.state.preview.is_animating());
 
     w.go("home/notes.md");
     assert!(!w.rt.state.preview.is_animating());
@@ -230,7 +231,7 @@ fn pdf_previews_turn_pages_with_j_and_k() {
     w.keys("2J");
     assert!(center_is(&w, BLUE));
     pdf(&w.path("home/doc.pdf"), &[GREEN]);
-    w.wait("the shorter file", |w| page(w) == Some((1, Some(1))) && center_is(w, GREEN));
+    w.wait_for("the shorter file", |w| page(w) == Some((1, Some(1))) && center_is(w, GREEN));
 }
 
 #[test]
@@ -243,7 +244,7 @@ fn j_k_and_the_wheel_scroll_text() {
     let line = w.rt.state.look.line_height();
     // The number of the first line that isn't scrolled out.
     let top = |w: &Window| {
-        let numbers = w.texts("preview").into_iter().filter(|(_, at)| at[1] >= y - 0.5);
+        let numbers = w.texts_in("preview").into_iter().filter(|(_, at)| at[1] >= y - 0.5);
         numbers.filter_map(|(text, _)| text.parse::<u32>().ok()).min().unwrap()
     };
     assert_eq!(top(&w), 1);
@@ -253,6 +254,8 @@ fn j_k_and_the_wheel_scroll_text() {
     assert_eq!(top(&w), 41);
     w.keys("JK2K");
     assert_eq!(top(&w), 21);
+    let whole = |w: &Window| w.texts_in("preview").iter().any(|(_, at)| (at[1] - y).abs() < 0.5);
+    assert!(whole(&w), "a whole line is at the top");
     w.keys("9K");
     assert_eq!(top(&w), 1);
     let notch = |w: &mut Window, ticks: f32, mods: Mods| {
@@ -267,16 +270,17 @@ fn j_k_and_the_wheel_scroll_text() {
     assert_eq!(top(&w), 17, "keys go on from where the wheel stopped");
 
     // Sideways the text moves and the numbers stay.
-    let place = |w: &Window, found: &dyn Fn(&str) -> bool| w.texts("preview").into_iter().find(|(t, _)| found(t)).unwrap().1[0];
+    let place =
+        |w: &Window, found: &dyn Fn(&str) -> bool| w.texts_in("preview").into_iter().find(|(t, _)| found(t)).unwrap().1[0];
     let (number, text) = (place(&w, &|t| t == "20"), place(&w, &|t| t.starts_with("line 20 ")));
     notch(&mut w, -1.0, Mods { alt: true, ..Mods::NONE });
     assert_eq!(place(&w, &|t| t == "20"), number);
     assert_eq!(place(&w, &|t| t.starts_with("line 20 ")), text - 60.0);
 
     w.keys("999J");
-    let last = w.texts("preview").into_iter().find(|(t, _)| t == "500").expect("the last line").1;
+    let last = w.texts_in("preview").into_iter().find(|(t, _)| t == "500").expect("the last line").1;
     assert!(last[1] < y + height && last[1] + 3.0 * line > y + height, "{last:?}");
-    let drawn = w.texts("preview").len();
+    let drawn = w.texts_in("preview").len();
     assert!(drawn < 400, "only lines near the view are laid out, not {drawn}");
 }
 
@@ -293,7 +297,7 @@ fn a_very_long_line_is_drawn_in_parts() {
         // Five notches of 60 points.
         w.rt.wheel_event(WheelEvent::new(-120.0, 0.0).at(x + 200.0, y + 10.0).ticks(Some(0.0)).ticks_x(Some(-5.0)));
         w.frame();
-        let mut parts: Vec<_> = w.texts("preview").into_iter().filter(|(t, _)| t.len() > 5).collect();
+        let mut parts: Vec<_> = w.texts_in("preview").into_iter().filter(|(t, _)| t.len() > 5).collect();
         parts.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
         // The parts follow each other in place and in words, and leave no hole in view.
         let (first, last) = (parts.first().unwrap().1, parts.last().unwrap().1);
@@ -329,7 +333,7 @@ fn moving_on_drops_the_old_load_and_keeps_the_old_preview() {
 #[test]
 fn folders_and_files_replace_each_other_without_a_gap() {
     let mut w = Window::open(tree(), "home");
-    let folder = |w: &Window| w.texts("inside").iter().any(|(t, _)| t == "one.txt");
+    let folder = |w: &Window| w.texts_in("inside").iter().any(|(t, _)| t == "one.txt");
     assert!(folder(&w));
     type_keys(&mut w, "G");
     for _ in 0..500 {
@@ -395,16 +399,16 @@ fn a_file_that_changes_is_shown_again() {
     w.keys("J");
     // Long enough for the file's own watch to start.
     let now = std::time::Instant::now();
-    w.wait("the watch", |_| now.elapsed().as_millis() > 600);
+    w.wait_for("the watch", |_| now.elapsed().as_millis() > 600);
     fs::write(w.path("home/log.txt"), lines.replace("line", "LINE")).unwrap();
-    w.wait("a write in place", |w| words(w).iter().any(|t| t == "LINE 12"));
+    w.wait_for("a write in place", |w| words(w).iter().any(|t| t == "LINE 12"));
     let top = w.rect("preview").unwrap()[1];
-    assert!(!w.texts("preview").iter().any(|(t, at)| t == "LINE 2" && at[1] >= top), "it stays where it was scrolled to");
+    assert!(!w.texts_in("preview").iter().any(|(t, at)| t == "LINE 2" && at[1] >= top), "it stays where it was scrolled to");
     fs::write(w.path("home/new"), "replaced").unwrap();
     fs::rename(w.path("home/new"), w.path("home/log.txt")).unwrap();
-    w.wait("a file put in its place", |w| words(w).iter().any(|t| t == "replaced"));
+    w.wait_for("a file put in its place", |w| words(w).iter().any(|t| t == "replaced"));
     fs::write(w.path("home/log.txt"), "").unwrap();
-    w.wait("an emptied file", |w| words(w).iter().any(|t| t == "empty file"));
+    w.wait_for("an emptied file", |w| words(w).iter().any(|t| t == "empty file"));
 }
 
 #[test]
@@ -415,7 +419,7 @@ fn images_are_drawn_again_for_a_larger_pane() {
     let mut w = Window::open(root, "home/big.png");
     let before = image(&w).unwrap().size().0;
     w.rt.set_viewport((1200.0, 720.0), 2.0);
-    w.wait("a sharper image", |w| image(w).unwrap().size().0 > before * 3 / 2);
+    w.wait_for("a sharper image", |w| image(w).unwrap().size().0 > before * 3 / 2);
     let sharp = image(&w).unwrap().id();
     w.rt.set_viewport((900.0, 600.0), 2.0);
     for _ in 0..30 {

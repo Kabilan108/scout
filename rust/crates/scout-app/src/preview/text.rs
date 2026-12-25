@@ -83,11 +83,16 @@ impl Text {
         self.lines.len().max(1).ilog10().max(2) as usize + 1
     }
 
-    /// Moves by so many points, no further than the text goes, and gives the new offset.
-    pub fn scrolled(&self, dx: f32, dy: f32, look: &Look) -> (f32, f32) {
+    /// Moves by so many points across and lines down, no further than the text goes, and gives the new offset.
+    /// Whole lines leave a whole line at the top.
+    pub fn scrolled(&self, across: f32, down: f32, look: &Look) -> (f32, f32) {
         let ([x, y], [_, height]) = (self.scrolled.offset.get(), self.scrolled.view.get());
-        let last = (self.lines.len() as f32 * look.line_height() + 2.0 * MARGIN - height).max(0.0);
-        let to = [(x + dx).max(0.0), (y + dy).clamp(0.0, last)];
+        let line = look.line_height();
+        let last = (self.lines.len() as f32 * line + 2.0 * MARGIN - height).max(0.0);
+        let to = y + down * line;
+        let to = if down != 0.0 && down.fract() == 0.0 { ((to - MARGIN) / line).round() * line + MARGIN } else { to };
+        // The margin above the first line shows with it.
+        let to = [(x + across).max(0.0), if to <= MARGIN { 0.0 } else { to.min(last) }];
         self.scrolled.offset.set(to);
         (to[0], to[1])
     }
@@ -152,8 +157,10 @@ mod tests {
 
     #[test]
     fn tabs_reach_the_next_stop_and_colors_stay_on_their_words() {
-        let (line, tokens) =
-            tidied("\tif\tx\u{b}é\t;", &[(1, Token::Plain), (2, Token::Keyword), (2, Token::Plain), (4, Token::String), (1, Token::Operator)]);
+        let (line, tokens) = tidied(
+            "\tif\tx\u{b}é\t;",
+            &[(1, Token::Plain), (2, Token::Keyword), (2, Token::Plain), (4, Token::String), (1, Token::Operator)],
+        );
         assert_eq!(line, "    if  x é ;");
         let mut at = 0;
         let words: Vec<_> = tokens

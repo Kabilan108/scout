@@ -1,14 +1,17 @@
 {
-  "about": "w opens the tasks, x and c do nothing without any; Alt-Enter opens the properties",
+  "about": "w opens the tasks, x and c do nothing without any; Alt-Enter opens the properties, which Esc or Alt-Enter closes",
   "open": "files",
   "steps": [
     "w",
     {"keys": "x", "same": true},
-    {"keys": "j", "same": true},
+    {"keys": "c", "same": true},
     "<Esc>",
-    {"keys": "<A-CR>", "same": true},
+    "<A-CR>",
     "j",
-    {"keys": "<Esc>", "same": true},
-    "j"
+    "<Esc>",
+    "<A-CR>",
+    "l",
+    "<A-CR>",
+    {"keys": "<Esc>", "same": true}
   ]
 }

@@ -103,3 +103,26 @@ fn a_missing_folder_says_so() {
     assert_eq!(w.rt.state.message.as_ref().unwrap().text, "no such directory: ~/nope");
     w.frame();
 }
+
+#[test]
+fn a_listing_that_says_nothing_new_changes_nothing() {
+    let mut w = Window::open(tree(), "home");
+    let before = w.rt.state.current.version;
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(400);
+    while std::time::Instant::now() < until {
+        w.frame();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(w.rt.state.current.version, before);
+}
+
+#[test]
+fn bindings_from_the_config_are_the_users_own() {
+    let root = tree();
+    fs::write(root.path().join("config/scout.conf"), "map gw cd ~/alpha\n").unwrap();
+    let mut w = Window::open(root, "home");
+    let binding = w.rt.state.keys.binding("gw").unwrap();
+    assert_eq!((binding.description.as_str(), binding.from_config), ("cd ~/alpha", true));
+    w.keys("gw");
+    assert_eq!(w.rt.state.current.path, w.path("home/alpha"));
+}

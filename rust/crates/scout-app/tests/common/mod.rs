@@ -12,6 +12,9 @@ pub struct Window {
     pub root: tempfile::TempDir,
 }
 
+/// Seconds between frames.
+const FRAME: f64 = 0.016;
+
 pub fn root() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     for folder in ["home", "state", "config"] {
@@ -47,7 +50,7 @@ impl Window {
     }
 
     pub fn frame(&mut self) {
-        self.rt.frame(0.016);
+        self.rt.frame(FRAME);
     }
 
     /// Draws until every folder is listed.
@@ -77,7 +80,7 @@ impl Window {
     }
 
     /// Draws until it is so.
-    pub fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+    pub fn wait_for(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while !done(self) {
             assert!(Instant::now() < deadline, "never happened: {what}");
@@ -95,30 +98,56 @@ impl Window {
         self.settle();
     }
 
-    pub fn command(&mut self, line: &str) {
-        self.rt.update(|s, tx| {
-            s.run_line(line, None, tx);
-        });
-        self.settle();
-    }
-
-    /// The texts drawn inside the element with this key, top to bottom, and where they are.
-    pub fn texts(&self, key: &str) -> Vec<(String, [f32; 4])> {
-        let inside = format!("{key}/");
-        let elements = self.rt.elements();
-        let found = elements.into_iter().filter(|e| e.path.contains(&inside) || e.path.ends_with(key));
-        found.filter_map(|e| Some((e.text?, e.rect))).collect()
-    }
-
-    pub fn rect(&self, key: &str) -> Option<[f32; 4]> {
-        self.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
-    }
-
     pub fn under_cursor(&self) -> String {
         self.rt.state.current.at_cursor().map(|e| e.name.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
     pub fn names(&self) -> Vec<String> {
         self.rt.state.current.rows().map(|e| e.name.to_string_lossy().into_owned()).collect()
+    }
+
+    /// Lets time pass, a frame at a time.
+    pub fn wait(&mut self, seconds: f64) {
+        for _ in 0..(seconds / FRAME).ceil() as usize {
+            self.frame();
+        }
+    }
+
+    pub fn run(&mut self, line: &str) {
+        self.rt.update(|s, tx| {
+            s.run_line(line, None, tx);
+        });
+        self.settle();
+    }
+
+    pub fn resize(&mut self, width: f32, height: f32) {
+        self.rt.set_viewport((width, height), 1.0);
+        self.settle();
+    }
+
+    /// Where the element with this key is: left, top, width, height.
+    pub fn rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
+    }
+
+    /// The texts inside the element with this key, with their places, in the order they were drawn.
+    pub fn texts_in(&self, key: &str) -> Vec<(String, [f32; 4])> {
+        let elements = self.rt.elements();
+        let Some(path) = elements.iter().find(|e| e.key.as_deref() == Some(key)).map(|e| format!("{}/", e.path)) else {
+            return Vec::new();
+        };
+        elements.into_iter().filter(|e| e.path.starts_with(&path)).filter_map(|e| Some((e.text?, e.rect))).collect()
+    }
+
+    pub fn shows(&self, key: &str, words: &str) -> bool {
+        self.texts_in(key).iter().any(|(text, _)| text == words)
+    }
+
+    pub fn click(&mut self, x: f32, y: f32) {
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.frame();
+        self.rt.pointer_up(x, y);
+        self.settle();
     }
 }
