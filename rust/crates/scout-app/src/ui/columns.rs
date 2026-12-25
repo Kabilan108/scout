@@ -181,8 +181,12 @@ impl Scout {
             Slot::Parent if entry.is_dir => {
                 self.cd(&entry.path, None, true, tx);
             }
-            Slot::Current if tx.mods().ctrl => self.marks.toggle(&entry.path),
+            Slot::Current if tx.mods().ctrl => {
+                self.end_visual(tx);
+                self.marks.toggle(&entry.path);
+            }
             Slot::Current if tx.mods().shift => {
+                self.end_visual(tx);
                 let from = self.current.cursor;
                 let range = from.min(i)..=from.max(i);
                 self.marks.add(range.filter_map(|r| self.current.entry(r)).map(|e| e.path.clone()));
@@ -191,6 +195,7 @@ impl Scout {
             Slot::Current => {
                 self.set_cursor(i as i64, tx);
                 if twice {
+                    self.end_visual(tx);
                     self.enter(tx);
                 }
             }

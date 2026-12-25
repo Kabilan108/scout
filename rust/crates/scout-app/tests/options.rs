@@ -114,3 +114,36 @@ fn the_lines_between_the_columns_can_be_dragged() {
     w.run("set preview false");
     assert_eq!(w.rect("second-line"), None);
 }
+
+#[test]
+fn go_keys_and_removed_bindings() {
+    let root = root();
+    for folder in ["Downloads", "alpha", "beta"] {
+        fs::create_dir(root.path().join("home").join(folder)).unwrap();
+    }
+    let mut w = Window::open(root, "home");
+    w.keys("gd");
+    assert_eq!(w.rt.state.current.path, w.path("home/Downloads"));
+    for gone in ["!", "gT", "gD", "gv", "gM", "gm"] {
+        assert!(w.rt.state.keys.binding(gone).is_none(), "{gone}");
+    }
+    w.run("shell true");
+    assert_eq!(w.message(), "unknown command: shell");
+
+    w.run("cd ~");
+    w.run("new-tab ~/alpha");
+    w.run("new-tab ~/beta");
+    assert_eq!(w.rt.state.tabs.active(), 2);
+    w.keys("gp");
+    assert_eq!(w.rt.state.tabs.active(), 1);
+    w.keys("gp");
+    assert_eq!((w.rt.state.tabs.active(), w.rt.state.current.path.clone()), (0, w.path("home")));
+
+    let points = |w: &Window| w.rt.state.look.zoom.points();
+    let before = points(&w);
+    w.ctrl('=');
+    w.ctrl('=');
+    assert_eq!(points(&w), before + 2.0);
+    w.ctrl('0');
+    assert_eq!(points(&w), before);
+}

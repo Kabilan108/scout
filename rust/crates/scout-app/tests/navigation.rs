@@ -100,7 +100,7 @@ fn a_held_key_scrolls_with_context() {
 fn a_missing_folder_says_so() {
     let mut w = Window::open(tree(), "home/nope");
     assert_eq!(w.rt.state.current.path, w.path("home"));
-    assert_eq!(w.rt.state.message.as_ref().unwrap().text, "no such directory: ~/nope");
+    assert_eq!(w.message(), format!("could not open {}", w.path("home/nope").display()));
     w.frame();
 }
 
@@ -125,4 +125,15 @@ fn bindings_from_the_config_are_the_users_own() {
     assert_eq!((binding.description.as_str(), binding.from_config), ("cd ~/alpha", true));
     w.keys("gw");
     assert_eq!(w.rt.state.current.path, w.path("home/alpha"));
+}
+
+/// As other programs give them.
+#[test]
+fn addresses_and_the_home_folder_work_as_the_start() {
+    let root = tree();
+    let url = scout_core::clipboard::file_url(&root.path().join("home/alpha/two.txt"));
+    let mut w = Window::open_at(root, Some(url.as_ref()));
+    assert_eq!((w.rt.state.current.path.clone(), w.under_cursor()), (w.path("home/alpha"), "two.txt".into()));
+    w = Window::open_at(w.root, Some("~/beta".as_ref()));
+    assert_eq!(w.rt.state.current.path, w.path("home/beta"));
 }

@@ -41,8 +41,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     launcher::prepare_process()?;
     let launched = record_launches();
 
-    let start = start.unwrap_or_else(|| ".".into());
-    let app = app(Places::of_user(), &start);
+    let app = app(Places::of_user(), start.as_deref());
     let mut player =
         Player { rt: app.headless_runtime((WIDTH, 600.0), Env { system_dark: true, scale: 1.0 }), launched, at: Instant::now() };
     player.rt.use_clipboard(&rune::clipboard::memory());
@@ -173,7 +172,7 @@ impl Player {
             "cursor": s.current.at_cursor().map(|e| display_name(&e.name)),
             "marks": s.marks.paths().iter().map(|p| text(p)).collect::<Vec<_>>(),
             "tabs": s.tab_folders().iter().map(|p| text(p)).collect::<Vec<_>>(),
-            "active_tab": s.active_tab(),
+            "active_tab": s.tabs.active(),
             "mode": self.mode(),
             "focus": self.focus(),
             "title": self.rt.window_title(),

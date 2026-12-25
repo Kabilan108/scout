@@ -217,7 +217,9 @@ impl Scout {
 
     /// Clears one thing at a time. False when nothing was left to clear.
     fn escape(&mut self, tx: &mut Tx) -> bool {
-        if !self.current.filter().is_empty() {
+        if self.is_visual() {
+            self.end_visual(tx);
+        } else if !self.current.filter().is_empty() {
             self.current.set_filter("");
             self.rearrange(tx);
             self.info("filter cleared", tx);

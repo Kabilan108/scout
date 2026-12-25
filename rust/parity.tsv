@@ -32,29 +32,29 @@ searchBarCountsMatchesAndTakesGlobs	U1	scout-app:the_search_bar_counts_matches_a
 paletteMergesHelpAndRunsArguments	U1	scout-app:rows_hold_every_key_and_are_found_by_them, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it, scout-app:a_search_without_a_match_runs_nothing, scout-app:the_old_names_open_the_palette
 keyMapSheetFollowsTheBindings	U2	scout-app:key_map_sheet_follows_the_bindings, scout-app:the_key_map_scrolls_and_the_list_stays
 propertiesShelfFollowsTheCursor	U3	scout-app:properties_shelf_follows_the_cursor
-tabsShowEvenWhenThereIsOne	U4	
+tabsShowEvenWhenThereIsOne	U4	scout-app:the_strip_shows_even_one_tab_and_takes_clicks
 crossDeviceMoveCopiesThenRemoves	C1	scout-core:fileops::tests::cross_device_move_copies_then_removes
 unreadableFolderCopyCleansUp	C1	scout-core:fileops::tests::unreadable_folder_copy_cleans_up
 dropCopiesIntoFolder	U5	scout-app:drops_go_where_they_fall, scout-app:a_row_dropped_inside_scout_moves
-tabsKeepTheirOwnPlace	U4	
+tabsKeepTheirOwnPlace	U4	scout-app:tabs_keep_their_own_place
 whichKeySkipsCountsAndFitsSmallWindows	U2	scout-app:which_key_skips_counts_and_fits_small_windows, scout-app:which_key_waits_then_follows_the_keys
-visualModeMarksARange	U4	
-visualModeSurvivesRandomUse	U4	
+visualModeMarksARange	U4	scout-app:visual_mode_marks_a_range, scout-app:clicks_with_ctrl_shift_or_twice_end_visual_mode, scout-app:a_right_click_ends_visual_mode_with_the_range_it_had
+visualModeSurvivesRandomUse	U4	scout-app:visual_mode_survives_random_use
 undoTrashMoveRenameAndCopy	C1	scout-core:undo::tests::undo_trash_move_rename_and_copy
 undoDoesNotReplaceANewFile	C1	scout-core:undo::tests::undo_does_not_replace_a_new_file
 restoreFromTrashFolder	C1	scout-core:fileops::tests::trashing::restore_from_trash_folder
 renameAllHandlesSwapsAndRefusesCollisions	C1	scout-core:fileops::tests::rename_all_handles_swaps_and_refuses_collisions
-bulkRenameThroughEditor	U4	
-bulkRenameRunsEditorInTerminal	U4	
+bulkRenameThroughEditor	U4	scout-app:bulk_rename_swaps_names_asks_first_and_can_be_undone, scout-app:edited_names_that_make_no_sense_rename_nothing
+bulkRenameRunsEditorInTerminal	U4	scout-app:bulk_rename_runs_the_editor_in_a_terminal
 crossDeviceMoveKeepsLateArrivals	C1	scout-core:fileops::tests::faults::cross_device_move_keeps_late_arrivals
 undoLeavesReplacedFilesAlone	C1	scout-core:undo::tests::undo_leaves_replaced_files_alone
 bulkRenameKeepsCarriageReturnNames	C1	scout-core:bulk_rename::tests::bulk_rename_keeps_carriage_return_names
 crossDeviceMoveJudgesHardLinksByName	C1	scout-core:fileops::tests::cross_device_move_judges_hard_links_by_name
 chooserOpenSaveAndFolders	U6	scout-app:opening_a_file_with_a_filter, scout-app:choosing_a_folder, scout-app:saving_asks_before_replacing, scout-app:escape_cancels
 portalOptionsAndResults	C6	scout-service:portal::tests::options_and_results, scout-core:chooser::tests::filters_match_qt, scout-service:options_and_results_on_the_wire, scout-service:cancelled_withdrawn_and_dropped_dialogs
-goKeysAndRemovedBindings	APP	
+goKeysAndRemovedBindings	APP	scout-app:go_keys_and_removed_bindings
 zoomIsRememberedAndReset	APP	scout-app:zoom_is_remembered_and_reset
-tabsRestoredOnlyWithoutAPath	U4	
+tabsRestoredOnlyWithoutAPath	U4	scout-app:tabs_are_restored_only_without_a_path, scout-service:tests::items_are_grouped_by_folder
 defaultBindingsNeverShadowEachOther	C3	scout-core:keymap::tests::default_bindings_never_shadow_each_other
 # The Qt test also runs `scout --check-config` for real. The app lane must add that test to this row.
 configCheckFindsErrorsAndOverrides	C3	scout-core:config::tests::finds_errors_and_overrides, scout-core:config::tests::check_prints_a_report_and_a_status
@@ -67,9 +67,9 @@ actionOutputIsCopied	U5	scout-app:action_output_is_copied
 failedActionsShowACard	U2	scout-app:a_failed_action_shows_why, scout-app:a_failure_shows_until_dismissed, scout-app:long_failures_wrap_and_keep_their_end, scout-core:launcher::tests::a_failure_keeps_its_last_words
 actionsOutliveTheirWindow	C4	scout-core:actions_outlive_their_window, scout-app:an_action_outlives_its_window
 logWritesLinesAndRotates	C7	scout-core:lines_are_written_and_the_file_rotates
-statusErrorsTasksAndClosesAreLogged	APP	
+statusErrorsTasksAndClosesAreLogged	APP	scout-app:errors_tasks_and_closes_are_logged
 crashHandlerLogsSignalAndBacktrace	C7	scout-core:logging::stamp::tests::signal_lines_match_qt, scout-core:crashes_log_the_signal_and_a_backtrace
 debugReportRedactsHomePaths	C7	scout-core:report::tests::home_paths_are_redacted
 debugReportSectionsCrashTraceAndMissingLog	C7	scout-core:report::tests::a_report_without_files_says_so, scout-core:report::tests::a_report_shows_the_config_the_tail_and_an_older_crash, scout-core:report::tests::a_crash_cut_by_the_tail_is_not_repeated
-debugReportFromCommandLineAndPalette	APP	
+debugReportFromCommandLineAndPalette	APP	scout-app:reports_without_a_display, scout-app:the_debug_report_is_copied
 showItemsGroupsByFolder	C6	scout-service:tests::items_are_grouped_by_folder

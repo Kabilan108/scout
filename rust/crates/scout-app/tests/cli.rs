@@ -43,7 +43,10 @@ fn reports_without_a_display() {
     let home = tempfile::tempdir().unwrap();
     let report = scout(home.path(), &["--report"]);
     assert_eq!(report.status.code(), Some(0), "{report:?}");
-    assert!(said(&report).contains(env!("CARGO_PKG_VERSION")), "{report:?}");
+    let text = said(&report);
+    assert!(text.starts_with(concat!("```text\nscout ", env!("CARGO_PKG_VERSION"))) && text.ends_with("\n```\n"), "{text}");
+    assert!(text.contains("\nconfig: none at ") && text.contains("\nlog: none at "), "{text}");
+    assert!(!home.path().join("state").exists(), "a report leaves nothing behind");
     assert!(!said(&report).contains(home.path().to_str().unwrap()), "{report:?}");
 }
 

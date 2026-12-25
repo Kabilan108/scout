@@ -196,7 +196,8 @@ impl Scout {
 
     /// On a row of the middle column, or below its last one.
     pub fn open_menu(&mut self, row: Option<usize>, at: (f32, f32), tx: &mut Tx) {
-        self.settle(tx);
+        // The menu acts on the range as it was, whichever row it opens on.
+        self.end_visual(tx);
         tx.instant();
         if let Some(row) = row {
             self.set_cursor(row as i64, tx);

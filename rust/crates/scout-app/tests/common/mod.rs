@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{App, Env, Key, KeyEvent, Mods, PhysicalInput, Runtime};
 use scout_app::window::{Places, SIZE, Scout, app};
 
 pub struct Window {
@@ -17,7 +17,7 @@ const FRAME: f64 = 0.016;
 
 pub fn root() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
-    for folder in ["home", "state", "config"] {
+    for folder in ["home", "state", "config", "temp"] {
         std::fs::create_dir(root.path().join(folder)).unwrap();
     }
     root
@@ -32,13 +32,21 @@ pub fn places(root: &Path) -> Places {
         state: root.join("state/state.json"),
         trash: root.join("Trash"),
         stylix: root.join("config/palette.json"),
+        temp: root.join("temp"),
+        terminal: root.join("terminal").to_str().map(Into::into),
     }
 }
 
 impl Window {
     /// `start` is relative to the test's root.
     pub fn open(root: tempfile::TempDir, start: &str) -> Self {
-        let app = app(places(root.path()), &root.path().join(start));
+        let start = root.path().join(start);
+        Self::open_at(root, Some(&start))
+    }
+
+    /// Without a path, it restores the saved session.
+    pub fn open_at(root: tempfile::TempDir, start: Option<&Path>) -> Self {
+        let app = app(places(root.path()), start);
         Self::of(root, app)
     }
 
@@ -88,6 +96,24 @@ impl Window {
         self.settle();
     }
 
+    /// Runs a command line without drawing afterwards.
+    pub fn run_now(&mut self, line: &str) {
+        self.rt.update(|s, tx| {
+            s.run_line(line, None, tx);
+        });
+    }
+
+    /// Clicks the element with this key inside the one keyed `within`.
+    pub fn click_in(&mut self, within: &str, key: &str, mods: Mods) {
+        let inside = |path: &str| path.split('/').any(|part| part == within);
+        let elements = self.rt.elements();
+        let found = elements.into_iter().find(|e| e.key.as_deref() == Some(key) && inside(&e.path));
+        let [x, y, width, height] = found.unwrap_or_else(|| panic!("no {key} in {within}")).rect;
+        self.rt.physical_input(PhysicalInput::Modifiers(mods));
+        self.click(x + width / 2.0, y + height / 2.0);
+        self.rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+    }
+
     /// Draws until it is so.
     pub fn wait_for(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -123,9 +149,7 @@ impl Window {
     }
 
     pub fn run(&mut self, line: &str) {
-        self.rt.update(|s, tx| {
-            s.run_line(line, None, tx);
-        });
+        self.run_now(line);
         self.settle();
     }
 

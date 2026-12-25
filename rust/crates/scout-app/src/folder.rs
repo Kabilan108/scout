@@ -11,6 +11,9 @@ use scout_core::matcher::NameMatcher;
 
 type Accept = Rc<dyn Fn(&FileEntry) -> bool>;
 
+/// What listing a folder gave.
+pub type Listing = Result<Vec<FileEntry>, String>;
+
 /// Written while drawing, read by the next key: how big the list is and how far it is scrolled.
 #[derive(Default)]
 pub struct Viewport {
@@ -71,9 +74,20 @@ impl Folder {
         self.version += 1;
     }
 
+    /// Shows nothing until [`Folder::fill`] gets it, or a newer one, back. `None` if there is nothing yet.
+    pub fn take_listing(&mut self) -> Option<Listing> {
+        if !self.loaded {
+            return None;
+        }
+        let entries = std::mem::take(&mut self.all);
+        let listing = self.error.take().map_or(Ok(entries), Err);
+        self.clear_rows();
+        Some(listing)
+    }
+
     /// Takes a new listing. False when it says what the folder already shows, as the first report of a
     /// watched folder usually does.
-    pub fn fill(&mut self, mut listed: Result<Vec<FileEntry>, String>, options: ViewOptions) -> bool {
+    pub fn fill(&mut self, mut listed: Listing, options: ViewOptions) -> bool {
         if let Ok(entries) = &mut listed {
             sort_entries(entries, options);
         }

@@ -50,6 +50,7 @@ impl Scout {
             }
             return true;
         }
+        self.end_visual(tx);
         if record && !self.current.path.as_os_str().is_empty() {
             self.back.push(self.current.path.clone());
             self.forward.clear();
@@ -79,9 +80,13 @@ impl Scout {
 
     /// The path a user typed: `~`, `file://` and relative ones work.
     pub fn cd_typed(&mut self, typed: &str, tx: &mut Tx) -> bool {
-        let typed = typed.trim();
-        let path = scout_core::clipboard::path_from_url(typed).unwrap_or_else(|| expand_home(typed, &self.places.home));
+        let path = self.typed_path(typed.trim());
         self.cd(&path, None, true, tx)
+    }
+
+    /// What "~/a" and "file:///a" stand for.
+    pub(crate) fn typed_path(&self, typed: &str) -> PathBuf {
+        scout_core::clipboard::path_from_url(typed).unwrap_or_else(|| expand_home(typed, &self.places.home))
     }
 
     pub(crate) fn folder(&mut self, slot: Slot) -> &mut Folder {
@@ -214,6 +219,7 @@ impl Scout {
             self.last_selected.insert(self.current.path.clone(), name);
             self.last_row = self.current.cursor;
         }
+        self.update_visual();
         self.preview_follows(tx);
         self.count_matches();
     }
@@ -232,7 +238,7 @@ impl Scout {
     }
 
     /// Sorts and filters every column again after an option changed.
-    pub(crate) fn rearrange(&mut self, tx: &mut Tx) {
+    pub fn rearrange(&mut self, tx: &mut Tx) {
         self.settle(tx);
         let options = self.options;
         for slot in [Slot::Parent, Slot::Current, Slot::Inside] {
@@ -339,8 +345,10 @@ mod tests {
             state: at("state/state.json"),
             trash: at("trash"),
             stylix: at("stylix/palette.json"),
+            temp: root.path().into(),
+            terminal: None,
         };
-        let mut window = app(places, root.path()).headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
+        let mut window = app(places, Some(root.path())).headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
         window.frame(0.016);
         window.update(|s, tx| {
             let folder = s.current.path.clone();

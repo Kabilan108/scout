@@ -1882,6 +1882,7 @@ name = "scout-app"
 version = "0.5.0"
 dependencies = [
  "jiff",
+ "landlock",
  "rune",
  "rune-fs-watch",
  "rune-kit",

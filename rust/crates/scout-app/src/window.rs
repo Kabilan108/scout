@@ -27,10 +27,13 @@ use crate::preview::Pane;
 use crate::programs::Programs;
 use crate::prompt::Prompt;
 use crate::properties::Shelf;
+use crate::rename::OpenEditor;
 use crate::search::Search;
 use crate::service::Ticket;
-use crate::status::Message;
+use crate::status::{Message, count};
+use crate::tabs::Tabs;
 use crate::ui::{self, splits::Splits};
+use crate::visual::Visual;
 
 /// Where the user's things are. Tests point every one at a temporary folder.
 #[derive(Clone, Debug)]
@@ -44,6 +47,10 @@ pub struct Places {
     pub state: PathBuf,
     pub trash: PathBuf,
     pub stylix: PathBuf,
+    /// For the file that bulk rename edits.
+    pub temp: PathBuf,
+    /// $TERMINAL. Without it, or if it isn't there, the first known one is taken.
+    pub terminal: Option<String>,
 }
 
 impl Places {
@@ -56,6 +63,8 @@ impl Places {
             state: scout_core::state::default_path(),
             trash: scout_core::fileops::home_trash(),
             stylix: scout_core::theme::stylix_path(),
+            temp: std::env::temp_dir(),
+            terminal: std::env::var("TERMINAL").ok(),
         }
     }
 }
@@ -99,6 +108,17 @@ pub struct Scout {
     /// The keys that ran the current command, for the log.
     pub(crate) trigger: String,
     pub message: Option<Message>,
+
+    // Tabs and the session.
+    pub tabs: Tabs,
+    /// No window ever showed, so there is no session to save.
+    never_opened: bool,
+
+    // Visual mode.
+    pub(crate) visual: Option<Visual>,
+
+    // Bulk rename.
+    pub(crate) editor_open: Option<OpenEditor>,
 
     // The preview pane and the properties shelf.
     pub preview: Pane,
@@ -144,10 +164,11 @@ pub struct Scout {
 
 pub const SIZE: (f32, f32) = (1200.0, 720.0);
 
-/// The app for one window, ready to run or to test headless.
-pub fn app(places: Places, start: &Path) -> App<Scout> {
-    let start = start.to_owned();
-    app_with(places, None, None, move |s, tx| s.start(&start, tx))
+/// The app for one window, ready to run or to test headless. Without a path to start at, it opens the tabs of the
+/// window closed last.
+pub fn app(places: Places, start: Option<&Path>) -> App<Scout> {
+    let start = start.map(Path::to_owned);
+    app_with(places, None, None, move |s, tx| s.start(start.as_deref(), tx))
 }
 
 /// `begin` runs before the first frame. A window that never opens may keep it waiting for good, so what
@@ -228,6 +249,10 @@ impl Scout {
             loading_config: false,
             trigger: String::new(),
             message: None,
+            tabs: Tabs::default(),
+            never_opened: false,
+            visual: None,
+            editor_open: None,
             preview: Pane::new(handle.clone()),
             shelf: Shelf::default(),
             overlays: Overlays::with_tasks(task_hooks()),
@@ -253,11 +278,18 @@ impl Scout {
         }
     }
 
-    pub(crate) fn start(&mut self, path: &Path, tx: &mut Tx) {
+    pub(crate) fn start(&mut self, path: Option<&Path>, tx: &mut Tx) {
         self.load_config(tx);
-        if !self.cd(path, None, false, tx) {
+        if path.is_none() && self.restore_session(tx) {
+            return;
+        }
+        let here = self.places.here.clone();
+        let path = path.unwrap_or(&here);
+        let typed = path.to_str().map(|typed| self.typed_path(typed));
+        if !self.cd(typed.as_deref().unwrap_or(path), None, false, tx) {
             let home = self.places.home.clone();
             self.cd(&home, None, false, tx);
+            self.error(format!("could not open {}", path.display()), tx);
         }
     }
 
@@ -284,13 +316,19 @@ impl Scout {
     /// There is no window, and won't be.
     fn open_failed(&mut self, why: &str, _: &mut Tx) {
         scout_core::logging::error(&format!("no window for {}: {why}", self.current.path.display()));
+        self.never_opened = true;
         self.dialog_failed();
     }
 
     /// The window is gone from the screen.
-    pub fn on_close(&mut self, _: &mut Tx) {
+    pub fn on_close(&mut self, tx: &mut Tx) {
         let reason = self.closing.take().unwrap_or_else(|| "the window manager".into());
-        scout_core::logging::info(&format!("window closed by {reason}: {} (1 tab)", self.current.path.display()));
+        let tabs = count(self.tabs.count(), "tab");
+        scout_core::logging::info(&format!("window closed by {reason}: {} ({tabs})", self.current.path.display()));
+        self.editor_open = None;
+        if !self.never_opened && !self.in_chooser {
+            self.save_session(tx);
+        }
         self.files.stop();
         self.dialog_closed();
     }

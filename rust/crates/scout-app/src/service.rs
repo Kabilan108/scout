@@ -139,7 +139,7 @@ impl Service {
         let Show { folder, items, properties, activation_token } = show;
         let start: PathBuf = items.first().cloned().unwrap_or(folder);
         let app = app_with(self.places.clone(), None, Some(ticket), move |s, tx| {
-            s.start(&start, tx);
+            s.start(Some(&start), tx);
             if items.len() > 1 {
                 s.marks.add(items);
             }

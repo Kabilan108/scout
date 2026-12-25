@@ -608,8 +608,10 @@ mod tests {
             state: root.join("state.json"),
             trash: root.join("Trash"),
             stylix: root.join("palette.json"),
+            temp: root.into(),
+            terminal: None,
         };
-        let mut rt = app(places, root).headless_runtime((900.0, 600.0), rune::Env { system_dark: true, scale: 1.0 });
+        let mut rt = app(places, Some(root)).headless_runtime((900.0, 600.0), rune::Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
         rt
     }
