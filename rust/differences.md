@@ -61,6 +61,7 @@ Each needs Tony's approval before the switch.
 - Byte counts in the properties are grouped with commas in every locale.
 - The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
 - scout.log: messages from libwayland itself (Qt's `captureWaylandLog`) aren't logged. Rune speaks Wayland without libwayland.
+- `scout --report` also redacts the home folder where Qt shows it: after a host in a URL (`file://localhost/home/you`), with encoded or doubled slashes, `.` or `..` in it, as `$HOME` or `~you`, and under its real path when `/home` is a symlink.
 - `scout --report` redacts a file name that holds a line break to its end. Qt stops at the break and shows the rest of the name.
 - `scout --report` starts its log lines at the start of an entry, so it can show a few more than 50, and shows the panic that led to an abort along with it.
 - `scout --version` names the commit without "-dirty".
@@ -126,3 +127,8 @@ The same as in the Qt build, and listed here because it can surprise (C1):
 - Trashing never copies. A file on a mount where the user can't create a trash stays where it is, with "could not move to trash".
 - Undo can't tell a file from one that replaced it within the same few milliseconds.
 - Names longer than 245 bytes can't be trashed.
+- Lists on cards scroll with a touchpad. Qt drops steps smaller than a wheel's notch, so they stay put.
+- Finder results with the same score and length keep the order they were found in. Qt's order among them is arbitrary.
+- `A` puts the cursor before the "/" that makes it a folder, so typing a name creates that folder here. The Qt build puts it after,
+  so "photos" becomes `/photos` and fails with "could not create /photos".
+- Copying or cutting text in a prompt drops files cut or copied before, as copying in another program does. The Qt build keeps them.

@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use rune::{Align, El, GrowthSpec, ImageFilter, Pixels, ScrollPos, Span, Tx, WheelEvent, col, el, row, text};
-use rune_kit::{ScrollBar, ScrollBarStyle};
+use rune_kit::ScrollBar;
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, human_size, permission_string};
 use scout_core::theme::{Palette, Rgb, mix};
@@ -212,8 +212,7 @@ fn code(s: &Scout, shown: &Text) -> El {
         .virtual_row_heights_version(height.to_bits());
     let viewport =
         col().key(shown.key()).scroll_xy().on_scroll_offset(move |at: ScrollPos| scrolled.set(&at)).on_wheel(wheel).child(lines);
-    let thumb = color(look.palette().overlay);
-    let bar = ScrollBarStyle::native(thumb, thumb).inside().always_visible().webkit_parts(8.0, 1.0, 0.0).min_thumb(24.0);
+    let bar = columns::scroll_bar(look.palette());
     if !shown.has_long_lines {
         return viewport.scroll_bar_styled(bar);
     }

@@ -150,4 +150,49 @@ impl Window {
         self.rt.pointer_up(x, y);
         self.settle();
     }
+
+    /// Every key in one frame, as a fast typist or a slow machine gives them.
+    pub fn burst(&mut self, keys: &[(Key, Mods)]) {
+        for (key, mods) in keys {
+            self.rt.key(KeyEvent { key: key.clone(), mods: *mods });
+        }
+        self.settle();
+    }
+
+    pub fn ctrl(&mut self, c: char) {
+        self.press(Key::Command(c), CTRL);
+    }
+
+    pub fn click_on(&mut self, key: &str) {
+        let [x, y, w, h] = self.rect(key).unwrap();
+        self.click(x + w / 2.0, y + h / 2.0);
+    }
+
+    pub fn message(&self) -> &str {
+        self.rt.state.message.as_ref().map_or("", |m| m.text.as_str())
+    }
+
+    /// Draws until it happens.
+    pub fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(self) {
+            assert!(Instant::now() < deadline, "never happened: {what} (message: {})", self.message());
+            std::thread::sleep(Duration::from_millis(2));
+            self.frame();
+        }
+    }
+
+    /// What the open prompt holds.
+    pub fn typed(&self) -> &str {
+        self.rt.state.prompt.as_ref().expect("no prompt is open").text()
+    }
+}
+
+/// As Rune reports Ctrl on Linux.
+pub const CTRL: Mods = Mods { ctrl: true, cmd: true, ..Mods::NONE };
+pub const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
+
+/// A key that types `c`.
+pub fn plain(c: char) -> (Key, Mods) {
+    (Key::Text(c.into()), Mods::NONE)
 }
