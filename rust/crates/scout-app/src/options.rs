@@ -10,9 +10,11 @@ impl Scout {
         let Some(path) = self.places.config.clone() else { return };
         let Ok(text) = config::read(&path) else { return };
         let report = config::analyze(&text, &self.default_keys, &self.places.home);
+        self.loading_config = true;
         for line in report.lines.iter().filter(|l| l.run) {
             self.run_line(&line.text, None, tx);
         }
+        self.loading_config = false;
         if !report.errors.is_empty() {
             self.error(format!("scout.conf: {}", report.errors.join("; ")), tx);
         }

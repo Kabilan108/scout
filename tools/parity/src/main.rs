@@ -5,8 +5,8 @@ mod confine;
 mod fileops;
 mod fixture;
 mod keys;
+mod names;
 mod run;
-mod trash;
 mod tree;
 
 use std::ffi::OsString;
@@ -20,7 +20,7 @@ const USAGE: &str = "usage:
   parity keys [OPTIONS] PROGRAM_A PROGRAM_B [SCRIPT.json...]
   parity fileops [OPTIONS] PROGRAM_A PROGRAM_B [LIST.json...]
   parity fileops [OPTIONS] --random SEED COUNT PROGRAM_A PROGRAM_B
-  parity confine [--write FOLDER]... [--exec FILE]... -- PROGRAM [ARGUMENTS...]
+  parity confine [--write FOLDER]... [--exec FILE]... [--exec-below FOLDER]... [--absent PATH]... -- PROGRAM [ARGUMENTS...]
 options:
   --allow-exec FILE   a file the programs may execute besides themselves, repeatable
   --keep              keep the folders both runs worked in
@@ -73,7 +73,9 @@ fn run_command() -> Result<bool> {
     match (command.to_str(), options.rest.as_slice()) {
         (Some("treecmp"), [a, b]) => {
             let read = |path: &OsString, since: Option<i64>| -> Result<tree::Side> {
-                Ok(tree::Side { tree: tree::Tree::read(path.as_ref())?, since: since.map(|s| i128::from(s) * 1_000_000_000) })
+                let until = i128::try_from(std::time::UNIX_EPOCH.elapsed()?.as_nanos())?;
+                let during = since.map(|s| tree::Span { since: i128::from(s) * 1_000_000_000, until });
+                Ok(tree::Side { tree: tree::Tree::read(path.as_ref())?, during })
             };
             let differences = tree::compare(&read(a, options.since.0)?, &read(b, options.since.1)?);
             for difference in &differences {

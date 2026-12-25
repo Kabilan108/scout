@@ -106,7 +106,7 @@ impl Window {
     }
 
     /// Clicks the element with this key inside the one keyed `within`.
-    pub fn click_on(&mut self, within: &str, key: &str, mods: Mods) {
+    pub fn click_in(&mut self, within: &str, key: &str, mods: Mods) {
         let inside = |path: &str| path.split('/').any(|part| part == within);
         let elements = self.rt.elements();
         let found = elements.into_iter().find(|e| e.key.as_deref() == Some(key) && inside(&e.path));
@@ -183,8 +183,9 @@ impl Window {
         self.press(Key::Command(c), CTRL);
     }
 
-    pub fn shows_anywhere(&self, words: &str) -> bool {
-        self.rt.elements().iter().any(|e| e.text.as_deref() == Some(words))
+    pub fn click_on(&mut self, key: &str) {
+        let [x, y, w, h] = self.rect(key).unwrap();
+        self.click(x + w / 2.0, y + h / 2.0);
     }
 
     /// What the open prompt holds.

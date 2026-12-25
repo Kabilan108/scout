@@ -6,16 +6,19 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{
-    FileType, Mode, OFlags, copy_file_range, fchmod, fcntl_getfl, fcntl_setfl, futimens, mkdirat, openat, readlinkat, symlinkat,
+    FileType, Mode, OFlags, copy_file_range, fcntl_getfl, fcntl_setfl, futimens, mkdirat, openat, readlinkat, symlinkat,
 };
 use rustix::io::Errno;
 
+use super::metadata::Attributes;
 use super::remove::{Which, remove};
 use super::rename::{move_to_unique, rename_at};
 use super::run::{Run, Step};
+use super::staging::{self, PARTIAL, STILL_COPYING, Staging};
 use super::sys::{self, Place, Stat};
 use super::walk::{OpenFolders, Outcome, Visit, Visitor, walk};
 use super::{INSIDE_ITSELF, unique_destination};
+use crate::os_message;
 
 const UNSUPPORTED: &str = "unsupported file type";
 const IN_KERNEL: usize = 8 << 20;
@@ -40,6 +43,10 @@ impl Copied {
 
     /// The entry's id, if `now` still shows what was copied. A folder's own time changes as entries
     /// come and go, so its contents have to be checked one by one instead.
+    ///
+    /// Two kinds of writes to a file are lost all the same. Linux can't remove a file on the condition that it hasn't
+    /// changed, so one that lands between this look and the removal goes unseen. And a program that has the file mapped
+    /// into memory can change it without the file's time changing until the kernel next writes the page back.
     pub fn unchanged(&self, parent: EntryId, name: &OsStr, now: &Stat) -> Option<EntryId> {
         let (id, then) = self.entries.get(&(parent, name.to_owned()))?;
         let same = then.stamp == now.stamp
@@ -49,17 +56,26 @@ impl Copied {
     }
 }
 
-/// Where the copy ended up. `exact` is the only name it may get; otherwise it takes the first free
-/// variant of its own. After a failure nothing is left behind, and the errors have been reported.
-pub(super) fn copy_into_place(run: &Run<'_>, from: &Place, into: &Path, exact: Option<&OsStr>) -> Option<(PathBuf, Copied)> {
-    let name = exact.unwrap_or(&from.name);
-    let hidden = sys::hidden_name(name, "partial");
+/// A complete copy that still has its hidden name.
+pub(super) struct Staged {
+    place: Place,
+    /// What it looked like when it was made.
+    made: Stat,
+    pub copied: Copied,
+    /// Keeps other jobs away from it. A symlink has no contents to protect.
+    staging: Option<Staging>,
+}
+
+/// Copies `from` under a hidden name in `into`. After a failure nothing is left behind, and the errors
+/// have been reported.
+pub(super) fn stage(run: &Run<'_>, from: &Place, into: &Path, name: &OsStr) -> Option<Staged> {
+    let hidden = sys::hidden_name(name, PARTIAL);
     let Some(path) = unique_destination(into, &hidden) else {
         run.error(&from.path, &format!("no free name in {}", into.display()));
         return None;
     };
-    let staged = match Place::find(&path) {
-        Ok(staged) => staged,
+    let place = match Place::find(&path) {
+        Ok(place) => place,
         Err(error) => {
             // A source that can't be copied is the first thing to go wrong, so it is also what gets reported.
             match readable(from) {
@@ -73,34 +89,72 @@ pub(super) fn copy_into_place(run: &Run<'_>, from: &Place, into: &Path, exact: O
     let mut copier = Copier {
         run,
         from: &from.path,
-        staged: &staged,
+        staged: &place,
         made: OpenFolders::default(),
         levels: Vec::new(),
         copied: Copied::default(),
         claimed: None,
+        staging: None,
         buffer: Vec::new(),
     };
-    if walk(from, &mut copier) {
+    let complete = walk(from, &mut copier);
+    let Copier { copied, claimed, staging, .. } = copier;
+    let staged = Staged { place, made: claimed?, copied, staging };
+    if complete {
+        return Some(staged);
+    }
+    staged.discard(run);
+    None
+}
+
+impl Staged {
+    /// Renames it to `exact`, or to the first free variant of `from`'s name. Like [`stage`] after a failure.
+    pub fn place(&self, run: &Run<'_>, from: &Place, into: &Path, exact: Option<&OsStr>) -> Option<PathBuf> {
         let placed = match exact {
-            None => move_to_unique(run, &staged, &staged.folder, into, name),
+            None => move_to_unique(run, &self.place, &self.place.folder, into, &from.name),
             Some(name) => {
                 let to = into.join(name);
                 run.step(Step::Rename, &to);
-                rename_at(&staged.folder, &staged.name, &staged.folder, name).map(|()| to)
+                rename_at(&self.place.folder, &self.place.name, &self.place.folder, name).map(|()| to)
             }
         };
         match placed {
-            Ok(to) => return Some((to, copier.copied)),
-            Err(Errno::EXIST) => run.error(&from.path, &format!("{} already exists", Path::new(name).display())),
+            Ok(to) => return Some(to),
+            Err(Errno::EXIST) => {
+                let name = exact.unwrap_or(&from.name);
+                run.error(&from.path, &format!("{} already exists", Path::new(name).display()));
+            }
             Err(error) => run.os_error(&from.path, error),
         }
+        self.discard(run);
+        None
     }
-    if let Some(ours) = copier.claimed
-        && !remove(run, &staged, Which::Staged(&ours))
-    {
-        run.error(&staged.path, "partial copy left behind");
+
+    pub fn discard(&self, run: &Run<'_>) {
+        if !remove(run, &self.place, Which::Staged(&self.made)) {
+            run.error(&self.place.path, "partial copy left behind");
+        }
     }
-    None
+
+    /// Writes it, and everything else on its file system, to the disk.
+    pub fn sync(&self, run: &Run<'_>) -> rustix::io::Result<()> {
+        match &self.staging {
+            // Opened before anything was written, so it reports every write that failed since.
+            Some(staging) => run.sync(staging.file()),
+            None => {
+                let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+                run.sync(openat(&self.place.folder, c".", flags, Mode::empty())?.as_fd())
+            }
+        }
+    }
+
+    pub fn has_file(&self) -> bool {
+        self.staging.is_some()
+    }
+
+    pub fn device(&self) -> u64 {
+        self.made.stamp.dev
+    }
 }
 
 struct Copier<'a> {
@@ -110,10 +164,11 @@ struct Copier<'a> {
     /// The copies of the folders the walk is in.
     made: OpenFolders,
     /// The folders the walk is in, as they were when opened.
-    levels: Vec<(EntryId, Stat)>,
+    levels: Vec<(EntryId, Stat, Attributes)>,
     copied: Copied,
     /// What was made under the hidden name, and has to be cleaned up after a failure.
     claimed: Option<Stat>,
+    staging: Option<Staging>,
     buffer: Vec<u8>,
 }
 
@@ -126,7 +181,9 @@ impl Visitor for Copier<'_> {
         self.run.step(Step::Copy, path);
         let copied = Stat::at(parent, name).map_err(|e| self.error(path, e)).and_then(|stat| match stat.kind {
             FileType::Symlink => self.copy_symlink(parent, name, path).map(|stat| (stat, None)),
-            FileType::Directory => self.copy_folder(parent, name, path, &stat).map(|(folder, stat)| (stat, Some(folder))),
+            FileType::Directory => {
+                self.copy_folder(parent, name, path, &stat).map(|(folder, stat, attributes)| (stat, Some((folder, attributes))))
+            }
             FileType::RegularFile => self.copy_file(parent, name, path).map(|stat| (stat, None)),
             _ => {
                 self.run.error(path, UNSUPPORTED);
@@ -134,9 +191,9 @@ impl Visitor for Copier<'_> {
             }
         });
         match copied {
-            Ok((stat, Some(folder))) => {
+            Ok((stat, Some((folder, attributes)))) => {
                 let id = self.copied.new_id();
-                self.levels.push((id, stat));
+                self.levels.push((id, stat, attributes));
                 Visit::Enter(folder, stat)
             }
             Ok((stat, None)) => {
@@ -156,12 +213,15 @@ impl Visitor for Copier<'_> {
                 return Outcome::Stop;
             }
         };
-        let Some((id, stat)) = self.levels.pop() else { return Outcome::Stop };
+        let Some((id, stat, attributes)) = self.levels.pop() else { return Outcome::Stop };
         if !ok {
             return Outcome::Failed;
         }
-        // Some file systems have no modes or times to set. The copy is complete without them.
-        let _ = fchmod(&made, stat.mode);
+        if let Err(error) = attributes.apply(&made, stat.mode) {
+            self.attributes_error(path, error);
+            return Outcome::Failed;
+        }
+        // Some file systems have no times to set. The copy is complete without them.
         let _ = futimens(&made, &stat.times());
         self.record(name, id, stat);
         Outcome::Ok
@@ -175,7 +235,7 @@ impl Visitor for Copier<'_> {
 /// `Err(())` means that the error has been reported.
 impl Copier<'_> {
     fn record(&mut self, name: &OsStr, id: EntryId, stat: Stat) {
-        let parent = self.levels.last().map_or(0, |(id, _)| *id);
+        let parent = self.levels.last().map_or(0, |(id, ..)| *id);
         self.copied.entries.insert((parent, name.to_owned()), (id, stat));
     }
 
@@ -184,6 +244,18 @@ impl Copier<'_> {
         if self.levels.is_empty() {
             self.claimed = Some(made);
         }
+    }
+
+    /// Keeps other jobs away from the top of the copy.
+    fn protect(&mut self, made: &OwnedFd) -> rustix::io::Result<()> {
+        if self.levels.is_empty() {
+            self.staging = Some(Staging::new(made)?);
+        }
+        Ok(())
+    }
+
+    fn attributes_error(&self, path: &Path, error: Errno) {
+        self.run.error(path, &format!("its extended attributes could not be copied: {}", os_message(&error.into())));
     }
 
     /// Where the copy of a source entry goes: the open folder and the name in it.
@@ -219,7 +291,13 @@ impl Copier<'_> {
         Ok(stat)
     }
 
-    fn copy_folder(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path, stat: &Stat) -> Result<(OwnedFd, Stat), ()> {
+    fn copy_folder(
+        &mut self,
+        parent: BorrowedFd<'_>,
+        name: &OsStr,
+        path: &Path,
+        stat: &Stat,
+    ) -> Result<(OwnedFd, Stat, Attributes), ()> {
         // Owner access lets entries be added, and removed again after a failure. The real mode comes last.
         let (folder, copy) = self.target(name);
         mkdirat(folder, copy, stat.mode | Mode::RWXU).map_err(self.target_error(path))?;
@@ -227,6 +305,7 @@ impl Copier<'_> {
         let made = sys::open_folder(folder, copy);
         self.claim(made_stat);
         let made = made.map_err(self.target_error(path))?;
+        self.protect(&made).map_err(self.target_error(path))?;
 
         self.run.step(Step::Open, path);
         let opened = sys::open_folder(parent, name).and_then(|folder| Ok((Stat::of(&folder)?, folder)));
@@ -236,8 +315,13 @@ impl Copier<'_> {
             self.run.error(path, INSIDE_ITSELF);
             return Err(());
         }
+        if staging::is_live(&stat) || staging::is_locked(&source, name) {
+            self.run.error(path, STILL_COPYING);
+            return Err(());
+        }
+        let attributes = Attributes::read(&source).map_err(|e| self.attributes_error(path, e))?;
         self.made.push(made, made_stat);
-        Ok((source, stat))
+        Ok((source, stat, attributes))
     }
 
     fn copy_file(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Result<Stat, ()> {
@@ -247,19 +331,27 @@ impl Copier<'_> {
             self.run.error(path, UNSUPPORTED);
             return Err(());
         }
+        if staging::is_live(&stat) {
+            self.run.error(path, STILL_COPYING);
+            return Err(());
+        }
+        let attributes = Attributes::read(&input).map_err(|e| self.attributes_error(path, e))?;
+        // A copy belongs to whoever made it, and must not lend that user's rights to others.
+        let mode = stat.mode - Mode::SUID - Mode::SGID;
         let (folder, copy) = self.target(name);
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-        let output = openat(folder, copy, flags, stat.mode).map_err(self.target_error(path))?;
+        let output = openat(folder, copy, flags, mode).map_err(self.target_error(path))?;
         let made = Stat::of(&output).map_err(self.target_error(path))?;
         self.claim(made);
+        self.protect(&output).map_err(self.target_error(path))?;
 
         let mut buffer = std::mem::take(&mut self.buffer);
         let written = match self.copy_bytes(&input, &output, path, &mut buffer) {
-            Ok(()) => {
+            Ok(()) => attributes.apply(&output, mode).map_err(|e| self.attributes_error(path, e)).and_then(|()| {
                 // As for folders.
                 let _ = futimens(&output, &stat.times());
                 sys::close(output).map_err(self.target_error(path))
-            }
+            }),
             Err(error) => {
                 if let Some(error) = error {
                     self.error(path, error);

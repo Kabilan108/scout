@@ -540,9 +540,8 @@ fn names_that_are_not_utf8() {
 /// Trashes `sources` on another file system than `home`. `top` stands in for the top of that mount.
 fn trash_on(top: &Path, sources: &[PathBuf], home: &Path) -> Progress {
     let top = top.to_owned();
-    let host = Host { mount_top: Box::new(move |_| Some(top.clone())), step: Box::new(|_, _, _| {}) };
-    let job = Job::Trash { sources: sources.to_vec(), trash: home.to_owned() };
-    Task::start_on(host, job, || {}).wait(LIMIT).expect("the task ends")
+    let host = Host { mount_top: Box::new(move |_| Some(top.clone())), ..host(|_, _, _| {}) };
+    run_on(host, Job::Trash { sources: sources.to_vec(), trash: home.to_owned() })
 }
 
 #[test]
@@ -669,24 +668,15 @@ fn trashing_never_copies_to_another_mount() {
 
 #[test]
 fn a_full_disk_fails_cleanly() {
-    const ROOT: &str = "SCOUT_TEST_FULL_DISK";
-    if let Some(root) = std::env::var_os(ROOT) {
-        return on_a_small_disk(Path::new(&root));
+    if let Some(root) = child_root() {
+        return on_a_small_disk(&root);
     }
     let tree = tree();
     write(tree.path().join("src/small"), "small");
     fs::write(tree.path().join("src/zbig"), vec![1; 3 << 20]).unwrap();
-    fs::create_dir(tree.path().join("small-disk")).unwrap();
-    let mut child = Command::new(std::env::current_exe().unwrap());
-    child.args(["--exact", "fileops::tests::faults::a_full_disk_fails_cleanly", "--nocapture"]).env(ROOT, tree.path());
-    small_disk::mount_in_child(&mut child, &tree.path().join("small-disk"));
-    match child.output() {
-        Err(error) => println!("skipped: can't mount a small file system without privileges: {error}"),
-        Ok(output) => {
-            let text = String::from_utf8_lossy(&output.stdout);
-            assert!(output.status.success() && text.contains("ran on the small disk"), "{text}");
-        }
-    }
+    let disk = tree.path().join("small-disk");
+    fs::create_dir(&disk).unwrap();
+    with_mounts("faults::a_full_disk_fails_cleanly", tree.path(), &[(Mount::Small, &disk)]);
 }
 
 fn on_a_small_disk(root: &Path) {
@@ -705,12 +695,51 @@ fn on_a_small_disk(root: &Path) {
     }
     assert_eq!(read(source.join("small")), "small");
     assert_eq!(fs::read(source.join("zbig")).unwrap(), vec![1; 3 << 20]);
-    println!("ran on the small disk");
 }
 
-mod small_disk {
+pub(super) enum Mount<'a> {
+    /// This folder, a second time.
+    Again(&'a Path),
+    /// A file system of 1 MiB.
+    Small,
+    /// A file system without attributes and access lists.
+    Bare,
+}
+
+/// Runs one test again in a process of its own, with something mounted at each of these folders. False after saying
+/// why that isn't possible here.
+pub(super) fn with_mounts(test: &str, root: &Path, mounts: &[(Mount<'_>, &Path)]) -> bool {
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child.args(["--exact", &format!("fileops::tests::{test}"), "--nocapture"]).env(CHILD_ROOT, root);
+    namespace::mount_in_child(&mut child, mounts);
+    match child.output() {
+        Err(error) => {
+            println!("skipped: can't mount anything without privileges: {error}");
+            false
+        }
+        Ok(output) => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && text.contains("ran in the child"),
+                "{text}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            true
+        }
+    }
+}
+
+const CHILD_ROOT: &str = "SCOUT_TEST_CHILD";
+
+/// The folder to work in, when this is the process that [`with_mounts`] started.
+pub(super) fn child_root() -> Option<PathBuf> {
+    let root = std::env::var_os(CHILD_ROOT)?;
+    println!("ran in the child");
+    Some(root.into())
+}
+
+mod namespace {
     use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::process::CommandExt;
 
     use rustix::mount::MountFlags;
@@ -718,10 +747,17 @@ mod small_disk {
 
     use super::*;
 
-    /// Gives the child its own mounts, with a file system of 1 MiB at `at`.
     #[allow(unsafe_code)]
-    pub fn mount_in_child(child: &mut Command, at: &Path) {
-        let at = CString::new(at.as_os_str().as_bytes()).unwrap();
+    pub fn mount_in_child(child: &mut Command, mounts: &[(Mount<'_>, &Path)]) {
+        let c_path = |path: &Path| CString::new(path.as_os_str().as_bytes()).unwrap();
+        let mounts: Vec<_> = mounts
+            .iter()
+            .map(|(what, at)| match what {
+                Mount::Again(from) => (c_path(from), None, c_path(at)),
+                Mount::Small => (c"tmpfs".to_owned(), Some((c"tmpfs", c"size=1m")), c_path(at)),
+                Mount::Bare => (c"ramfs".to_owned(), Some((c"ramfs", c"")), c_path(at)),
+            })
+            .collect();
         let ids = [
             ("/proc/self/setgroups", "deny".to_owned()),
             ("/proc/self/uid_map", format!("{0} {0} 1", rustix::process::getuid().as_raw())),
@@ -734,7 +770,14 @@ mod small_disk {
                 let file = rustix::fs::open(*file, OFlags::WRONLY | OFlags::CLOEXEC, Mode::empty())?;
                 rustix::io::write(&file, text.as_bytes())?;
             }
-            rustix::mount::mount(c"tmpfs", at.as_c_str(), c"tmpfs", MountFlags::empty(), c"size=1m")?;
+            for (from, kind, at) in &mounts {
+                match kind {
+                    None => rustix::mount::mount_bind(from.as_c_str(), at.as_c_str())?,
+                    Some((kind, data)) => {
+                        rustix::mount::mount(from.as_c_str(), at.as_c_str(), *kind, MountFlags::empty(), *data)?
+                    }
+                }
+            }
             Ok(())
         };
         // SAFETY: the closure only makes system calls, on data that was prepared before the fork.

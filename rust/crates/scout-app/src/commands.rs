@@ -82,7 +82,11 @@ impl Scout {
                 }
             }
             Id::Map if args.len() < 2 => self.error("usage: map <keys> <command>", tx),
-            Id::Map => self.keys.bind(&args[0], &map_command(args), "", true),
+            Id::Map => {
+                let line = map_command(args);
+                let description = self.action_label(&line).unwrap_or_else(|| line.clone());
+                self.keys.bind(&args[0], &line, &description, self.loading_config);
+            }
             Id::Unmap => self.keys.unbind(args.first().map_or("", String::as_str)),
             Id::ZoomIn => self.zoom(1.0, tx),
             Id::ZoomOut => self.zoom(-1.0, tx),

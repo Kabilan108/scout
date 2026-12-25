@@ -46,7 +46,7 @@ fn the_strip_shows_even_one_tab_and_takes_clicks() {
     assert_eq!(w.rt.state.tab_labels(), ["tree", "alpha"]);
     // A key sequence begun before the click is over.
     w.keys("g");
-    w.click_on("tabs", "tab-1", Mods::NONE);
+    w.click_in("tabs", "tab-1", Mods::NONE);
     assert_eq!((w.rt.state.tabs.active(), here(&w)), (0, "tree".into()));
     assert!(!w.rt.state.keys.is_pending());
     w.keys(" ");

@@ -36,6 +36,9 @@ rm -f "$OUT/xdp.log"
 cat > "$E/dialogs.sh" <<'EOF'
 source "$LIB"
 open_keyboard
+# Everything on the private bus, to see what the dialogs answer.
+dbus-monitor --session > "$E/bus.log" 2>&1 8>&- 9<&- &
+until_true 5 test -s "$E/bus.log" || fail "dbus-monitor did not start"
 # Portal paths are byte strings ("ay"); a bare b'...' in gdbus loses all but two bytes.
 bytes() { printf '%s\0' "$1" | od -An -tx1 -v | tr -s ' \n' ' ' | sed 's/^ //; s/ $//; s/ /, 0x/g; s/^/[byte 0x/; s/$/]/'; }
 FOLDER=$(bytes "$E/files")
@@ -79,15 +82,32 @@ gdbus call --session -d org.freedesktop.FileManager1 -o /org/freedesktop/FileMan
 until_true 12 has_window "scout — " || fail "Show in folder opened no window"
 await_change 400
 shot portal-3-show-in-folder
+until_true 5 grep -q . <(answers "$E/bus.log" | tail -n +5)
 echo "FAILED=$FAILED" > "$E/result"
 EOF
+mark_log
 LIB=$(dirname "$0")/lib.sh
 LIB=$(realpath "$LIB") E=$E OUT=$OUT XDG_DATA_DIRS=$E/share:${XDG_DATA_DIRS:-/run/current-system/sw/share} \
     dbus-run-session -- bash -c 'source "$E/dialogs.sh"' 8>&- 9<&-
 # Only this run's service: others, and the user's own, may run the same binary.
+SERVICES=0
 for pid in $(pgrep -f -- "$BIN --service"); do
-    tr '\0' '\n' < "/proc/$pid/environ" 2> /dev/null | grep -qxF "SCOUT_HARNESS_DIR=$HARNESS" && kill "$pid"
+    tr '\0' '\n' < "/proc/$pid/environ" 2> /dev/null | grep -qxF "SCOUT_HARNESS_DIR=$HARNESS" || continue
+    SERVICES=$((SERVICES + 1))
+    kill "$pid"
 done
+# D-Bus starts the service again after a crash, so only the log tells.
+[ "$SERVICES" = 1 ] || fail "$SERVICES services were running at the end, not 1"
+until_true 5 grep -q "terminated by signal 15" <(log_since_mark)
+service_log=$(log_since_mark)
+grep "crash:" <<< "$service_log" >&2 && fail "scout.log has a crash trace"
+starts=$(grep -c "starting: mode service" <<< "$service_log")
+[ "$starts" = 1 ] || fail "the service started $starts times"
+
+# 0 is a choice, 1 cancelled by the user, 2 ended some other way.
+want=$'Pick a note\t0\nSave report\t0\nChoose folder\t0\nFind one\t0\nCancel me\t1'
+got=$(answers "$E/bus.log")
+[ "$got" = "$want" ] || fail "the dialogs answered:"$'\n'"$got"
 grep -q "FAILED=0" "$E/result" 2> /dev/null || FAILED=1
 
 # The portal logs every path it hands back to the calling app.

@@ -1,0 +1,20 @@
+{
+  "about": "right click: the menu, moving in it, running something from it, leaving it",
+  "open": "files",
+  "steps": [
+    {"menu": true},
+    "<Down>",
+    "<Down>",
+    "<Up>",
+    "<Esc>",
+    "G",
+    {"menu": true},
+    "<Up>",
+    "<CR>",
+    "<A-CR>",
+    "v",
+    "k",
+    {"menu": true},
+    "<Esc>"
+  ]
+}

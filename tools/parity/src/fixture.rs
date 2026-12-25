@@ -13,7 +13,7 @@ use serde::Deserialize;
 use crate::Result;
 
 /// 2020-03-01 12:00:00 UTC. Every entry without a time of its own is a minute newer than the one before.
-const FIRST: Duration = Duration::new(1_583_064_000, 123_456_789);
+pub const FIRST: Duration = Duration::new(1_583_064_000, 123_456_789);
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]

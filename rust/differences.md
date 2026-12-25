@@ -93,3 +93,72 @@ Bulk rename (C1):
 - A byte order mark at the start is ignored as in the Qt build, unless the first name really starts with one.
 - A carriage return at the end of a name is kept. The Qt build strips it when it reads the edited file, and offers to rename such
   files.
+- The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
+- scout.log: messages from libwayland itself (Qt's `captureWaylandLog`) aren't logged. Rune speaks Wayland without libwayland.
+- `scout --report` redacts a file name that holds a line break to its end. Qt stops at the break and shows the rest of the name.
+- `scout --report` starts its log lines at the start of an entry, so it can show a few more than 50, and shows the panic that led to an abort along with it.
+- `scout --version` names the commit without "-dirty".
+
+File operations (C1):
+
+- Names that aren't UTF-8 can be copied, moved, trashed, restored and renamed. The Qt build can't find such files.
+- Trees deeper than the longest path (4,096 bytes) or the open file limit are copied and deleted instead of failing.
+- Files with names of up to 255 bytes can be copied, moved to another file system and bulk renamed. The Qt build fails from 232 bytes.
+- Cleaning up a failed copy also removes finished read-only folders in it. The Qt build leaves the hidden partial copy behind.
+- A single file that fails halfway no longer adds "partial copy left behind" to its errors, since nothing is left.
+- A failed restore or undo, or a name that can't be created, leaves no new parent folders behind.
+- Creating something where a dangling symlink is says "already exists". The Qt build says "could not create".
+- Without RENAME_NOREPLACE, a rename that can't remove the old name takes the new one back. The Qt build leaves both.
+- A folder that can't be read to the end fails the copy. The Qt build copies what it could read and reports success.
+- A file that reports size 0 but has contents is always read to its end. The Qt build trusts `copy_file_range` when that says there
+  is nothing to copy. Both copy /proc/version whole on Linux 6.18.
+- A symlink given with a trailing slash is copied or moved as the symlink. The Qt build copies the folder behind it.
+- Deleting never empties a file system that is mounted inside the folder. The mount and the folders above it stay, with "is a mount
+  point". The same goes for the source of a move to another file system. The Qt build deletes what is on the mount.
+- A move to another file system waits until the copies are on the disk before it removes the originals, and shows "writing to the
+  disk…". If the disk reports an error, or the move is cancelled meanwhile, nothing is moved. The Qt build removes the originals at
+  once, and a power cut or an unplugged disk can then lose the files.
+- Such a move handles up to 64 items, or 3 seconds' worth of them, together. Cancelling takes back the items that aren't done yet.
+- Two tasks that work on the same files take turns. The Qt build runs them together, and deleting a folder while something is being
+  moved into it can lose files for good. No task, in this process or another scout, touches a copy that is still being made: it says
+  "is still being copied".
+- Copies have exactly the original's mode, except setuid and setgid on files. The Qt build applies the umask to files.
+- Copies keep the user's extended attributes and access lists where the file system has them. The Qt build drops them.
+- Copying "/" is refused as copying a folder into itself, and linking to it as "Invalid argument". The Qt build links it as " (2)".
+
+Trash (C1). Where these differ, it is from Qt's library:
+
+- Trashing never overwrites a trashed file that has lost its info file, and fails if the original can't be removed. Qt does the
+  first, and reports the second as done with the file in both places.
+- Trashing works for a named pipe on another file system, where Qt hangs, and for a dangling symlink whose name is already in the
+  trash, where Qt fails.
+- The folders above the home trash are created, for example on a new profile. Qt fails.
+- A home trash that can't be opened doesn't stop files on other mounts from going to the trash there. In Qt it does.
+- On other mounts, `files` and `info` have to be real folders owned by the user, and a `.Trash` that can't be listed is used. Qt follows
+  symlinks for the first, and passes over the second.
+- Info files can only be read by the user (0600), and never record a path with "..".
+- An info file whose path has a NUL, or leads out of its mount through "..", counts as unknown.
+
+Bulk rename (C1):
+
+- When one name can't be changed, all names stay as they were, and the message gives the old and the new one. The Qt build keeps the
+  renames that worked.
+- Names are only hidden for a moment to break up a circle, such as two files that swap names, and one at a time. The Qt build hides
+  all of them first, and leaves them so if it is killed.
+- Renaming a folder together with something inside it is refused, also when a symlink leads there. The Qt build can leave the inner
+  file under a hidden name.
+- Names and edited lines that aren't UTF-8 are refused, where the Qt build puts U+FFFD into the new names. A line with a NUL is
+  refused, where the Qt build cuts the name off there.
+- A byte order mark at the start is ignored as in the Qt build, unless the first name really starts with one.
+- A carriage return at the end of a name is kept. The Qt build strips it when it reads the edited file, and offers to rename such
+  files.
+
+The same as in the Qt build, and listed here because it can surprise (C1):
+
+- Hard links become separate copies, holes in sparse files are filled, and copied symlinks get new times.
+- Files can still change unnoticed in the instant between scout's last look and their removal, or through a memory mapping.
+- Trashing never copies. A file on a mount where the user can't create a trash stays where it is, with "could not move to trash".
+- Undo can't tell a file from one that replaced it within the same few milliseconds.
+- Names longer than 245 bytes can't be trashed.
+- Lists on cards scroll with a touchpad. Qt drops steps smaller than a wheel's notch, so they stay put.
+- Finder results with the same score and length keep the order they were found in. Qt's order among them is arbitrary.

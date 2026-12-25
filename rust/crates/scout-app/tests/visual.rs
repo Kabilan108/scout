@@ -62,7 +62,7 @@ fn visual_mode_marks_a_range() {
     assert_eq!(marked(&w), ["alpha", "beta", "notes.md"]);
     w.keys("k");
     assert_eq!(marked(&w), ["alpha", "notes.md"]);
-    w.click_on("current", "2", Mods::NONE);
+    w.click_in("current", "2", Mods::NONE);
     assert_eq!((w.under_cursor(), w.rt.state.marks.len()), ("file2.txt".into(), 4));
     w.keys("V");
     assert!(!is_visual(&w));
@@ -96,7 +96,7 @@ fn visual_mode_marks_a_range() {
     filter(&mut w, "l");
     w.keys("ggvj");
     assert_eq!(marked(&w), ["alpha", "file2.txt"]);
-    w.click_on("tabs", "tab-1", Mods::NONE);
+    w.click_in("tabs", "tab-1", Mods::NONE);
     assert!(!is_visual(&w));
     assert_eq!(marked(&w), ["alpha", "file2.txt"]);
 }
@@ -129,12 +129,12 @@ fn moves_and_commands_typed_in_one_go_mark_what_they_should() {
 fn clicks_with_ctrl_shift_or_twice_end_visual_mode() {
     let mut w = Window::open(tree(), "tree");
     w.keys("vj");
-    w.click_on("current", "3", CTRL);
+    w.click_in("current", "3", CTRL);
     assert!(!is_visual(&w));
     assert_eq!((marked(&w), w.under_cursor()), (vec!["alpha".into(), "beta".into(), "file10.txt".into()], "beta".into()));
     escape(&mut w);
     w.keys("v");
-    w.click_on("current", "3", SHIFT);
+    w.click_in("current", "3", SHIFT);
     assert!(!is_visual(&w));
     assert_eq!(marked(&w), ["beta", "file2.txt", "file10.txt"]);
     w.keys("k");
@@ -168,6 +168,22 @@ fn the_range_follows_its_anchor_when_the_rows_change() {
     // Sorting is a command.
     w.keys("ss");
     assert!(!is_visual(&w));
+}
+
+#[test]
+fn searching_moves_the_end_of_the_range() {
+    let mut w = Window::open(tree(), "tree");
+    w.keys("v/notes");
+    assert_eq!((w.under_cursor(), marked(&w).len()), ("notes.md".into(), 5));
+    escape(&mut w);
+    assert!(is_visual(&w));
+    assert_eq!(marked(&w), ["alpha"], "leaving the search takes the range back");
+    w.keys("/file");
+    w.press(Key::Enter, Mods::NONE);
+    assert_eq!(marked(&w), ["alpha", "beta", "file2.txt"]);
+    w.keys("n");
+    assert!(is_visual(&w));
+    assert_eq!(marked(&w).len(), 4);
 }
 
 #[test]

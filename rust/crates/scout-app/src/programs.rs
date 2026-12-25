@@ -37,4 +37,8 @@ impl Scout {
     pub(crate) fn copy_text(&mut self, _what: TextOf, tx: &mut Tx) {
         self.unported("copy-path", tx);
     }
+    /// What the key map calls a binding that runs an action. Lane U5 finds the action.
+    pub(crate) fn action_label(&self, _line: &str) -> Option<String> {
+        None
+    }
 }
