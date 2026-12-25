@@ -210,6 +210,7 @@ impl Scout {
             // A file that waits to be selected, but is filtered out, is still the one to come back to.
             tx.instant();
             self.scroll_to_cursor(Slot::Current, tx);
+            self.count_matches();
             return;
         }
         self.current.cursor = row;

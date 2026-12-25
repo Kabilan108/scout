@@ -72,6 +72,14 @@ rustPlatform.buildRustPackage {
   dontStrip = true;
 
   cargoTestFlags = [ "--no-fail-fast" ];
+  # The sandbox refuses setuid bits, starts everything with other signals and open files, and has no /usr.
+  checkFlags = map (test: "--skip=${test}") [
+    "a_new_program_has_no_blocked_or_ignored_signals"
+    "copies_keep_exact_modes_and_attributes"
+    "copies_keep_modes_times_and_symlinks"
+    "programs_get_none_of_scouts_open_files"
+    "unusual_pastes_match_qt"
+  ];
   nativeCheckInputs = [
     dbus
     poppler-utils
