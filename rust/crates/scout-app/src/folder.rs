@@ -33,6 +33,10 @@ pub struct Folder {
     rows: Vec<usize>,
     filter: String,
     accept: Option<Accept>,
+    /// The number of the last listing asked for.
+    pub asked: u64,
+    /// The number of the listing it shows. Those started before come too late.
+    pub listed: u64,
     /// Goes up with every change of the rows.
     pub version: u64,
 }

@@ -428,3 +428,35 @@ fn images_are_drawn_again_for_a_larger_pane() {
     w.settle();
     assert_eq!(image(&w).unwrap().id(), sharp, "a smaller pane needs no new one");
 }
+
+#[test]
+fn navigation_and_preview() {
+    let root = common::root();
+    let home = root.path().join("home");
+    fs::create_dir_all(home.join("alpha/deep")).unwrap();
+    fs::create_dir(home.join("beta")).unwrap();
+    for (name, text) in [("file2.txt", "2"), ("file10.txt", "10"), ("notes.md", "some text"), (".hidden", "")] {
+        fs::write(home.join(name), text).unwrap();
+    }
+    let mut w = Window::open(root, "home");
+    let here = |w: &Window| (w.rt.state.current.path.clone(), w.under_cursor());
+    assert_eq!((w.under_cursor(), w.names().len()), ("alpha".into(), 5));
+    assert!(words(&w).contains(&"deep".into()), "{:?}", words(&w));
+    w.keys("j");
+    assert_eq!(w.under_cursor(), "beta");
+    w.keys("G");
+    assert_eq!(w.under_cursor(), "notes.md");
+    assert!(words(&w).iter().any(|t| t.contains("some text")), "{:?}", words(&w));
+    w.keys("gg3j");
+    assert_eq!(w.under_cursor(), "file10.txt");
+    w.keys("k");
+    assert_eq!(w.under_cursor(), "file2.txt");
+    w.keys("ggl");
+    assert_eq!(w.rt.state.current.path, w.path("home/alpha"));
+    w.keys("h");
+    assert_eq!(here(&w), (w.path("home"), "alpha".into()));
+    w.keys("zh");
+    assert_eq!(w.names().len(), 6);
+    w.keys("H");
+    assert_eq!(w.rt.state.current.path, w.path("home/alpha"));
+}

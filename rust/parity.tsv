@@ -14,7 +14,7 @@ svgPreviewsFillThePane	C5	scout-preview:tests::svg_previews_fill_the_pane
 transparentImagesSitOnACheckerboard	U3	scout-app:transparent_images_sit_on_a_checkerboard,scout-app:ui::preview::tests::the_checkerboard_differs_from_the_background
 animatedGifsPlayWhilePreviewed	U3	scout-app:animated_gifs_play_while_previewed
 pdfPreviewsTurnPagesWithJK	U3	scout-app:pdf_previews_turn_pages_with_j_and_k
-navigationAndPreview	APP	
+navigationAndPreview	APP	scout-app:navigation_and_preview
 copyPasteRenameCreate	APP	scout-app:copy_paste_rename_create
 paletteMarksKeysFromConfig	U1	scout-app:keys_from_the_config_are_marked
 filterFindAndCommands	U1	scout-app:the_filter_takes_globs, scout-app:the_finder_goes_to_what_it_found, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it

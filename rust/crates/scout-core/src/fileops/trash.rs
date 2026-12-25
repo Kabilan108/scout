@@ -145,18 +145,23 @@ pub(super) fn trash(source: &Path, home: &Path, mount_top: &dyn Fn(&Path) -> Opt
     // The path as seen from the mount, since the source's own may lead through symlinks.
     let real = real()?;
     let recorded = if top == Path::new("/") { &real } else { real.strip_prefix(&top).map_err(|_| Errno::XDEV)? };
-    let user = rustix::process::getuid().as_raw();
-    let shared = top.join(".Trash");
+    let [shared, own] = trashes_at(&top);
     // Users may lack the right to list it.
-    if let Ok(folder) = sys::open_real_path(CWD, &shared)
+    if let (Some(above), Some(user)) = (shared.parent(), shared.file_name())
+        && let Ok(folder) = sys::open_real_path(CWD, above)
         && Stat::of(&folder).is_ok_and(|stat| stat.mode.contains(Mode::SVTX))
-        && let Ok(trash) = Trash::open(&folder, Path::new(&user.to_string()), &shared.join(user.to_string()), Owner::Mount)
+        && let Ok(trash) = Trash::open(&folder, Path::new(user), &shared, Owner::Mount)
         && let Ok(trashed) = trash.take(&place, &stat, recorded)
     {
         return Ok(trashed);
     }
-    let own = top.join(format!(".Trash-{user}"));
     Trash::open(CWD, &own, &own, Owner::Mount)?.take(&place, &stat, recorded)
+}
+
+/// The user's part of the shared trash that an administrator may have made on a mount, and the user's own trash there.
+pub(super) fn trashes_at(top: &Path) -> [PathBuf; 2] {
+    let user = rustix::process::getuid().as_raw();
+    [top.join(".Trash").join(user.to_string()), top.join(format!(".Trash-{user}"))]
 }
 
 /// Judged by the closest folder above `home` that exists.

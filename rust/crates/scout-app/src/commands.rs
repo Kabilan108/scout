@@ -28,6 +28,10 @@ impl Scout {
         if !keeps_visual(command.id) {
             self.end_visual(tx);
         }
+        if command.requires_args && words.is_empty() {
+            self.open_palette(&format!("{} ", command.name), tx);
+            return true;
+        }
         self.run(command.id, &words, count, tx);
         true
     }

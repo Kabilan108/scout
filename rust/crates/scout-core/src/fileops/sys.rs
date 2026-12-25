@@ -110,7 +110,7 @@ impl Place {
     }
 }
 
-/// With symlinks resolved, as far as the path exists.
+/// An absolute path with symlinks resolved, as far as it exists.
 pub(crate) fn resolved(path: &Path) -> PathBuf {
     let known = path.ancestors().find_map(|above| Some((above.canonicalize().ok()?, path.strip_prefix(above).ok()?)));
     known.map_or_else(|| path.to_owned(), |(real, rest)| real.join(rest))
@@ -118,7 +118,8 @@ pub(crate) fn resolved(path: &Path) -> PathBuf {
 
 /// One path for each entry, however it is reached. The entry itself may be a symlink.
 pub(crate) fn resolved_entry(path: &Path) -> PathBuf {
-    path.parent().zip(path.file_name()).map_or_else(|| path.to_owned(), |(parent, name)| resolved(parent).join(name))
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    path.parent().zip(path.file_name()).map_or_else(|| path.clone(), |(parent, name)| resolved(parent).join(name))
 }
 
 /// Follows symlinks. The result is only good for reaching entries, and needs no read permission.

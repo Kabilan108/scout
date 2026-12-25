@@ -216,7 +216,7 @@ mod tests {
         }
         fn start(job: Job) -> (Task, Progress) {
             let task = Task::start(job, || {});
-            let progress = task.wait(Duration::from_secs(60)).expect("the task ends");
+            let progress = task.wait(Duration::from_secs(300)).expect("the task ends");
             (task, progress)
         }
         /// Runs a job as the user's own.

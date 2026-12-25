@@ -283,6 +283,9 @@ fn word_before(text: &str, from: usize) -> usize {
     }
 }
 
+/// Rows a question shows before "+N more".
+pub(crate) const SHOWN: usize = 8;
+
 impl Scout {
     pub fn open_prompt(&mut self, spec: Spec, tx: &mut Tx) {
         self.settle(tx);
@@ -499,7 +502,6 @@ impl Scout {
     }
 
     pub fn ask(&mut self, question: Question, tx: &mut Tx) {
-        const SHOWN: usize = 8;
         let Question { title, meta, mut items, body, yes, accept, reject } = question;
         let refuse = reject.clone();
         let spec = Spec {
