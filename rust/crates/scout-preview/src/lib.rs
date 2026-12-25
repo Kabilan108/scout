@@ -8,6 +8,7 @@ mod highlight;
 mod images;
 mod jpeg;
 mod raster;
+mod shrink;
 mod text;
 mod worker;
 

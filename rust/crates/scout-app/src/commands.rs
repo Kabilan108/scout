@@ -1,6 +1,8 @@
 //! Running commands. Every [`CommandId`] is matched here, so none can be forgotten.
 //! Qt source: registerCommands and runCommandLine in mainwindow.cpp.
 
+use std::sync::Arc;
+
 use rune::Tx;
 use scout_core::commands::{CommandId as Id, find, split};
 use scout_core::config::{Setting, map_command, parse_option, parse_sort};
@@ -56,6 +58,7 @@ impl Scout {
             Id::Reload => {
                 use crate::navigation::Slot::{Current, Parent};
                 [Current, Parent].into_iter().for_each(|slot| self.list(slot));
+                self.apps = Arc::default();
             }
             Id::ToggleMark => {
                 for _ in 0..n {
@@ -71,7 +74,7 @@ impl Scout {
                 self.apply(Setting::Hidden(None), tx);
                 self.info(if self.options.show_hidden { "showing hidden files" } else { "hiding hidden files" }, tx);
             }
-            Id::TogglePreview => self.show_preview = !self.show_preview,
+            Id::TogglePreview => self.apply(Setting::Preview(None), tx),
             Id::Sort => match parse_sort(args) {
                 Ok(setting) => self.apply(setting, tx),
                 Err(problem) => self.error(problem, tx),
@@ -165,7 +168,7 @@ impl Scout {
         self.remember_zoom(tx);
     }
 
-    fn remember_zoom(&mut self, tx: &mut Tx) {
+    pub(crate) fn remember_zoom(&mut self, tx: &mut Tx) {
         tx.instant();
         let zoomed = self.look.zoom.zoomed;
         if let Err(e) = (StateFile { path: self.places.state.clone() }).set_font_size(zoomed) {

@@ -7,7 +7,9 @@ pub mod failure;
 pub mod icon;
 pub mod keysheet;
 pub mod overlays;
+pub mod preview;
 pub mod prompt;
+pub mod properties;
 pub mod tasks;
 pub mod whichkey;
 
@@ -31,11 +33,8 @@ pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
     let parent = columns::column(s, Slot::Parent, p.mantle).w(column_width(0, width) - 1.0);
     let current = columns::column(s, Slot::Current, p.base);
     let mut columns = row().w_full().grow(1.0).min_h(0.0).child(parent).child(rule());
-    columns = if s.show_preview {
-        columns
-            .child(current.w(column_width(1, width) - 1.0))
-            .child(rule())
-            .child(columns::column(s, Slot::Inside, p.base).grow(1.0))
+    columns = if s.show_preview || s.shelf.is_open() {
+        columns.child(current.w(column_width(1, width) - 1.0)).child(rule()).child(preview::pane(s).grow(1.0))
     } else {
         columns.child(current.grow(1.0))
     };

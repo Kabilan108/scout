@@ -12,7 +12,8 @@ use crate::folder::Listing;
 use crate::navigation::Slot;
 use crate::window::Scout;
 
-const SLOTS: [Slot; 3] = [Slot::Parent, Slot::Current, Slot::Inside];
+/// The preview keeps showing what it has until there is something new, so it needs no help.
+const SLOTS: [Slot; 2] = [Slot::Parent, Slot::Current];
 
 /// What a tab goes back to. The tab on screen is in [`Scout`]'s own fields, and its entry here is out of date.
 #[derive(Clone, Debug, Default)]
@@ -29,10 +30,9 @@ impl Tab {
         Self { path, ..Self::default() }
     }
 
-    /// The folders its three columns show.
-    fn folders(&self) -> impl Iterator<Item = PathBuf> {
-        let inside = self.last_selected.get(&self.path).map(|name| self.path.join(name));
-        [self.path.parent().map(Path::to_owned), Some(self.path.clone()), inside].into_iter().flatten()
+    /// The folders its columns show.
+    fn folders(&self) -> impl Iterator<Item = &Path> {
+        [Some(self.path.as_path()), self.path.parent()].into_iter().flatten()
     }
 }
 
@@ -203,13 +203,6 @@ impl Scout {
     }
 
     fn show_kept_listings(&mut self, tx: &mut Tx) {
-        let under_cursor = self.last_selected.get(&self.current.path).map(|name| self.current.path.join(name));
-        if let Some(folder) =
-            under_cursor.filter(|f| self.inside.path.as_os_str().is_empty() && self.tabs.listings.contains_key(f))
-        {
-            self.inside.open(&folder);
-            self.list(Slot::Inside);
-        }
         let options = self.options;
         let mut shown = Vec::new();
         for slot in SLOTS {
@@ -223,11 +216,13 @@ impl Scout {
         }
         for slot in shown {
             self.place_cursor(slot, tx);
+            if matches!(slot, Slot::Current) {
+                self.preview_refreshed(tx);
+            }
         }
-        self.watch();
         let others = self.tabs.all.iter().enumerate().filter(|(i, _)| *i != self.tabs.active);
-        let needed: HashSet<PathBuf> = others.flat_map(|(_, tab)| tab.folders()).collect();
-        self.tabs.listings.retain(|path, _| needed.contains(path));
+        let needed: HashSet<&Path> = others.flat_map(|(_, tab)| tab.folders()).collect();
+        self.tabs.listings.retain(|path, _| needed.contains(path.as_path()));
     }
 
     /// The tabs of the window closed last. False if there were none.

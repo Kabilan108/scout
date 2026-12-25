@@ -92,7 +92,7 @@ pub fn card(look: &Look, sheet: &Sheet, room: Room) -> El {
     let wide = |columns: f32| columns * widths.group + (columns - 1.0) * GAP + 2.0 * card::PADDING;
     let columns = [4.0, 3.0, 2.0].into_iter().find(|n| wide(*n) <= room.card_width()).unwrap_or(1.0);
     let width = wide(columns).min(room.card_width());
-    let inner = width - 2.0 * card::PADDING;
+    let inner = (width - 2.0 * card::PADDING).max(0.0);
     let (boxes, content) = place(look, &sheet.groups, &widths, inner);
     let height = (around_content(look) + content + 6.0).min(room.card_height(24.0));
     let shown = (height - around_content(look)).max(0.0);
@@ -144,8 +144,9 @@ fn intro(look: &Look, sheet: &Sheet, inner: f32) -> El {
 fn group_box(look: &Look, b: Box, key_width: f32) -> El {
     let p = look.palette();
     let height = card::row_height(look);
+    let key_width = key_width.min(b.width - 2.0 * INSET).max(0.0);
     let description_width = (b.width - 1.0 - 2.0 * INSET - key_width - KEY_GAP).max(0.0);
-    let title = text(b.group.title.as_str()).font(look.bold()).color(color(p.text)).nowrap();
+    let title = text(b.group.title.as_str()).font(look.bold()).color(color(p.text)).min_w(0.0).truncate();
     let rows = b.group.rows.iter().zip(b.keys).map(|(entry, keys)| {
         let keys = keys
             .into_iter()

@@ -12,6 +12,7 @@ use rune::{
 };
 use scout_core::Cancel;
 
+use crate::raster::contain;
 use crate::{Frame, animation, jpeg, raster, read_file, worker};
 
 pub const UNSUPPORTED: &str = "Unsupported image format";
@@ -141,7 +142,7 @@ impl Loaded {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Format {
+pub enum Format {
     Jpeg,
     Png,
     Gif,
@@ -176,7 +177,7 @@ pub fn kind(path: &Path, mime: &str) -> Kind {
     if known { Kind::Drawn } else { Kind::NotAnImage }
 }
 
-fn sniff(bytes: &[u8], mime: &str) -> Option<Format> {
+pub fn sniff(bytes: &[u8], mime: &str) -> Option<Format> {
     if bytes.starts_with(b"icns") {
         return Some(Format::Icns);
     }
@@ -241,7 +242,7 @@ pub fn decode_png(bytes: Vec<u8>, cancel: &Cancel) -> Option<Option<Frame>> {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Fit {
+pub enum Fit {
     Pane(Target),
     /// Within a square of this side, vectors filling it.
     Square(u32),
@@ -271,7 +272,7 @@ pub fn frame(width: u32, height: u32, rgba: Vec<u8>) -> Frame {
 }
 
 /// `None` once cancelled, `Some(None)` for a picture that can't be decoded within the limits.
-fn decode(
+pub fn decode(
     bytes: Arc<[u8]>,
     format: Format,
     fit: Fit,
@@ -279,46 +280,65 @@ fn decode(
     cancel: &Cancel,
     early: &mut dyn FnMut(Loaded),
 ) -> Option<Option<Loaded>> {
+    let side = fit.raster_side();
     let size = stated_size(&bytes);
-    let need = decoding_bytes(&bytes, format, size);
-    if need > MOST_DECODED {
+    let Some(need) = decoding_bytes(&bytes, format, size, side).filter(|&need| need <= MOST_DECODED) else {
         return Some(None);
-    }
+    };
     let inner = cancel.clone();
     worker::run(cancel, need + bytes.len() as u64, early, move |early| {
-        let side = fit.raster_side();
-        match format {
-            Format::Svg => decode_svg(&bytes, fit, font),
-            Format::Other(format) => raster::other(&bytes, format, side, &inner),
-            Format::Jxl => raster::jxl(&bytes, side, size, &inner),
-            Format::Jpeg => jpeg::decode(&bytes, side, &inner)
-                .or_else(|| Some(Loaded::still(raster::rune_cancellable(&bytes, side, &inner)?, size))),
-            Format::Png => Some(Loaded::still(raster::rune_cancellable(&bytes, side, &inner)?, size)),
-            Format::Icns => {
-                // They stay small, and nothing else tells the size.
-                let (width, height, rgba) = raster_rgba_contain(&bytes, 4096, 4096, limits()).ok()?;
-                Some(Loaded::still(shrink(width, height, &rgba, side)?, Some((width, height))))
-            }
-            Format::Ico => {
-                let first = first_icon(&bytes);
-                let bytes = first.as_deref().unwrap_or(&bytes);
-                contain(bytes, side, stated_size(bytes))
-            }
-            Format::Gif | Format::Webp => match animation::load(&bytes, side, &inner, early) {
-                Some(animated) => animated,
-                None => contain(&bytes, side, size),
-            },
-            Format::Bmp | Format::Avif | Format::Heif => contain(&bytes, side, size),
-        }
+        decode_here(&bytes, format, fit, font, size, &inner, early)
     })
 }
 
-fn contain(bytes: &[u8], side: u32, size: Option<(u32, u32)>) -> Option<Loaded> {
-    let (width, height, rgba) = raster_rgba_contain(bytes, side, side, limits()).ok()?;
-    Some(Loaded::still(frame(width, height, rgba), size))
+/// Everything runs on this thread, so that a job's share is given back when its memory is.
+pub fn decode_here(
+    bytes: &Arc<[u8]>,
+    format: Format,
+    fit: Fit,
+    font: Option<Arc<[u8]>>,
+    size: Option<(u32, u32)>,
+    cancel: &Cancel,
+    early: &mut dyn FnMut(Loaded),
+) -> Option<Loaded> {
+    let side = fit.raster_side();
+    match format {
+        Format::Svg => decode_svg(bytes, fit, font),
+        Format::Other(format) => raster::other(bytes, format, side, cancel),
+        Format::Jxl => raster::jxl(bytes, side, size, cancel),
+        Format::Jpeg => jpeg::decode_or(bytes, side, cancel, || contain(bytes, side, size, limits())),
+        Format::Png => raster::png(bytes, side, size, cancel),
+        Format::Icns => {
+            // They stay small, and nothing else tells the size.
+            let (width, height, rgba) = raster_rgba_contain(bytes, MOST_ICON_SIDE, MOST_ICON_SIDE, icon_limits()).ok()?;
+            Some(Loaded::still(shrink(width, height, &rgba, side)?, Some((width, height))))
+        }
+        Format::Ico => {
+            let first = first_icon(bytes);
+            let bytes = first.as_deref().unwrap_or(bytes);
+            contain(bytes, side, stated_size(bytes), icon_limits())
+        }
+        Format::Gif | Format::Webp => match animation::load(bytes, side, cancel, early) {
+            Some(animated) => animated,
+            None => contain(bytes, side, size, limits()),
+        },
+        Format::Bmp | Format::Avif | Format::Heif => contain(bytes, side, size, limits()),
+    }
 }
 
-/// The size the file gives for itself.
+const MOST_ICON_SIDE: u32 = 2048;
+
+fn icon_limits() -> ImageLimits {
+    let pixels = u64::from(MOST_ICON_SIDE) * u64::from(MOST_ICON_SIDE);
+    ImageLimits::new().with_max_side(MOST_ICON_SIDE).with_max_pixels(pixels).with_max_alloc(pixels * 4)
+}
+
+/// A picture that has pixels, and not too many.
+pub fn within_limits(width: u32, height: u32) -> bool {
+    width > 0 && height > 0 && width.max(height) <= MOST_SIDE && u64::from(width) * u64::from(height) <= MOST_PIXELS
+}
+
+/// The size the file gives for itself, if that is within the limits.
 pub fn stated_size(bytes: &[u8]) -> Option<(u32, u32)> {
     // Without `limits`' cap on memory: decoders that scale while they read need far less than a whole picture.
     let limits = ImageLimits::new().with_max_source_side(MOST_SIDE).with_max_source_pixels(MOST_PIXELS);
@@ -326,28 +346,36 @@ pub fn stated_size(bytes: &[u8]) -> Option<(u32, u32)> {
     // An AVIF's rotation is part of its stated size. Other formats keep theirs in metadata.
     let upright = info.upright_size.filter(|_| format == RasterFormat::Avif);
     let [width, height] = upright.unwrap_or(info.encoded_size);
-    Some((width, height))
+    within_limits(width, height).then_some((width, height))
 }
 
-/// What decoding takes besides the file, measured for each format with room to spare.
-fn decoding_bytes(bytes: &[u8], format: Format, size: Option<(u32, u32)>) -> u64 {
-    let pixels = size.map_or(0, |(width, height)| u64::from(width) * u64::from(height));
-    let each = match format {
-        Format::Jpeg if jpeg::is_progressive(bytes) => 7,
-        Format::Png if bytes.get(28) != Some(&0) => 8,
-        // Scaled while they are read.
-        Format::Jpeg | Format::Png => return worker::SMALL / 2,
-        Format::Gif | Format::Webp => {
-            return animation::decoding_bytes(size).max(pixels * 9);
-        }
-        Format::Bmp | Format::Heif => 9,
-        Format::Avif => 12,
-        // Up to 1024 pixels a side.
-        Format::Ico | Format::Icns => return worker::SMALL / 2,
-        Format::Svg => return MOST_DECODED / 2,
-        Format::Jxl | Format::Other(_) => return MOST_DECODED,
+/// What the finished picture takes while its colors are converted, it is turned and handed over.
+pub fn result_bytes((width, height): (u32, u32), side: u32) -> u64 {
+    let (width, height) = contained(width, height, side);
+    u64::from(width) * u64::from(height) * 16 + worker::SMALL / 4
+}
+
+/// What decoding takes besides the file, measured for each format with room to spare. `None` when the size is
+/// needed to tell, and the file doesn't give one within the limits.
+fn decoding_bytes(bytes: &[u8], format: Format, size: Option<(u32, u32)>, side: u32) -> Option<u64> {
+    // Decoded whole, at so many bytes a pixel. The result is made once the rest is down to its pixels.
+    let whole = |each: u64| {
+        let size = size?;
+        let pixels = u64::from(size.0) * u64::from(size.1);
+        Some((pixels * each + worker::SMALL / 4).max(pixels * 4 + result_bytes(size, side)))
     };
-    pixels * each + worker::SMALL / 4
+    match format {
+        Format::Jpeg => jpeg::decoding_bytes(bytes, side),
+        Format::Png if raster::is_interlaced(bytes) => whole(8),
+        Format::Png => Some(result_bytes(size?, side)),
+        Format::Gif | Format::Webp => Some(animation::decoding_bytes(size?).max(whole(9)?)),
+        Format::Bmp | Format::Heif => whole(9),
+        Format::Avif => whole(12),
+        Format::Jxl => Some(raster::jxl_bytes(size?, side)),
+        Format::Ico | Format::Icns => Some(worker::SMALL),
+        Format::Svg => Some(MOST_DECODED / 2),
+        Format::Other(_) => Some(MOST_DECODED),
+    }
 }
 
 /// An icon file cut down to its first picture, the one shown, since Rune would pick the best.
@@ -383,11 +411,11 @@ fn decode_svg(bytes: &[u8], fit: Fit, font: Option<Arc<[u8]>>) -> Option<Loaded>
     Some(Loaded::still(frame(w, h, rgba), Some((width as u32, height as u32))))
 }
 
-pub fn upright(small: Frame, orientation: Orientation) -> Option<Frame> {
+pub fn upright((width, height, rgba): (u32, u32, Vec<u8>), orientation: Orientation) -> Option<Frame> {
     if orientation == Orientation::NoTransforms {
-        return Some(small);
+        return Some(frame(width, height, rgba));
     }
-    let mut image = DynamicImage::ImageRgba8(image::RgbaImage::from_raw(small.width, small.height, small.rgba.to_vec())?);
+    let mut image = DynamicImage::ImageRgba8(image::RgbaImage::from_raw(width, height, rgba)?);
     image.apply_orientation(orientation);
     Some(frame(image.width(), image.height(), image.into_rgba8().into_raw()))
 }

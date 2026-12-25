@@ -38,7 +38,13 @@ impl Scout {
                 self.look.refresh();
             }
             Setting::Font(name) => self.look.family = Family::intern(&name),
-            Setting::FontSize(points) => self.look.zoom.configure(points, false),
+            Setting::FontSize(points) => {
+                self.look.zoom.configure(points, !self.loading_config);
+                // Another window may have saved a zoom this one never saw.
+                if !self.loading_config {
+                    self.remember_zoom(tx);
+                }
+            }
             Setting::Editor(command) => self.editor = command,
         }
         tx.instant();

@@ -36,7 +36,9 @@ Each needs Tony's approval before the switch.
   stops after 5 seconds, and the animation is what was reached by then.
 - Animations over 24 megapixels a frame show their first frame only.
 - An image shows the info card when it has over 200 megapixels, its file is over 256 MB, or decoding it would take over 512 MB
-  besides the file: about 57 megapixels for HEIC, 43 for AVIF, 74 for progressive JPEG. Qt's limit is 256 MB of pixels.
+  besides the file: over about 57 megapixels for HEIC, 43 for AVIF, 80 for a progressive JPEG with full color detail and 125 for a lossless one.
+  Qt's limit is 256 MB of pixels.
+- JPEG XL images in CMYK over about 7 megapixels have their inks mixed without their color profile.
 - pdftoppm, pdfinfo and ffmpegthumbnailer are stopped after 20 seconds. Qt waits for ever.
 - An archive listing stops after 10 seconds, or 8 GB unpacked to get past compressed contents, and says so in its last line.
 - TGA images show. Qt takes most of them for cursor files and fails.
@@ -93,6 +95,15 @@ Bulk rename (C1):
 - A byte order mark at the start is ignored as in the Qt build, unless the first name really starts with one.
 - A carriage return at the end of a name is kept. The Qt build strips it when it reads the edited file, and offers to rename such
   files.
+- A previewed file that is written to, replaced or changes its permissions is shown again. Qt keeps showing what it first
+  read until the cursor leaves. The place a text was scrolled to and a PDF's page stay.
+- While a preview loads, the last one stays, for 0.15 seconds at most. Then the file's caption shows, or "reading archive…".
+  Qt shows those at once.
+- An image that was cut down for a small pane is drawn again when the pane or the display's scale grows. Qt stretches it.
+- Highlighting uses the theme's own colors, moved to where they can be read: comments are darker than Qt's on light themes
+  and lighter on dark ones.
+- `J` and `K` do nothing until the preview of the file under the cursor is there. Qt scrolls the one before.
+- Byte counts in the properties are grouped with commas in every locale.
 - The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
 - scout.log: messages from libwayland itself (Qt's `captureWaylandLog`) aren't logged. Rune speaks Wayland without libwayland.
 - `scout --report` also redacts the home folder where Qt shows it: after a host in a URL (`file://localhost/home/you`), with encoded or doubled slashes, `.` or `..` in it, as `$HOME` or `~you`, and under its real path when `/home` is a symlink.

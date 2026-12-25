@@ -133,7 +133,8 @@ fn a_tab_seen_before_shows_its_files_at_once() {
         assert_eq!((here(&w), w.under_cursor(), w.names().len()), (folder.into(), cursor.into(), rows));
         assert_eq!(w.rt.state.parent.at_cursor().map(|e| e.path.clone()), Some(w.path(folder)));
         let listed = if folder == "tree" { 6 } else { 3 };
-        w.wait_for("the folder to be listed again", |s| s.current.len() == listed);
+        w.until("the folder to be listed again", |w| w.rt.state.current.len() == listed);
+        w.settle();
     }
 }
 

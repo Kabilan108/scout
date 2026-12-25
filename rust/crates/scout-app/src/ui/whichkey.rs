@@ -25,7 +25,7 @@ fn layout(look: &Look, items: &[Continuation], labels: &[String], room: Room) ->
     let key_width = widest(&mut labels.iter().map(|key| card::width(look, key)));
     let label_width = widest(&mut items.iter().map(|item| card::width(look, &item.label)));
     let natural = key_width + KEY_GAP + label_width.min(WIDEST_LABEL);
-    let inner = room.card_width() - 2.0 * card::PADDING;
+    let inner = (room.card_width() - 2.0 * card::PADDING).max(0.0);
     let columns = if items.len() > 6 && inner >= 2.0 * natural + COLUMN_GAP { 2 } else { 1 };
     let widest_column = if columns == 2 { ((inner - COLUMN_GAP) / 2.0).floor() } else { inner };
     let fitting = (room.card_height(4.0) - card::header_height(look) - 8.0) / card::row_height(look);
@@ -33,12 +33,17 @@ fn layout(look: &Look, items: &[Continuation], labels: &[String], room: Room) ->
     // The last slot turns into the "+N more" line.
     let slots = columns * rows;
     let hidden = if items.len() > slots { items.len() + 1 - slots } else { 0 };
-    Layout { columns, rows, key_width, column_width: natural.min(widest_column).max(1.0), hidden }
+    let column_width = natural.min(widest_column).max(1.0);
+    Layout { columns, rows, key_width: key_width.min(column_width), column_width, hidden }
 }
 
-pub fn card(look: &Look, keys: &KeyMap, room: Room) -> El {
+/// `None` when nothing can follow.
+pub fn card(look: &Look, keys: &KeyMap, room: Room) -> Option<El> {
     let p = look.palette();
     let items = keys.continuations();
+    if items.is_empty() {
+        return None;
+    }
     let labels: Vec<String> = items.iter().map(|item| key_label(std::slice::from_ref(&item.key))).collect();
     let prefix = keys.pending_display();
     let typed = keys.pending_keys().concat();
@@ -57,12 +62,13 @@ pub fn card(look: &Look, keys: &KeyMap, room: Room) -> El {
                 .h(height)
                 .center_y()
                 .gap(KEY_GAP)
-                .child(card::words(look, key.as_str(), p.yellow).w(l.key_width))
+                .child(card::words(look, key.as_str(), p.yellow).w(l.key_width).truncate())
                 .child(card::words(look, item.label.as_str(), c).w(label_width).truncate())
         })
         .collect();
     if l.hidden > 0 {
-        slots.push(row().h(height).center_y().child(card::words(look, format!("+{} more", l.hidden), p.subtext)));
+        let more = card::words(look, format!("+{} more", l.hidden), p.subtext).w(l.column_width).truncate();
+        slots.push(row().h(height).center_y().child(more));
     }
     let mut columns = row().px(card::PADDING).gap(COLUMN_GAP);
     let mut slots = slots.into_iter();
@@ -75,10 +81,11 @@ pub fn card(look: &Look, keys: &KeyMap, room: Room) -> El {
     let width = (list_width.max(header_width) + 2.0 * card::PADDING).min(room.card_width());
     let body = (card::header_height(look) + l.rows as f32 * height + 8.0).min(room.card_height(4.0));
     let top = (room.bottom - card::SHADOW_BOTTOM - body).max(room.top + card::SHADOW_TOP);
-    card::frame(look)
+    let card = card::frame(look)
         .key("which-key")
         .absolute(room.centered(width), top)
         .size(width, body)
         .child(card::header(look, family, "", &prefix))
-        .child(columns)
+        .child(columns);
+    Some(card)
 }

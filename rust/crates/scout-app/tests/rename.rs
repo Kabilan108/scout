@@ -60,11 +60,13 @@ fn open_editors(w: &Window) -> usize {
 }
 
 fn wait_for_question(w: &mut Window) {
-    w.wait_for("the question", |s| s.prompt.is_some());
+    w.until("the question", |w| w.rt.state.prompt.is_some());
+    w.settle();
 }
 
 fn wait_for_message(w: &mut Window, words: &str) {
-    w.wait_for(words, |s| s.message.as_ref().is_some_and(|m| m.text.contains(words)));
+    w.until(words, |w| w.rt.state.message.as_ref().is_some_and(|m| m.text.contains(words)));
+    w.settle();
 }
 
 /// As if the user edited the names and closed the editor.
@@ -92,7 +94,8 @@ fn bulk_rename_swaps_names_asks_first_and_can_be_undone() {
     w.keys("y");
     assert_eq!(w.message(), "renamed 3 items");
     assert_eq!((read(&w, "tree/file10.txt"), read(&w, "tree/file2.txt")), ("file2.txt".into(), "file10.txt".into()));
-    w.wait_for("the new names", |s| s.current.row_of("NOTES.md".as_ref()).is_some());
+    w.until("the new names", |w| w.rt.state.current.row_of("NOTES.md".as_ref()).is_some());
+    w.settle();
     assert_eq!(w.under_cursor(), "file10.txt", "the cursor stays on its file");
 
     assert_eq!(w.rt.state.undo_stack.len(), 1);
@@ -174,7 +177,8 @@ fn marks_are_renamed_wherever_they_are_and_stay_marked() {
     w.keys("y");
     let expected = ["tree/alpha/uno.md", "tree/file2.txt", "tree/noten.md"].map(|p| w.path(p));
     assert_eq!(w.rt.state.marks.paths(), expected);
-    w.wait_for("the new name", |s| s.current.row_of("uno.md".as_ref()).is_some());
+    w.until("the new name", |w| w.rt.state.current.row_of("uno.md".as_ref()).is_some());
+    w.settle();
     assert_eq!(w.under_cursor(), "uno.md");
 }
 
@@ -231,7 +235,8 @@ fn what_cannot_be_edited_or_started_says_so() {
     w.keys("R");
     assert_eq!(w.message(), "can't bulk rename names that aren't valid UTF-8: odd\u{fffd}");
     fs::remove_file(odd).unwrap();
-    w.wait_for("the file to go", |s| s.current.len() == 5);
+    w.until("the file to go", |w| w.rt.state.current.len() == 5);
+    w.settle();
     fs::remove_dir(w.path("temp")).unwrap();
     w.keys("R");
     assert_eq!(w.message(), "could not create a temporary folder");

@@ -147,7 +147,8 @@ fn the_range_follows_its_anchor_when_the_rows_change() {
     w.keys("jjvj");
     assert_eq!(marked(&w), ["file2.txt", "file10.txt"]);
     fs::create_dir(w.path("tree/aaa")).unwrap();
-    w.wait_for("the new folder", |s| s.current.len() == 6);
+    w.until("the new folder", |w| w.rt.state.current.len() == 6);
+    w.settle();
     assert!(is_visual(&w));
     assert_eq!((marked(&w), w.under_cursor()), (vec!["file2.txt".into(), "file10.txt".into()], "file10.txt".into()));
 
@@ -155,7 +156,8 @@ fn the_range_follows_its_anchor_when_the_rows_change() {
     filter(&mut w, "e");
     w.keys("gg");
     fs::remove_file(w.path("tree/file2.txt")).unwrap();
-    w.wait_for("the file to go", |s| s.current.row_of("file2.txt".as_ref()).is_none());
+    w.until("the file to go", |w| w.rt.state.current.row_of("file2.txt".as_ref()).is_none());
+    w.settle();
     assert_eq!(w.names(), ["beta", "file10.txt", "notes.md"]);
     assert_eq!(marked(&w), ["beta", "file10.txt", "notes.md"]);
 

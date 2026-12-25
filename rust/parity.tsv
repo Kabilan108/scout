@@ -7,31 +7,31 @@ commandLineSplitting	C3	scout-core:commands::tests::splits_command_lines
 clipboardEncoding	C4	scout-core:clipboard::tests::files_are_encoded_for_nautilus_and_dolphin
 desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
 fileOperations	C1	scout-core:fileops::tests::file_operations
-textPreviewsShowLineNumbers	U3	
-switchingHighlightedPreviewsIsSafe	U3	
+textPreviewsShowLineNumbers	U3	scout-app:text_previews_show_line_numbers
+switchingHighlightedPreviewsIsSafe	U3	scout-app:switching_highlighted_previews_shows_the_last
 pdfPreviewRendersWithoutWritingFiles	C5	scout-preview:tests::pdf_preview_renders_without_writing_files
 svgPreviewsFillThePane	C5	scout-preview:tests::svg_previews_fill_the_pane
-transparentImagesSitOnACheckerboard	U3	
-animatedGifsPlayWhilePreviewed	U3	
-pdfPreviewsTurnPagesWithJK	U3	
+transparentImagesSitOnACheckerboard	U3	scout-app:transparent_images_sit_on_a_checkerboard,scout-app:ui::preview::tests::the_checkerboard_differs_from_the_background
+animatedGifsPlayWhilePreviewed	U3	scout-app:animated_gifs_play_while_previewed
+pdfPreviewsTurnPagesWithJK	U3	scout-app:pdf_previews_turn_pages_with_j_and_k
 navigationAndPreview	APP	
 copyPasteRenameCreate	APP	scout-app:copy_paste_rename_create
 paletteMarksKeysFromConfig	U1	scout-app:keys_from_the_config_are_marked
 filterFindAndCommands	U1	scout-app:the_filter_takes_globs, scout-app:the_finder_goes_to_what_it_found, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it
-themeSwitchRepaintsColumns	APP	
+themeSwitchRepaintsColumns	APP	scout-app:the_theme_follows_set_and_stylix
 textMeetsContrastInEveryTheme	C3	scout-core:theme::tests::text_meets_contrast_in_every_theme
 deleteNeverFollowsSymlinks	C1	scout-core:fileops::tests::delete_never_follows_symlinks, scout-core:fileops::tests::faults::delete_is_not_redirected_by_a_swapped_folder
 symlinkAliasCannotCopyIntoItself	C1	scout-core:fileops::tests::symlink_alias_cannot_copy_into_itself
 renamesNeverReplace	C1	scout-core:fileops::tests::renames_never_replace
 failedCopyLeavesNothingBehind	C1	scout-core:fileops::tests::failed_copy_leaves_nothing_behind
 mimeRemovalOnlyAffectsLowerLevels	C4	scout-core:desktop::tests::removals_only_affect_lower_lists
-filterKeepsRememberedCursor	APP	
+filterKeepsRememberedCursor	APP	scout-app:a_filter_keeps_the_remembered_cursor
 nameMatcherTakesSubstringsAndGlobs	C2	scout-core:matcher::tests::takes_substrings_and_globs
 filterTakesGlobs	U1	scout-app:the_filter_takes_globs
 searchBarCountsMatchesAndTakesGlobs	U1	scout-app:the_search_bar_counts_matches_and_takes_globs
 paletteMergesHelpAndRunsArguments	U1	scout-app:rows_hold_every_key_and_are_found_by_them, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it, scout-app:a_search_without_a_match_runs_nothing, scout-app:the_old_names_open_the_palette
 keyMapSheetFollowsTheBindings	U2	scout-app:key_map_sheet_follows_the_bindings, scout-app:the_key_map_scrolls_and_the_list_stays
-propertiesShelfFollowsTheCursor	U3	
+propertiesShelfFollowsTheCursor	U3	scout-app:properties_shelf_follows_the_cursor
 tabsShowEvenWhenThereIsOne	U4	scout-app:the_strip_shows_even_one_tab_and_takes_clicks
 crossDeviceMoveCopiesThenRemoves	C1	scout-core:fileops::tests::cross_device_move_copies_then_removes
 unreadableFolderCopyCleansUp	C1	scout-core:fileops::tests::unreadable_folder_copy_cleans_up
@@ -54,12 +54,12 @@ crossDeviceMoveJudgesHardLinksByName	C1	scout-core:fileops::tests::cross_device_
 chooserOpenSaveAndFolders	U6	
 portalOptionsAndResults	C6	scout-service:portal::tests::options_and_results, scout-core:chooser::tests::filters_match_qt, scout-service:options_and_results_on_the_wire, scout-service:cancelled_withdrawn_and_dropped_dialogs
 goKeysAndRemovedBindings	APP	
-zoomIsRememberedAndReset	APP	
+zoomIsRememberedAndReset	APP	scout-app:zoom_is_remembered_and_reset
 tabsRestoredOnlyWithoutAPath	U4	scout-app:tabs_are_restored_only_without_a_path, scout-service:tests::items_are_grouped_by_folder
 defaultBindingsNeverShadowEachOther	C3	scout-core:keymap::tests::default_bindings_never_shadow_each_other
 # The Qt test also runs `scout --check-config` for real. The app lane must add that test to this row.
 configCheckFindsErrorsAndOverrides	C3	scout-core:config::tests::finds_errors_and_overrides, scout-core:config::tests::check_prints_a_report_and_a_status
-configErrorsReachStatusBarAndLog	APP	
+configErrorsReachStatusBarAndLog	APP	scout-app:config_errors_reach_the_status_bar_and_the_log
 configChecksActionsAndMenus	C3	scout-core:config::tests::checks_actions_and_menus, scout-core:actions::tests::options_end_where_the_program_starts
 contextMenuFollowsTheConfig	U5	
 actionIconsKeepTheirColors	C5	scout-preview:tests::action_icons_keep_their_colors
