@@ -41,7 +41,7 @@ pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
     };
     let columns = columns.children(splits::handles(s, width, with_preview));
     let top = s.look.bar_height();
-    let current = [left, top, right - left, height - top - s.look.bar_height() - dialog::bar_height(s)];
+    let current = [left, top, right - left, height - top - s.look.bar_height() - dialog::bar_height(s) - prompt::bar_height(s)];
     s.menu.layout.set(Layout { window: (width, height), scale: cx.env().scale, current });
     col()
         .w_full()

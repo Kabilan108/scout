@@ -218,3 +218,6 @@ File dialogs and the service (U6):
 - Trashing that fails leaves no empty trash folder behind.
 - If the file a tab remembers was renamed in another tab, the cursor goes to the row it had. The Qt build may go to the first row.
 - Alt with a letter or digit types nothing in a prompt. In the Qt build it types the character.
+- The rows of the right-click menu act on the files it was opened on, even if another program took them away meanwhile. In the Qt build
+  Open, Copy, Cut, Rename, Move to Trash, Copy Path and Other Application take whatever is under the cursor by then.
+- Keys typed before a folder is listed are dropped when the menu opens. They would act behind it, or on the file it was opened on.

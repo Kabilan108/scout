@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::{CTRL, SHIFT, Window, root};
-use rune::{DragItem, DragOperation, DragOperations, DragOutcome, Mods};
+use rune::{DragItem, DragOperation, DragOperations, DragOutcome, Key, Mods};
 use scout_core::clipboard::{GNOME_COPIED, PLAIN, URI_LIST};
 use scout_core::fileops::{Job, TaskKind, TaskState};
 
@@ -43,7 +43,11 @@ fn pull(w: &mut Window, (x, y): (f32, f32)) -> Option<(DragItem, String)> {
 }
 
 fn end(w: &mut Window, drag: String) {
-    w.rt.drag_end_sink().borrow_mut().push((drag, DragOutcome::Cancelled));
+    end_as(w, drag, DragOutcome::Cancelled);
+}
+
+fn end_as(w: &mut Window, drag: String, outcome: DragOutcome) {
+    w.rt.drag_end_sink().borrow_mut().push((drag, outcome));
     w.settle();
 }
 
@@ -197,7 +201,7 @@ fn a_row_dropped_inside_scout_moves() {
     w.rt.drag_files_with(file.to_vec(), Some(beta), Mods::NONE, BOTH);
     w.frame();
     // As on Wayland: the drag leaves before it drops, and may end for its source first.
-    end(&mut w, drag);
+    end_as(&mut w, drag, DragOutcome::Moved);
     w.rt.drag_files_leave();
     w.frame();
     w.rt.drop_files_with(file.to_vec(), Some(beta), Mods::NONE, BOTH, None);
@@ -238,4 +242,149 @@ fn the_preview_image_is_dragged_out() {
     // Unlike a row, it copies in scout too.
     let beta = w.row_at("beta");
     assert_eq!(drop_at(&mut w, &[image], beta, Mods::NONE, BOTH).0, TaskKind::Copy);
+}
+
+#[test]
+fn only_the_drag_of_a_row_itself_moves() {
+    let mut w = window();
+    let beta = w.row_at("beta");
+    let file1 = [w.path("home/file1.txt")];
+    let back = |w: &Window| {
+        let _ = fs::remove_file(w.path("home/beta/file1.txt"));
+        assert!(w.path("home/file1.txt").exists());
+    };
+    // Cancelled, or dropped into another program: the next drag of the same file is another's.
+    for outcome in [DragOutcome::Cancelled, DragOutcome::NotAccepted, DragOutcome::Escaped, DragOutcome::Copied] {
+        let at = w.row_at("file1.txt");
+        let (_, drag) = pull(&mut w, at).unwrap();
+        end_as(&mut w, drag, outcome);
+        assert_eq!(drop_at(&mut w, &file1, beta, Mods::NONE, BOTH).0, TaskKind::Copy, "{outcome:?}");
+        back(&w);
+    }
+    // From the chip, right after the row.
+    w.rt.state.marks.add(file1.clone());
+    w.settle();
+    let at = w.row_at("file1.txt");
+    let (_, drag) = pull(&mut w, at).unwrap();
+    end_as(&mut w, drag, DragOutcome::Copied);
+    let [x, y, width, height] = w.rect("drag-chip").unwrap();
+    let (_, drag) = pull(&mut w, (x + width / 2.0, y + height / 2.0)).unwrap();
+    assert_eq!(drop_at(&mut w, &file1, beta, Mods::NONE, BOTH).0, TaskKind::Copy);
+    end_as(&mut w, drag, DragOutcome::Copied);
+    back(&w);
+}
+
+#[test]
+fn the_cursor_refuses_a_folder_over_itself() {
+    let mut w = window();
+    let (alpha, on_alpha, on_beta) = (w.path("home/alpha"), w.row_at("alpha"), w.row_at("beta"));
+    let shown = |w: &Window| w.rt.drop_feedback().and_then(|f| f.resolved_operation(Mods::NONE));
+    w.rt.drag_files_with(vec![alpha.clone()], Some(on_beta), Mods::NONE, BOTH);
+    w.frame();
+    assert_eq!(shown(&w), Some(DragOperation::Copy));
+    w.rt.drag_files_to_with(Some(on_alpha), Mods::NONE, BOTH);
+    w.frame();
+    assert_eq!(shown(&w), None);
+}
+
+#[test]
+fn keys_and_finished_tasks_leave_the_rows_under_a_drag() {
+    let mut w = window();
+    let (beta, outside) = (w.row_at("beta"), w.path("outside.txt"));
+    let rows = w.names();
+    w.rt.drag_files_with(vec![outside.clone()], Some(beta), Mods::NONE, BOTH);
+    w.frame();
+    fs::create_dir(w.path("home/aaa")).unwrap();
+    let (home, aab) = (w.path("home"), w.path("aab"));
+    fs::create_dir(&aab).unwrap();
+    w.rt.update(|s, tx| s.start_transfer(TaskKind::Copy, vec![aab], &home, tx));
+    w.until("the task ends", |w| w.rt.state.files.is_idle() && w.path("home/aab").exists());
+    w.press(Key::Function(12), Mods::NONE);
+    for _ in 0..60 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        w.frame();
+    }
+    assert_eq!((w.names(), highlighted(&w)), (rows.clone(), Some(w.path("home/beta"))));
+    // It leaves right before it drops.
+    w.rt.drag_files_leave();
+    for _ in 0..5 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        w.frame();
+    }
+    assert_eq!(w.names(), rows);
+    w.rt.drop_files_with(vec![outside], Some(beta), Mods::NONE, BOTH, None);
+    w.settle();
+    assert!(w.path("home/beta/outside.txt").exists());
+    w.until("the new folders show", |w| w.names().contains(&"aaa".into()) && w.names().contains(&"aab".into()));
+}
+
+#[test]
+fn folders_and_files_dropped_where_they_are() {
+    let mut w = window();
+    let (alpha, inside) = (w.path("home/alpha"), w.rect("inside-column").unwrap());
+    let deep = (inside[0] + 40.0, inside[1] + 5.0);
+    w.rt.drag_files_with(vec![alpha.clone()], Some(deep), Mods::NONE, BOTH);
+    w.frame();
+    w.rt.drop_files_with(vec![alpha], Some(deep), Mods::NONE, BOTH, None);
+    w.settle();
+    assert_eq!(w.rt.state.files.tasks.last().unwrap().progress().state, TaskState::Failed);
+    assert_eq!(fs::read_dir(w.path("home/alpha/deep")).unwrap().count(), 0);
+    let [x, y, width, height] = w.rect("current-column").unwrap();
+    let file = [w.path("home/file1.txt")];
+    drop_at(&mut w, &file, (x + width / 2.0, y + height - 10.0), SHIFT, BOTH);
+    assert_eq!(w.names(), ["alpha", "beta", "file1.txt", "file2.txt"]);
+}
+
+#[test]
+fn held_keys_stop_drags_only_in_the_middle_column() {
+    let mut w = window();
+    let (file, inside) = (w.row_at("file1.txt"), w.rect("inside-column").unwrap());
+    for mods in [SHIFT, CTRL] {
+        w.rt.physical_input(rune::PhysicalInput::Modifiers(mods));
+        w.settle();
+        assert!(pull(&mut w, file).is_none());
+        w.rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        w.press(Key::Escape, Mods::NONE);
+        w.keys("gg");
+        w.rt.physical_input(rune::PhysicalInput::Modifiers(mods));
+        w.settle();
+        assert_eq!(dragged(&mut w, (inside[0] + 40.0, inside[1] + 5.0)), [w.path("home/alpha/deep")]);
+    }
+}
+
+#[test]
+fn odd_names_and_links() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut w = window();
+    let odd = w.path("home").join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt"));
+    fs::write(&odd, "x").unwrap();
+    std::os::unix::fs::symlink("beta", w.path("home/link")).unwrap();
+    std::os::unix::fs::symlink("nowhere", w.path("home/lost")).unwrap();
+    w.until("they show", |w| w.names().len() == 7);
+    let row = w.rt.state.current.rows().position(|e| e.path == odd).unwrap();
+    let [x, y, ..] = w.rect("current-column").unwrap();
+    let height = w.rt.state.look.row_height();
+    let (item, drag) = pull(&mut w, (x + 60.0, y + (row as f32 + 0.5) * height)).unwrap();
+    assert!(item.data_for(PLAIN).unwrap().ends_with(b"/caf\xe9.txt"));
+    assert!(item.data_for(GNOME_COPIED).unwrap().ends_with(b"/caf%E9.txt"));
+    end(&mut w, drag);
+    let outside = [w.path("outside.txt")];
+    for (name, into) in [("link", "home/link"), ("lost", "home")] {
+        let at = w.row_at(name);
+        assert_eq!(drop_at(&mut w, &outside, at, Mods::NONE, BOTH).2, w.path(into), "{name}");
+    }
+    assert!(w.path("home/beta/outside.txt").exists());
+}
+
+#[test]
+fn nothing_drops_behind_a_menu() {
+    let mut w = window();
+    let (file, beta) = (w.row_at("file1.txt"), w.row_at("beta"));
+    w.right_click(file.0, file.1);
+    w.rt.drag_files_with(vec![w.path("outside.txt")], Some(beta), Mods::NONE, BOTH);
+    w.frame();
+    assert_eq!(highlighted(&w), None);
+    w.rt.drop_files_with(vec![w.path("outside.txt")], Some(beta), Mods::NONE, BOTH, None);
+    w.settle();
+    assert!(w.rt.state.files.tasks.is_empty());
 }

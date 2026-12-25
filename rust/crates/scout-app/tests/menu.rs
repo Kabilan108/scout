@@ -326,3 +326,226 @@ fn rows_with_odd_names() {
     let rows = &w.rt.state.menu.open.as_ref().unwrap().main.rows;
     assert!(rows.iter().any(|r| r.does == Some(Does::Action("a".into(), vec![w.path("home").join(&odd)]))));
 }
+
+/// Goes to a row with keys and runs it.
+fn choose(w: &mut Window, label: &str) {
+    for _ in 0..20 {
+        if selected(w) == Some(label) {
+            return w.press(Key::Enter, Mods::NONE);
+        }
+        w.keys("j");
+    }
+    panic!("no {label} in {:?}", labels(w));
+}
+
+/// The menu on file1.txt, which is gone by the time the row is chosen, with the cursor on another file.
+fn choose_for_a_gone_file(label: &str) -> Window {
+    let mut w = window();
+    menu_on(&mut w, "file1.txt");
+    fs::rename(w.path("home/file1.txt"), w.path("elsewhere")).unwrap();
+    w.until("the row is gone", |w| !w.names().contains(&"file1.txt".into()));
+    assert_ne!(w.under_cursor(), "file1.txt");
+    choose(&mut w, label);
+    w
+}
+
+#[test]
+fn a_row_acts_on_the_file_the_menu_was_opened_on() {
+    let file = |w: &Window| w.path("home/file1.txt");
+    for (label, cut) in [("Copy", false), ("Cut", true)] {
+        let w = choose_for_a_gone_file(label);
+        assert_eq!((&w.rt.state.files.register.paths, w.rt.state.files.register.cut), (&vec![file(&w)], cut), "{label}");
+    }
+    let w = choose_for_a_gone_file("Copy Path");
+    assert_eq!(w.message(), "copied ~/file1.txt");
+
+    let mut w = choose_for_a_gone_file("Move to Trash");
+    w.settle();
+    assert!(w.message().starts_with("trash failed: "), "{}", w.message());
+    assert_eq!(w.names(), ["alpha", "beta", "file2.txt", "notes.md"]);
+
+    let mut w = choose_for_a_gone_file("Rename…");
+    assert_eq!(w.typed(), "file1.txt");
+    w.keys("new");
+    w.press(Key::Enter, Mods::NONE);
+    assert_eq!(w.message(), "rename failed: No such file or directory");
+    assert_eq!(w.names(), ["alpha", "beta", "file2.txt", "notes.md"]);
+
+    // The rest of scout goes by the cursor again.
+    w.keys("yp");
+    assert_eq!(w.message(), format!("copied ~/{}", w.under_cursor()));
+}
+
+#[test]
+fn rename_takes_the_clicked_file_and_trash_the_marked_one() {
+    let mut w = window();
+    w.rt.state.marks.add([w.root.path().join("home/notes.md")]);
+    menu_on_marked(&mut w, "file2.txt");
+    choose(&mut w, "Rename…");
+    assert_eq!(w.typed(), "file2.txt");
+    w.press(Key::Escape, Mods::NONE);
+    menu_on_marked(&mut w, "file2.txt");
+    choose(&mut w, "Move to Trash");
+    w.settle();
+    assert_eq!(w.message(), "trashed 1 item");
+    w.until("it is gone", |w| w.names() == ["alpha", "beta", "file1.txt", "file2.txt"]);
+}
+
+/// Without the Esc that would clear the marks.
+fn menu_on_marked(w: &mut Window, name: &str) {
+    let (x, y) = w.row_at(name);
+    w.right_click(x, y);
+}
+
+#[test]
+fn opening_the_menu_ends_a_half_typed_sequence() {
+    let mut w = window();
+    w.run("map m down");
+    w.run("map mm bottom");
+    w.keys("m");
+    w.press(Key::ContextMenu, Mods::NONE);
+    w.wait(0.8);
+    assert_eq!((is_open(&w), w.under_cursor().as_str()), (true, "alpha"));
+    w.press(Key::Escape, Mods::NONE);
+    w.wait(0.8);
+    assert_eq!(w.under_cursor(), "alpha");
+    w.keys("g");
+    let (x, y) = w.row_at("notes.md");
+    w.right_click(x, y);
+    w.wait(0.5);
+    assert!(w.rect("which-key").is_none() && !w.rt.state.keys.is_pending());
+    w.press(Key::Escape, Mods::NONE);
+    w.keys("g");
+    assert_eq!(w.under_cursor(), "notes.md", "one g is half of gg");
+}
+
+#[test]
+fn keys_that_waited_for_a_listing_stay_out_of_the_menu() {
+    let mut w = window();
+    fs::write(w.path("home/alpha/a"), "").unwrap();
+    fs::write(w.path("home/alpha/b"), "").unwrap();
+    let [x, y, width, height] = w.rect("current-column").unwrap();
+    for c in ['l', 'j'] {
+        w.rt.key(rune::KeyEvent { key: Key::Text(c.into()), mods: Mods::NONE });
+    }
+    // All before the folder can be listed.
+    w.right_click(x + width / 2.0, y + height - 20.0);
+    assert_eq!(w.names(), ["a", "b"]);
+    assert_eq!((labels(&w), selected(&w)), (BELOW.map(String::from).to_vec(), None));
+    w.press(Key::Escape, Mods::NONE);
+    w.wait(0.2);
+    assert_eq!(w.under_cursor(), "a", "nor do they run afterwards");
+}
+
+#[test]
+fn the_menu_closes_with_the_focus() {
+    let mut w = window();
+    w.rt.window_focus(true);
+    w.rt.check_live_only(false);
+    menu_on(&mut w, "file1.txt");
+    assert!(w.rect("menu").is_some());
+    w.rt.window_focus(false);
+    w.settle();
+    assert!(!is_open(&w) && w.rect("menu").is_none());
+}
+
+#[test]
+fn leaving_the_menu_from_a_row_beside_the_submenu_selects_nothing() {
+    let mut w = window();
+    menu_on(&mut w, "file1.txt");
+    let middle = |[x, y, width, height]: [f32; 4]| (x + width / 2.0, y + height / 2.0);
+    for key in ["menu-1", "menu-3"] {
+        let (x, y) = middle(w.rect(key).unwrap());
+        w.rt.pointer_move(x, y);
+        w.frame();
+    }
+    w.rt.pointer_move(5.0, 5.0);
+    w.wait(0.4);
+    assert_eq!((w.rt.state.menu.open.as_ref().unwrap().submenu, selected(&w)), (false, None));
+}
+
+#[test]
+fn a_right_click_on_the_filter_bar_only_closes_the_menu() {
+    let mut w = window();
+    w.keys("zf");
+    let (x, y) = w.row_at("file1.txt");
+    w.right_click(x, y);
+    assert!(is_open(&w));
+    let [left, top, width, height] = w.rect("prompt-bar").unwrap();
+    // Under the middle column.
+    assert!(x > left && x < left + width);
+    w.right_click(x, top + height / 2.0);
+    assert!(!is_open(&w));
+}
+
+#[test]
+fn what_cannot_be_chosen_does_nothing() {
+    let mut w = window();
+    w.run("action a A --files-only x");
+    menu_on(&mut w, "alpha");
+    let middle = |[x, y, width, height]: [f32; 4]| (x + width / 2.0, y + height / 2.0);
+    let disabled = middle(w.rect("menu-2").unwrap());
+    w.click(disabled.0, disabled.1);
+    assert_eq!((is_open(&w), selected(&w)), (true, None));
+    // The divider above it.
+    w.click(disabled.0, w.rect("menu-2").unwrap()[1] - 4.0);
+    assert!(is_open(&w));
+    w.press(Key::Enter, Mods::NONE);
+    w.keys(" ");
+    assert!(is_open(&w) && w.rt.state.marks.is_empty(), "with no row selected");
+}
+
+#[test]
+fn rows_are_chosen_with_the_mouse_and_the_letters() {
+    let mut w = window();
+    menu_on(&mut w, "file1.txt");
+    w.click_on("menu-3");
+    assert_eq!((is_open(&w), w.message()), (false, "copied 1 item"));
+    menu_on(&mut w, "file1.txt");
+    w.keys("jj");
+    w.keys("l");
+    assert!(w.rt.state.menu.open.as_ref().unwrap().submenu);
+    w.keys("h");
+    assert!(is_open(&w) && !w.rt.state.menu.open.as_ref().unwrap().submenu);
+    w.keys("jj ");
+    assert_eq!((is_open(&w), w.message()), (false, "cut 1 item"));
+}
+
+#[test]
+fn apps_that_arrive_late_leave_the_selection() {
+    let mut w = window();
+    let (x, y) = w.row_at("file1.txt");
+    w.rt.pointer_move(x, y);
+    w.rt.secondary_down(x, y);
+    w.rt.secondary_up(x, y);
+    // In the frame that opens it, so the apps can't be there.
+    for c in ['j', 'j', 'l'] {
+        w.rt.key(rune::KeyEvent { key: Key::Text(c.into()), mods: Mods::NONE });
+    }
+    w.frame();
+    assert_eq!(selected_app(&w), Some("Other Application…"));
+    w.until("the apps are there", |w| w.rt.state.menu.open.as_ref().unwrap().apps.rows.len() == 4);
+    assert_eq!(selected_app(&w), Some("Other Application…"));
+}
+
+#[test]
+fn the_wheel_leaves_the_list_under_a_menu() {
+    let root = root();
+    for i in 0..200 {
+        fs::write(root.path().join(format!("home/{i:03}")), "").unwrap();
+    }
+    let mut w = Window::open(root, "home");
+    let (x, y) = w.row_at("001");
+    w.rt.wheel(x, y, -200.0);
+    w.wait(0.5);
+    let scrolled = w.rt.state.current.viewport.offset.get();
+    assert!(scrolled > 0.0);
+    w.right_click(x, y);
+    w.rt.wheel(x - 100.0, y + 300.0, -200.0);
+    w.wait(0.5);
+    // Opening it may have scrolled to the cursor.
+    let now = w.rt.state.current.viewport.offset.get();
+    w.rt.wheel(x - 100.0, y + 300.0, -200.0);
+    w.wait(0.5);
+    assert_eq!(w.rt.state.current.viewport.offset.get(), now);
+}

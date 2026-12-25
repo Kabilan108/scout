@@ -49,6 +49,12 @@ fn label(look: &Look, prompt: &Prompt) -> Option<El> {
     (!words.is_empty()).then(|| card::words(look, words, look.palette().accent).pr(8.0))
 }
 
+/// 0 without a bar.
+pub fn bar_height(s: &Scout) -> f32 {
+    let open = s.prompt.as_ref().is_some_and(|p| p.style() == Style::Bar);
+    if open { s.look.bar_height() } else { 0.0 }
+}
+
 pub fn bar(s: &Scout) -> Option<El> {
     let prompt = s.prompt.as_ref().filter(|p| p.style() == Style::Bar)?;
     let (look, p) = (&s.look, s.look.palette());

@@ -5,11 +5,11 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::{Mutex, Once};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 
 use common::{Window, root};
 use rune::{Key, Mods};
-use scout_core::desktop;
+use scout_core::desktop::{self, DesktopApps};
 use scout_core::launcher::{self, Launch};
 
 static LAUNCHES: Mutex<Vec<Launch>> = Mutex::new(Vec::new());
@@ -137,8 +137,11 @@ fn action_output_is_copied() {
     w.run("run-action link");
     finished(&mut w, "Link: done, copies when you return here");
     assert_eq!(copied(&mut w), None);
+    assert!(w.shows("status", "Link: done, copies when you return here"));
+    w.rt.check_live_only(false);
     w.rt.window_focus(true);
-    finished(&mut w, "Link: link copied");
+    w.settle();
+    assert!(w.shows("status", "Link: link copied"), "on the screen, not only in mind");
     assert_eq!(copied(&mut w).unwrap(), b"https://example.com/a");
 
     let two = script(&w, "two", "echo http://a; echo b\n");
@@ -259,18 +262,109 @@ fn terminals_and_windows_open_here() {
     let mut w = window();
     let home = w.path("home");
     let find = |wanted: &dyn Fn(&Launch) -> bool| LAUNCHES.lock().unwrap().iter().find(|l| wanted(l)).cloned();
+    let terminal = script(&w, "terminal", "exit 0\n");
     w.keys("T");
-    match desktop::terminal_program() {
-        Some(terminal) => {
-            w.until("the terminal starts", |_| find(&|l| l.folder == home).is_some());
-            let launch = find(&|l| l.folder == home).unwrap();
-            assert_eq!(launch.program, OsString::from(&terminal));
-            assert_eq!(launch.arguments, desktop::terminal_folder_args(&terminal, &home));
-        }
-        None => assert_eq!(w.message(), "no terminal found; set $TERMINAL"),
-    }
+    w.until("the terminal starts", |_| find(&|l| l.folder == home).is_some());
+    let launch = find(&|l| l.folder == home).unwrap();
+    assert_eq!(launch.program, OsString::from(&terminal));
+    assert_eq!(launch.arguments, desktop::terminal_folder_args(&terminal, &home));
     w.ctrl('n');
     let here = [home.clone().into_os_string()];
     w.until("the window starts", |_| find(&|l| l.arguments == here).is_some());
     assert_eq!(find(&|l| l.arguments == here).unwrap().program, std::env::args_os().next().unwrap());
+}
+
+#[test]
+fn a_program_that_cannot_start_says_so() {
+    let mut w = window();
+    let terminal = script(&w, "terminal", "exit 0\n");
+    w.go("home/alpha");
+    fs::remove_dir(w.path("home/alpha")).unwrap();
+    w.keys("T");
+    finished(&mut w, &format!("could not start {terminal}: No such file or directory"));
+}
+
+#[test]
+fn odd_names_reach_an_action_as_they_are() {
+    let mut w = window();
+    let home = w.path("home");
+    let names: [&[u8]; 3] = [b"-rf", b"two\nlines", b"caf\xe9"];
+    let paths = names.map(|name| home.join(std::ffi::OsStr::from_bytes(name)));
+    paths.iter().for_each(|path| fs::write(path, "").unwrap());
+    let seen = w.path("seen");
+    let show = script(&w, "show", &format!("printf '%s\\0' \"$@\" > '{}'\n", seen.display()));
+    w.run(&format!("action show Show {show}"));
+    w.rt.state.marks.add(paths.clone());
+    w.run("run-action show");
+    finished(&mut w, "Show: done");
+    let seen = fs::read(&seen).unwrap();
+    let mut got: Vec<_> = seen.split(|b| *b == 0).filter(|p| !p.is_empty()).collect();
+    let mut expected = paths.each_ref().map(|p| p.as_os_str().as_bytes());
+    got.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn actions_are_replaced_by_name_and_counted_by_run() {
+    let mut w = window();
+    let (go, wait) = (w.path("go"), script(&w, "wait", "while [ ! -e \"$1\" ]; do sleep 0.02; done\n"));
+    w.run("action a Old scout-no-such-program");
+    w.run(&format!("action a Send {wait} {}", go.display()));
+    w.run(&format!("action b Send --icon {} {wait} {}", w.path("none.svg").display(), go.display()));
+    assert_eq!(w.rt.state.actions.len(), 2);
+    w.run("run-action a");
+    w.run("run-action b");
+    assert!(w.shows("status", "2 actions running…"));
+    fs::write(&go, "").unwrap();
+    finished(&mut w, "Send: done");
+    w.until("both end", |w| w.rt.state.programs.running.is_empty());
+
+    // An icon that can't be read takes no room.
+    let (x, y) = w.row_at("file2.txt");
+    w.right_click(x, y);
+    w.until("the icon was looked for", |w| w.rt.state.menu.icons.values().any(Option::is_none));
+    w.frame();
+    let words = w.texts_in("menu-3").first().unwrap().1[0] - w.rect("menu-3").unwrap()[0];
+    assert!(words < 25.0, "{words}");
+}
+
+#[test]
+fn an_empty_folder_has_no_names_to_copy() {
+    let mut w = window();
+    w.go("home/alpha");
+    w.keys("yp");
+    assert_eq!(w.message(), "copied 0 paths");
+    w.keys("yn");
+    assert_eq!(w.message(), "copied ");
+}
+
+#[test]
+fn open_and_other_application_keep_to_the_clicked_file() {
+    for label in ["Open", "Other Application…"] {
+        let mut w = window();
+        let folder = w.path("share/applications");
+        fs::create_dir_all(&folder).unwrap();
+        let app = "[Desktop Entry]\nType=Application\nName=Editor\nExec=scout-test-editor %F\nMimeType=text/plain;\n";
+        fs::write(folder.join("editor.desktop"), app).unwrap();
+        w.rt.state.apps = Arc::new(OnceLock::from(DesktopApps::load_from(&[w.path("share")], &[], &[])));
+        let (x, y) = w.row_at("file2.txt");
+        w.right_click(x, y);
+        fs::rename(w.path("home/file2.txt"), w.path("elsewhere")).unwrap();
+        w.until("the row is gone", |w| !w.names().contains(&"file2.txt".into()));
+        if label == "Open" {
+            w.keys("j");
+            w.press(Key::Enter, Mods::NONE);
+        } else {
+            w.keys("jj");
+            w.keys("l");
+            w.keys("k");
+            w.press(Key::Enter, Mods::NONE);
+            assert!(w.shows("card", "Open file2.txt with"));
+            w.press(Key::Enter, Mods::NONE);
+        }
+        let file = w.path("home/file2.txt").into_os_string();
+        let started = |l: &Launch| l.program == "scout-test-editor" && l.arguments == [file.clone()];
+        w.until(label, |_| LAUNCHES.lock().unwrap().iter().any(started));
+    }
 }

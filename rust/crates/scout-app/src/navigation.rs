@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use rune::Tx;
 use scout_core::chooser::clean_path;
 use scout_core::commands::expand_home;
+use scout_core::entry::FileEntry;
 use scout_core::listing::list_directory;
 use scout_core::os_message;
 
@@ -134,7 +135,7 @@ impl Scout {
         number: u64,
         slot: Slot,
         path: &Path,
-        listed: Result<Vec<scout_core::entry::FileEntry>, String>,
+        listed: Result<Vec<FileEntry>, String>,
         tx: &mut Tx,
     ) -> bool {
         if self.folder(slot).path != path || number < self.folder(slot).listed {
@@ -142,6 +143,9 @@ impl Scout {
         }
         self.settle(tx);
         self.folder(slot).listed = number;
+        if self.folder(slot).loaded && self.waits_for_drag(path) {
+            return false;
+        }
         let options = self.options;
         let changed = self.folder(slot).fill(listed, options);
         // A name may be waiting to be selected even in a folder that stayed the same.
@@ -245,9 +249,6 @@ impl Scout {
 
     /// From the watcher: some folders on screen changed.
     pub(crate) fn folders_changed(&mut self, folders: &[PathBuf]) -> bool {
-        if self.hold_changes(folders) {
-            return false;
-        }
         for slot in [Slot::Parent, Slot::Current, Slot::Inside] {
             if folders.contains(&self.folder(slot).path) {
                 self.list(slot);
@@ -306,11 +307,19 @@ impl Scout {
 
     /// The marked items, or the one under the cursor.
     pub fn targets(&self) -> Vec<PathBuf> {
-        if self.marks.is_empty() {
+        if let Some(files) = &self.menu.acting {
+            files.targets.clone()
+        } else if self.marks.is_empty() {
             self.current.at_cursor().map(|e| e.path.clone()).into_iter().collect()
         } else {
             self.marks.paths()
         }
+    }
+
+    /// The entry a command for a single one is about: the one the menu was opened on, or the one under the cursor.
+    pub(crate) fn target_entry(&self) -> Option<&FileEntry> {
+        let clicked = self.menu.acting.as_ref().and_then(|files| files.clicked.as_ref());
+        clicked.or_else(|| self.current.at_cursor())
     }
 
     /// Opens the targets with their default apps, or goes into a single folder.
