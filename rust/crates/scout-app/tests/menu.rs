@@ -361,7 +361,7 @@ fn a_row_acts_on_the_file_the_menu_was_opened_on() {
 
     let mut w = choose_for_a_gone_file("Move to Trash");
     w.settle();
-    assert!(w.message().starts_with("trash failed: "), "{}", w.message());
+    assert!(w.message().starts_with("trashing failed: "), "{}", w.message());
     assert_eq!(w.names(), ["alpha", "beta", "file2.txt", "notes.md"]);
 
     let mut w = choose_for_a_gone_file("Rename…");
@@ -548,4 +548,24 @@ fn the_wheel_leaves_the_list_under_a_menu() {
     w.rt.wheel(x - 100.0, y + 300.0, -200.0);
     w.wait(0.5);
     assert_eq!(w.rt.state.current.viewport.offset.get(), now);
+}
+
+#[test]
+fn moving_over_a_disabled_row_draws_nothing_new() {
+    let mut w = window();
+    w.rt.check_live_only(false);
+    w.run("action a A --files-only x");
+    menu_on(&mut w, "alpha");
+    let [x, y, ..] = w.rect("menu-2").unwrap();
+    w.rt.pointer_move(x + 20.0, y + 5.0);
+    w.settle();
+    // Shows as soon as anything builds the view.
+    w.rt.state.marks.add([w.root.path().join("home/file1.txt")]);
+    for i in 0..5 {
+        w.rt.pointer_move(x + 25.0 + i as f32, y + 6.0);
+        w.frame();
+    }
+    assert!(!w.shows("status", "1 marked"));
+    w.keys("j");
+    assert!(w.shows("status", "1 marked"));
 }
