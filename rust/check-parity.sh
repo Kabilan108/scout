@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # check-parity.sh: fails unless every Qt test names Rust tests that cargo would really
-# run, or gives a reason. CARGO names another cargo command. Entries look like
+# run, or gives a reason. CARGO_COMMAND can name another cargo. Entries look like
 # scout-core:fileops::tests::renames_never_replace, comma separated, or "n/a: reason".
 cd "$(dirname "$0")" || exit 1
-read -ra cargo <<< "${CARGO:-cargo}"
+read -ra cargo <<< "${CARGO_COMMAND:-cargo}"
 status=0 rows=0
 problem() { echo "$*"; status=1; }
 declare -A lists
