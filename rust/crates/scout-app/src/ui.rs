@@ -3,7 +3,12 @@
 pub mod bars;
 pub mod card;
 pub mod columns;
+pub mod failure;
 pub mod icon;
+pub mod keysheet;
+pub mod overlays;
+pub mod tasks;
+pub mod whichkey;
 
 use rune::{Cx, El, col, el, row};
 
@@ -33,5 +38,12 @@ pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
     } else {
         columns.child(current.grow(1.0))
     };
-    col().w_full().h_full().fill(color(p.base)).child(bars::header(s)).child(columns).child(bars::status(s))
+    col()
+        .w_full()
+        .h_full()
+        .fill(color(p.base))
+        .child(bars::header(s))
+        .child(columns)
+        .child(bars::status(s))
+        .children(overlays::cards(s, cx))
 }

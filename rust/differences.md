@@ -30,3 +30,4 @@ Each needs Tony's approval before the switch.
 - scout.log: a crash backtrace leaves out the signal handler's own frames, and names functions the binary doesn't export.
 - scout.log: Rune prints its own warnings to stderr only, where Qt's went to the log. Its `rune-log` messages can be logged once the app sets a logger.
 - `scout --report` names Rune's revision where it named Qt's version.
+- The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
