@@ -41,6 +41,9 @@ impl Timer {
             tx.cancel_wake(self.key);
         }
     }
+    pub(crate) fn is_running(&self) -> bool {
+        self.due.is_some()
+    }
     fn fired(&mut self, now: f64) -> bool {
         self.due.take_if(|due| now >= *due).is_some()
     }

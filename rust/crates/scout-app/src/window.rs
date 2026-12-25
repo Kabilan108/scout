@@ -130,7 +130,8 @@ pub struct Scout {
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     _stylix_watcher: Option<FolderWatcher>,
-    pub(crate) closing: Option<String>,
+    /// Why the window is about to close.
+    pub closing: Option<String>,
 }
 
 pub const SIZE: (f32, f32) = (1200.0, 720.0);
@@ -261,6 +262,17 @@ impl Scout {
         let reason = self.closing.take().unwrap_or_else(|| "the window manager".into());
         scout_core::logging::info(&format!("window closed by {reason}: {} (1 tab)", self.current.path.display()));
         self.files.stop();
+    }
+
+    /// What will still change the window without another key. The which-key card isn't counted.
+    pub fn busy_with(&self) -> Option<&'static str> {
+        match () {
+            () if !self.is_idle() => Some("a listing, a preview, a file task or the finder"),
+            () if self.overlays.ambiguity_timer.is_running() => Some("keys that could go on"),
+            () if !self.typed_ahead.is_empty() => Some("keys that wait"),
+            () if !self.programs.running.is_empty() || scout_core::launcher::running_count() > 0 => Some("an action"),
+            () => None,
+        }
     }
 
     /// Every folder on screen is listed, the preview is of the file under the cursor, and nothing waits to be applied.

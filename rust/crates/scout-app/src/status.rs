@@ -29,6 +29,13 @@ pub fn count(n: usize, word: &str) -> String {
 }
 
 impl Scout {
+    /// Shows the message until there is another.
+    pub fn keep_message(&mut self) {
+        if let Some(message) = &mut self.message {
+            message.until = f64::INFINITY;
+        }
+    }
+
     /// Errors and warnings also go to scout.log.
     pub fn say(&mut self, level: Level, text: impl Into<String>, tx: &mut Tx) {
         let text = text.into();

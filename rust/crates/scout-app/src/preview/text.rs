@@ -78,6 +78,12 @@ impl Text {
         format!("preview-text-{}", self.id)
     }
 
+    /// The first line in sight, from 0.
+    pub fn first_line(&self, look: &Look) -> usize {
+        let [_, y] = self.scrolled.offset();
+        ((y - MARGIN).max(0.0) / look.line_height() + 0.01) as usize
+    }
+
     /// Digits in the gutter.
     pub fn digits(&self) -> usize {
         self.lines.len().max(1).ilog10().max(2) as usize + 1

@@ -192,6 +192,12 @@ impl Prompt {
     pub fn style(&self) -> Style {
         self.spec.style
     }
+    pub fn label(&self) -> &str {
+        &self.spec.label
+    }
+    pub fn placeholder(&self) -> &str {
+        &self.spec.placeholder
+    }
     pub fn text(&self) -> &str {
         &self.edit.text
     }

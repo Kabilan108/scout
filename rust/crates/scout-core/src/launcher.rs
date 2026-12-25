@@ -33,6 +33,7 @@ pub fn start_detached(
         arguments: arguments.to_vec(),
         folder: folder.to_owned(),
         activation_token: activation_token.map(str::to_owned),
+        awaited: false,
     };
     if allowed(&launch) { spawn_detached(&launch) } else { Ok(()) }
 }
@@ -44,6 +45,7 @@ pub fn open_url(path: &Path, activation_token: Option<&str>) -> io::Result<()> {
         arguments: vec![file_url(path).into()],
         folder: PathBuf::new(),
         activation_token: activation_token.map(str::to_owned),
+        awaited: false,
     };
     if !allowed(&launch) {
         return Ok(());
@@ -192,8 +194,13 @@ impl Drop for Running {
 /// Runs a program with no shell, in a session of its own and writing to files, so it carries on when
 /// scout quits. `done` is called from another thread, and never if scout quits first.
 pub fn run(program: &OsString, arguments: &[OsString], folder: &Path, done: impl FnOnce(RunResult) + Send + 'static) {
-    let launch =
-        Launch { program: program.clone(), arguments: arguments.to_vec(), folder: folder.to_owned(), activation_token: None };
+    let launch = Launch {
+        program: program.clone(),
+        arguments: arguments.to_vec(),
+        folder: folder.to_owned(),
+        activation_token: None,
+        awaited: true,
+    };
     if !allowed(&launch) {
         return;
     }
@@ -369,6 +376,8 @@ pub struct Launch {
     pub folder: PathBuf,
     /// XDG_ACTIVATION_TOKEN for this program. Never set for `run`.
     pub activation_token: Option<String>,
+    /// [`run`] started it, and waits for it to end.
+    pub awaited: bool,
 }
 
 type Filter = Arc<dyn Fn(&Launch) -> bool + Send + Sync>;

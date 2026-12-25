@@ -41,6 +41,8 @@ fn the_filter_sees_and_stops_every_launch() {
         arguments: arguments.iter().map(OsString::from).collect(),
         folder: PathBuf::from(folder),
         activation_token: token.map(str::to_owned),
+        // The third is the only one `run` starts.
+        awaited: folder == "/r",
     };
     let expected = [
         launch("scout-no-such-program", &["a b"], "/t", Some("t1")),

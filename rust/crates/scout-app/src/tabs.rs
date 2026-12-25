@@ -5,6 +5,14 @@ use rune::Tx;
 use crate::window::Scout;
 
 impl Scout {
+    /// The folder of each tab.
+    pub fn tab_folders(&self) -> Vec<&std::path::Path> {
+        vec![&self.current.path]
+    }
+    /// From 0.
+    pub fn active_tab(&self) -> usize {
+        0
+    }
     /// At `path`, or here.
     pub(crate) fn new_tab(&mut self, _path: Option<&str>, tx: &mut Tx) {
         self.unported("new-tab", tx);

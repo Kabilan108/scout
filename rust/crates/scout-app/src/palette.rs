@@ -57,6 +57,10 @@ impl Work {
         self.has_old_rows() || self.folders.as_ref().is_some_and(|f| f.names.is_none() && now - f.asked < PATIENCE)
     }
 
+    pub(crate) fn is_finding(&self) -> bool {
+        self.finder.is_some()
+    }
+
     /// As [`Work::is_behind`], where even Enter depends on the rows.
     pub(crate) fn has_old_rows(&self) -> bool {
         self.finder.as_ref().is_some_and(Finder::is_behind) || matches!(self.apps, Some(Apps::Reading))
@@ -329,6 +333,11 @@ impl Scout {
     fn rows_arrived(&mut self, tx: &mut Tx) {
         self.prompt_changed(tx);
         self.replay_keys(tx);
+    }
+
+    /// The finder is open.
+    pub fn is_finding(&self) -> bool {
+        self.work.is_finding()
     }
 
     /// `Ctrl-f`
