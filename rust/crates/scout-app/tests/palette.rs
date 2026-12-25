@@ -258,6 +258,84 @@ fn a_name_that_is_not_utf8_is_found() {
     assert_eq!(w.rt.state.current.at_cursor().unwrap().name, odd);
 }
 
+const DOWN: (Key, Mods) = (Key::Down, Mods::NONE);
+
+fn queue(w: &mut Window, keys: &[(Key, Mods)]) {
+    for (key, mods) in keys {
+        w.rt.key(rune::KeyEvent { key: key.clone(), mods: *mods });
+    }
+}
+
+fn typing(text: &str) -> Vec<(Key, Mods)> {
+    text.chars().map(plain).collect()
+}
+
+#[test]
+fn a_click_that_closes_a_card_drops_the_keys_that_waited() {
+    let mut w = window();
+    // Reading the apps takes until the test says so.
+    let apps = w.rt.state.apps.clone();
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let (started, starts) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        apps.get_or_init(|| {
+            started.send(()).unwrap();
+            let _released = held.recv();
+            DesktopApps::default()
+        });
+    });
+    starts.recv().unwrap();
+    queue(&mut w, &[plain('o'), ENTER, plain('x')]);
+    w.frame();
+    assert!(w.rt.state.prompt.is_some(), "Enter waits for the rows");
+    let [x, y, ..] = w.rect("card").unwrap();
+    w.click(x - 20.0, y + 60.0);
+    assert!(w.rt.state.prompt.is_none());
+    w.keys("j");
+    assert_eq!((w.rt.state.current.path.clone(), w.under_cursor()), (w.path("home"), "beta".into()));
+    drop(release);
+    reader.join().unwrap();
+}
+
+#[test]
+fn leaving_a_folder_that_is_not_listed_frees_the_arrows() {
+    let mut w = window();
+    w.ctrl('k');
+    let mut keys = typing("cd beta/");
+    keys.push((Key::Command('u'), CTRL));
+    keys.extend(typing("copy"));
+    keys.push(DOWN);
+    queue(&mut w, &keys);
+    // One frame: the listing can't have come back in it.
+    w.rt.frame(0.016);
+    assert_eq!(w.typed(), "copy");
+    assert_eq!(w.rt.state.prompt.as_ref().unwrap().picker.selected_row(), 1);
+    // For a command that takes other arguments, too.
+    clear(&mut w);
+    let mut keys = typing("cd alpha/");
+    keys.push((Key::Command('u'), CTRL));
+    keys.extend(typing("set "));
+    keys.push(DOWN);
+    queue(&mut w, &keys);
+    w.rt.frame(0.016);
+    assert_eq!(w.rt.state.prompt.as_ref().unwrap().picker.selected_row(), 1);
+}
+
+#[test]
+fn a_command_that_needs_more_asks_for_it() {
+    let root = tree();
+    fs::create_dir(root.path().join("home/empty")).unwrap();
+    let mut w = Window::open(root, "home/empty");
+    w.run("mkdir");
+    assert_eq!(w.typed(), "mkdir ");
+    w.press(Key::Enter, Mods::NONE);
+    assert_eq!(w.typed(), "mkdir ", "it asks again");
+    w.keys("made");
+    w.press(Key::Enter, Mods::NONE);
+    assert!(w.path("home/empty/made").is_dir());
+    assert_eq!(w.under_cursor(), "made");
+}
+
 /// The launcher's filter is one for the whole process.
 static LAUNCHES: Mutex<()> = Mutex::new(());
 

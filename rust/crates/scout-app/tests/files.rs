@@ -5,7 +5,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use common::{Window, root};
+use common::{CTRL, Window, plain, root};
 use rune::clipboard::{ClipboardReadKind, MemoryClipboard, memory};
 use rune::{ClipboardOffer, Key, Mods};
 use scout_core::clipboard::{ClipboardFiles, GNOME_COPIED};
@@ -405,4 +405,45 @@ fn commands_that_need_more_ask_for_it() {
     let (mut w, _clipboard) = open("home");
     w.run("mkdir");
     assert_eq!(w.typed(), "mkdir ");
+}
+
+#[test]
+fn copy_and_paste_keys_beside_a_prompt() {
+    let (mut w, clipboard) = open("home");
+    const ESCAPE: (Key, Mods) = (Key::Escape, Mods::NONE);
+    let (copy, paste) = ((Key::Command('c'), CTRL), (Key::Command('v'), CTRL));
+    w.keys("G/");
+    w.burst(&[ESCAPE, copy.clone()]);
+    assert_eq!(w.message(), "copied 1 item", "it copies the file, not the field's text");
+    w.keys("ggjl/");
+    w.burst(&[ESCAPE, paste.clone()]);
+    assert_eq!(text(w.path("home/beta/zebra")), "z");
+    clipboard.set_text("bra");
+    w.burst(&[plain('/'), paste]);
+    assert_eq!((w.typed(), w.under_cursor()), ("bra", "zebra".into()), "into the field, not the folder");
+}
+
+/// Not even for a question that a click opened while they waited.
+#[test]
+fn keys_that_wait_for_the_clipboard_stay_out_of_a_prompt() {
+    let mut w = without_clipboard("home");
+    press(&mut w, "ppy");
+    w.rt.update(|s, tx| {
+        s.run_line("delete", None, tx);
+    });
+    w.wait(1.2);
+    assert!(w.rt.state.prompt.is_some(), "the y was typed before the question");
+    assert!(w.path("home/alpha").exists());
+}
+
+#[test]
+fn keys_that_waited_run_before_a_new_one() {
+    let mut w = without_clipboard("home");
+    press(&mut w, "pplj");
+    // The wait ends in the frame that brings the next key.
+    w.rt.key(rune::KeyEvent { key: Key::Text("j".into()), mods: Mods::NONE });
+    w.rt.frame(1.2);
+    w.until("alpha is listed", |w| w.names().contains(&"one.txt".to_owned()));
+    w.wait(0.1);
+    assert_eq!(w.under_cursor(), "two.txt");
 }

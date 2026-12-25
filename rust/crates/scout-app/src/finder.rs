@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
 
 use scout_core::Cancel;
 use scout_core::display_name;
@@ -16,11 +17,17 @@ pub const SHOWN: usize = 200;
 const BLOCK: usize = 1 << 16;
 /// Fewer than this aren't worth another thread.
 const SHARE: usize = 1 << 12;
+/// Between two reports while the walk goes on.
+const REPORT_EVERY: Duration = Duration::from_millis(80);
 
 enum News {
     Found(Vec<Found>),
-    Walked { truncated: bool },
+    Walked {
+        truncated: bool,
+    },
     Query(String),
+    /// The finder is closed. The walk may hold its end of the channel for long after, on a mount that hangs.
+    Stop,
 }
 
 /// A walk and its matcher. Both stop when it is dropped.
@@ -28,9 +35,7 @@ pub struct Finder {
     news: Sender<News>,
     cancel: Cancel,
     query: String,
-    /// The query on screen, once there is one.
-    shown: Option<String>,
-    walking: bool,
+    shown: Results,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -55,19 +60,33 @@ pub struct Row {
     pub is_dir: bool,
 }
 
+impl Results {
+    /// What a finder that was just opened shows.
+    pub fn before_the_walk() -> Self {
+        Self { walking: true, ..Self::default() }
+    }
+}
+
 impl Finder {
-    /// `report` runs on another thread, once for the empty query and after every change.
+    /// `report` runs on another thread, whenever there is something new to show.
     pub fn start(root: PathBuf, hidden: bool, report: impl Fn(Results) + Send + 'static) -> std::io::Result<Self> {
+        Self::over(move |cancel, batch| walk(&root, hidden, LIMIT, cancel, batch), report)
+    }
+
+    fn over(
+        walk: impl FnOnce(&Cancel, &dyn Fn(Vec<Found>)) -> bool + Send + 'static,
+        report: impl Fn(Results) + Send + 'static,
+    ) -> std::io::Result<Self> {
         let (news, inbox) = mpsc::channel();
         let cancel = Cancel::default();
         let (found, stop) = (news.clone(), cancel.clone());
-        std::thread::Builder::new().name("find-match".into()).spawn(move || serve(&inbox, &report))?;
+        std::thread::Builder::new().name("find-match".into()).spawn(move || serve(&inbox, REPORT_EVERY, &report))?;
         std::thread::Builder::new().name("find-walk".into()).spawn(move || {
             // A closed channel means the finder is gone, and so is whoever would care.
-            let truncated = walk(&root, hidden, LIMIT, &stop, &|batch| drop(found.send(News::Found(batch))));
+            let truncated = walk(&stop, &|batch| drop(found.send(News::Found(batch))));
             drop(found.send(News::Walked { truncated }));
         })?;
-        Ok(Self { news, cancel, query: String::new(), shown: None, walking: true })
+        Ok(Self { news, cancel, query: String::new(), shown: Results::before_the_walk() })
     }
 
     pub fn look_for(&mut self, query: &str) {
@@ -77,25 +96,30 @@ impl Finder {
         }
     }
 
-    /// Notes what is on screen. True if it shows the same query as before.
-    pub fn show(&mut self, results: &Results) -> bool {
-        self.walking = results.walking;
-        self.shown.replace(results.query.clone()).is_some_and(|before| before == results.query)
+    /// Notes what goes on screen next, and says whether it is for the same query as before. `None` if
+    /// there is nothing to draw: it is there already, or the query has changed since.
+    pub fn show(&mut self, results: &Results) -> Option<bool> {
+        if results.query != self.query || *results == self.shown {
+            return None;
+        }
+        let before = std::mem::replace(&mut self.shown, results.clone());
+        Some(before.query == self.query)
     }
 
     /// The rows on screen are for an older query.
     pub fn is_behind(&self) -> bool {
-        self.shown.as_ref() != Some(&self.query)
+        self.shown.query != self.query
     }
 
     pub fn is_done(&self) -> bool {
-        !self.walking && !self.is_behind()
+        !self.shown.walking && !self.is_behind()
     }
 }
 
 impl Drop for Finder {
     fn drop(&mut self) {
         self.cancel.cancel();
+        drop(self.news.send(News::Stop));
     }
 }
 
@@ -133,6 +157,8 @@ struct Matching {
     again: Vec<u32>,
     /// Candidates from here on are still to be matched.
     next: usize,
+    /// How many there were when the query came. An answer covers at least these.
+    owed: usize,
     walked: bool,
     truncated: bool,
 }
@@ -152,14 +178,24 @@ impl Matching {
                 }
                 self.hits.clear();
                 self.query = query;
+                self.owed = self.candidates.len();
             }
+            News::Stop => {}
         }
+    }
+
+    fn has_work(&self) -> bool {
+        !self.query.is_empty() && (!self.again.is_empty() || self.next < self.candidates.len())
+    }
+
+    /// Everything there was when the query came is matched, so the best row can be chosen.
+    fn is_answer(&self) -> bool {
+        self.query.is_empty() || (self.again.is_empty() && self.next >= self.owed)
     }
 
     /// Matches one block. False when there was nothing left to do.
     fn step(&mut self) -> bool {
-        if self.query.is_empty() {
-            self.next = 0;
+        if !self.has_work() {
             return false;
         }
         let block: Vec<u32> = if self.again.is_empty() {
@@ -170,9 +206,6 @@ impl Matching {
         } else {
             self.again.split_off(self.again.len().saturating_sub(BLOCK))
         };
-        if block.is_empty() {
-            return false;
-        }
         let (query, candidates) = (&self.query, &self.candidates);
         let score = |share: &[u32]| -> Vec<Hit> {
             let hit = |&index: &u32| fuzzy_match(query, &candidates[index as usize].text).map(|m| Hit { score: m.score, index });
@@ -217,26 +250,43 @@ impl Matching {
             rows,
             matches,
             total: self.candidates.len(),
-            walking: !self.walked,
+            walking: !self.walked || self.has_work(),
             truncated: self.truncated,
         }
     }
 }
 
-fn serve(inbox: &Receiver<News>, report: &dyn Fn(Results)) {
+/// Answers a query as soon as it can, and reports what else is found at most every `every`.
+fn serve(inbox: &Receiver<News>, every: Duration, report: &dyn Fn(Results)) {
     let mut matching = Matching::default();
-    report(matching.results());
-    while let Ok(news) = inbox.recv() {
-        matching.take(news);
-        loop {
-            while let Ok(news) = inbox.try_recv() {
+    let mut reported: Option<Instant> = None;
+    let (mut changed, mut asked) = (false, false);
+    loop {
+        let rest = reported.map_or(Duration::ZERO, |at| every.saturating_sub(at.elapsed()));
+        let done = matching.walked && !matching.has_work();
+        let due = changed && matching.is_answer() && (asked || done || rest.is_zero());
+        let news = if matching.has_work() || due {
+            inbox.try_recv().ok()
+        } else if changed {
+            inbox.recv_timeout(rest).ok()
+        } else {
+            let Ok(news) = inbox.recv() else { return };
+            Some(news)
+        };
+        match news {
+            Some(News::Stop) => return,
+            Some(news) => {
+                asked |= matches!(news, News::Query(_));
+                changed = true;
                 matching.take(news);
             }
-            if !matching.step() {
-                break;
+            None if due => {
+                report(matching.results());
+                reported = Some(Instant::now());
+                (changed, asked) = (false, false);
             }
+            None => changed |= matching.step(),
         }
-        report(matching.results());
     }
 }
 
@@ -283,6 +333,94 @@ mod tests {
         assert_eq!(texts(&mut matching).len(), 5);
         matching.take(News::Query("x".into()));
         assert_eq!(texts(&mut matching), ["a/x", "bbbb/x", "aaaa/x"]);
+    }
+
+    /// Reports until the walk is over and everything is matched.
+    fn reports(news: Vec<News>, pause: Duration, every: Duration) -> Vec<Results> {
+        let (sender, inbox) = mpsc::channel();
+        let stop = sender.clone();
+        let reports = std::cell::RefCell::new(Vec::new());
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                for news in news {
+                    sender.send(news).unwrap();
+                    std::thread::sleep(pause);
+                }
+            });
+            serve(&inbox, every, &|results| {
+                if !results.walking {
+                    stop.send(News::Stop).unwrap();
+                }
+                reports.borrow_mut().push(results);
+            });
+        });
+        reports.into_inner()
+    }
+
+    fn many(count: usize) -> News {
+        News::Found((0..count).map(|i| Found { path: format!("x{i}").into(), is_dir: false }).collect())
+    }
+
+    #[test]
+    fn a_long_match_reports_on_the_way() {
+        let walked = News::Walked { truncated: false };
+        let reports = reports(vec![News::Query("x".into()), many(5 * BLOCK), walked], Duration::ZERO, Duration::ZERO);
+        assert!(reports.len() >= 5, "{}", reports.len());
+        assert!(reports.iter().rev().skip(1).all(|r| r.walking));
+        let last = reports.last().unwrap();
+        assert_eq!((last.matches, last.total, last.walking), (5 * BLOCK, 5 * BLOCK, false));
+    }
+
+    #[test]
+    fn a_fast_walk_reports_now_and_then() {
+        let mut news: Vec<News> = (0..50).map(|_| many(10)).collect();
+        news.push(News::Walked { truncated: false });
+        let reports = reports(news, Duration::from_millis(1), Duration::from_secs(60));
+        assert!(reports.len() <= 2, "{}", reports.len());
+        assert_eq!(reports.last().unwrap().total, 500);
+    }
+
+    #[test]
+    fn an_answer_covers_everything_known_when_it_was_asked_for() {
+        let news = vec![many(3 * BLOCK), News::Query("x".into()), News::Walked { truncated: false }];
+        for report in reports(news, Duration::ZERO, Duration::ZERO).iter().filter(|r| r.query == "x") {
+            assert_eq!(report.matches, 3 * BLOCK);
+        }
+    }
+
+    #[test]
+    fn only_news_for_the_query_is_shown() {
+        let mut finder = Finder::over(|_, _| false, |_| {}).unwrap();
+        assert_eq!(finder.show(&Results::before_the_walk()), None, "it is there already");
+        let some = |query: &str| Results { query: query.into(), total: 3, ..Results::default() };
+        assert_eq!(finder.show(&some("")), Some(true));
+        finder.look_for("ab");
+        assert!(finder.is_behind());
+        assert_eq!(finder.show(&some("a")), None);
+        assert!(finder.is_behind());
+        assert_eq!(finder.show(&some("ab")), Some(false));
+        assert_eq!(finder.show(&some("ab")), None);
+        assert!(finder.is_done());
+    }
+
+    #[test]
+    fn a_walk_that_hangs_keeps_nothing_else_alive() {
+        let (release, hung) = mpsc::channel::<()>();
+        let held = std::sync::Arc::new(());
+        let reporter = held.clone();
+        let walk = move |_: &Cancel, batch: &dyn Fn(Vec<Found>)| {
+            batch(vec![Found { path: "a".into(), is_dir: false }]);
+            // As a dead mount does, whatever is cancelled.
+            hung.recv().is_err()
+        };
+        let finder = Finder::over(walk, move |_| drop(reporter.clone())).unwrap();
+        drop(finder);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while std::sync::Arc::strong_count(&held) > 1 {
+            assert!(Instant::now() < deadline, "the matcher is still there");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        drop(release);
     }
 
     /// `cargo test --release -p scout-app --lib -- --ignored --nocapture matching_speed`

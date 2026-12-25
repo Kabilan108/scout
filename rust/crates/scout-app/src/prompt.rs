@@ -292,6 +292,8 @@ impl Scout {
         self.cancel_pending_keys(tx);
         self.close_overlay(tx);
         self.close_prompt(tx);
+        // They were typed for the files, before a click opened this.
+        self.typed_ahead.clear();
         self.prompt_id += 1;
         let mut edit = TextEdit::new(spec.text.clone());
         match &spec.selection {
@@ -322,8 +324,11 @@ impl Scout {
     /// Closes the prompt without telling its owner.
     fn take_prompt(&mut self, tx: &mut Tx) -> Option<Prompt> {
         tx.instant();
+        let prompt = self.prompt.take()?;
         self.work = Work::default();
-        self.prompt.take()
+        // Keys that waited were for this prompt.
+        self.typed_ahead.clear();
+        Some(prompt)
     }
 
     pub(crate) fn accept_prompt(&mut self, tx: &mut Tx) {
@@ -440,7 +445,6 @@ impl Scout {
     /// Keeps a key that chooses a row until the rows are those for the text, and every key after it.
     fn holds(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if event.key == Key::Escape {
-            self.typed_ahead.clear();
             return false;
         }
         let moves = event.mods.ctrl && matches!(letter(event), Some('p' | 'k' | 'n' | 'j'));
