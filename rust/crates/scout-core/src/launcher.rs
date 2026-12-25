@@ -122,7 +122,7 @@ fn program_file(launch: &Launch) -> Result<PathBuf, StartError> {
 
 /// Starts `program` after `prepare` has set up its output and what else is special about it.
 fn spawn(program: PathBuf, launch: &Launch, prepare: impl FnOnce(&mut Command)) -> Result<Child, StartError> {
-    let mut command = Command::new(program);
+    let mut command = Command::new(&program);
     command.args(&launch.arguments).stdin(Stdio::null());
     if !launch.folder.as_os_str().is_empty() {
         // Tells a bad folder from a bad program, which a failed start alone doesn't.
@@ -135,6 +135,7 @@ fn spawn(program: PathBuf, launch: &Launch, prepare: impl FnOnce(&mut Command)) 
         command.env("XDG_ACTIVATION_TOKEN", token);
     }
     prepare(&mut command);
+    child::never_guess_a_shell(&mut command, &program);
     command.spawn().map_err(StartError::Program)
 }
 
@@ -288,8 +289,12 @@ pub fn running_count() -> usize {
 /// functions make system calls and nothing else.
 #[allow(unsafe_code)]
 mod child {
+    use std::collections::BTreeMap;
+    use std::ffi::{CString, OsString};
     use std::io;
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::process::CommandExt;
+    use std::path::Path;
     use std::process::Command;
 
     use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
@@ -311,6 +316,55 @@ mod child {
         // SAFETY: as above, and `fork_again` is a system call or two.
         unsafe { command.pre_exec(move || become_a_program(limit).and_then(|()| fork_again())) };
     }
+
+    /// The C library's exec, which `Command` uses, hands a file the kernel can't run to /bin/sh. The kernel's
+    /// own call says so instead. Call it last, since nothing added later would run.
+    pub fn never_guess_a_shell(command: &mut Command, program: &Path) {
+        let words = std::iter::once(program.as_os_str()).chain(command.get_args());
+        // With a NUL inside, `Command` refuses to start it anyway.
+        let Ok(words) = words.map(|word| CString::new(word.as_bytes())).collect::<Result<Vec<_>, _>>() else { return };
+        let changed = command.get_envs().next().is_some();
+        let environment = changed.then(|| {
+            let mut all: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+            all.extend(command.get_envs().filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned()))));
+            let entries = all.into_iter().map(|(name, value)| [name.as_bytes(), b"=", value.as_bytes()].concat());
+            Strings::new(entries.filter_map(|entry| CString::new(entry).ok()).collect())
+        });
+        let words = Strings::new(words);
+        let exec = move || {
+            // SAFETY: both lists end with a null and live as long as this closure, and `environ` is the C
+            // library's own list. execve is a system call, and returns only if it failed.
+            unsafe {
+                let environment = environment.as_ref().map_or(libc::environ.cast_const().cast(), Strings::list);
+                libc::execve(*words.list(), words.list(), environment);
+            }
+            Err(io::Error::last_os_error())
+        };
+        // SAFETY: `exec` allocates nothing and takes no locks.
+        unsafe { command.pre_exec(exec) };
+    }
+
+    /// Strings as C wants a list of them.
+    struct Strings {
+        pointers: Vec<*const libc::c_char>,
+        _owned: Vec<CString>,
+    }
+
+    impl Strings {
+        fn new(owned: Vec<CString>) -> Self {
+            let pointers = owned.iter().map(|s| s.as_ptr()).chain([std::ptr::null()]).collect();
+            Self { pointers, _owned: owned }
+        }
+
+        fn list(&self) -> *const *const libc::c_char {
+            self.pointers.as_ptr()
+        }
+    }
+
+    // SAFETY: the pointers lead into `_owned`, which nobody changes.
+    unsafe impl Send for Strings {}
+    // SAFETY: as above.
+    unsafe impl Sync for Strings {}
 
     pub fn keep_exit_statuses() -> io::Result<()> {
         // SAFETY: all zeros stands for the default action with no flags, so without SA_NOCLDWAIT too,

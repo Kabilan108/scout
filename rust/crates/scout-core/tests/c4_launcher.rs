@@ -370,14 +370,19 @@ fn failing_to_start_is_explained() {
     assert_eq!(launcher::running_count(), 0);
 }
 
-/// Listed in differences.md: Qt refuses these.
 #[test]
-fn scripts_without_an_interpreter_line_run_in_sh() {
+fn scripts_need_an_interpreter_line() {
     let _alone = alone();
     let folder = tempfile::tempdir().unwrap();
     let program = script(&folder, "program", "");
-    std::fs::write(&program, "echo plain\n").unwrap();
-    assert_eq!(run(&program, &[], folder.path()).out, b"plain\n");
+    let trace = folder.path().join("ran");
+    std::fs::write(&program, "touch ran\n").unwrap();
+    let result = run(&program, &[], folder.path());
+    assert!(!result.started);
+    assert_eq!(result.err, b"Child process set up failed: execve: Exec format error");
+    let error = launcher::start_detached(&program, &[], folder.path(), Some("token")).unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(libc::ENOEXEC));
+    assert!(!trace.exists());
 }
 
 #[test]

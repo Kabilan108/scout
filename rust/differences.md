@@ -122,8 +122,7 @@ Tony decides on the first section before the switch. The others are for referenc
 
 ## Programs, the log and reports
 
-- Relative folders in `PATH` are ignored. A script without a `#!` line runs with `/bin/sh`, where the Qt build says "Exec format
-  error".
+- Relative folders in `PATH` are ignored.
 - Pasting `file://localhost/a` gives `/a`, and a file address with another host is ignored.
 - File types come only from shared-mime-info's `mime.cache`.
 - scout.log: a Rust panic is logged as a crash with its backtrace. Backtraces leave out the signal handler's own frames. Rune's
