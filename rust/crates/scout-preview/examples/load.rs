@@ -33,7 +33,11 @@ fn entry(path: PathBuf) -> std::io::Result<FileEntry> {
     Ok(FileEntry { name, is_regular: meta.is_file(), size: meta.len(), path, ..FileEntry::default() })
 }
 
-const PANE: PreviewOptions = PreviewOptions { width: 600, height: 400, font: None };
+/// 600×400, or a square of `PANE` pixels.
+fn pane() -> PreviewOptions {
+    let side = std::env::var("PANE").ok().and_then(|side| side.parse().ok());
+    PreviewOptions { width: side.unwrap_or(600), height: side.unwrap_or(400), font: None }
+}
 
 fn hold(paths: Vec<PathBuf>) -> std::io::Result<()> {
     let entries = paths.into_iter().map(entry).collect::<Result<Vec<_>, _>>()?;
@@ -42,12 +46,12 @@ fn hold(paths: Vec<PathBuf>) -> std::io::Result<()> {
         for file in passed {
             let cancel = Cancel::default();
             let loading = cancel.clone();
-            scope.spawn(move || load(file, 1, None, &PANE, &loading));
+            scope.spawn(move || load(file, 1, None, &pane(), &loading));
             std::thread::sleep(Duration::from_millis(40));
             cancel.cancel();
         }
         let started = Instant::now();
-        let shown = load(last, 1, None, &PANE, &Cancel::default()).is_some();
+        let shown = load(last, 1, None, &pane(), &Cancel::default()).is_some();
         println!(
             "{} after {}: {:.0} ms, shown={shown}",
             last.name.display(),
@@ -71,7 +75,7 @@ fn main() -> std::io::Result<()> {
         }
         let entry = entry(PathBuf::from(argument).canonicalize()?)?;
         let started = Instant::now();
-        let preview = load(&entry, 1, None, &PANE, &Cancel::default());
+        let preview = load(&entry, 1, None, &pane(), &Cancel::default());
         let took = started.elapsed().as_secs_f64() * 1000.0;
         let shown = match preview {
             Some(Preview::Text(text)) if whole_text => {

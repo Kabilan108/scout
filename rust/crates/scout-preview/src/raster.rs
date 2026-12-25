@@ -1,37 +1,73 @@
 //! Decoders for everything but JPEG, each within [`MOST_DECODED`] bytes.
 
 use std::io::{self, BufRead, Read, Seek, SeekFrom};
-use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::sync::Arc;
 
 use image::metadata::Orientation;
 use image::{ColorType, ImageDecoder, ImageFormat, ImageReader};
 use jxl_oxide::{AllocTracker, CropInfo, EnumColourEncoding, InitializeResult, JxlImage, JxlThreadPool, RenderingIntent};
-use rune::{ImageCache, SurfaceFit, raster_rgba_contain};
+use rune::{ImageLimits, raster_rgba_contain};
+use rune_codecs::AlphaMode;
+use rune_codecs::png::{Cicp, EncodeOptions, FilterStrategy, PngStreamReader, encode_rgba8_with_options};
 use scout_core::Cancel;
 use tiff::decoder::{Decoder, DecodingResult};
 use tiff::tags::Tag;
 
-use crate::Frame;
-use crate::images::{Loaded, MOST_DECODED, MOST_PIXELS, MOST_SIDE, frame, limits, shrink, upright};
-use crate::jpeg::through_profile;
+use crate::images::{Loaded, MOST_DECODED, MOST_PIXELS, MOST_SIDE, frame, limits, result_bytes, upright, within_limits};
+use crate::shrink::Shrinker;
 
 /// Rows between looks at `cancel`.
-const ROWS: usize = 64;
+pub const ROWS: usize = 64;
 
-/// Decodes with Rune through its image cache, whose PNG and JPEG decoders stop once nobody holds the image.
-pub fn rune_cancellable(bytes: &Arc<[u8]>, side: u32, cancel: &Cancel) -> Option<Frame> {
-    let cache = ImageCache::new(Arc::new(|| {}));
-    let once = limits().with_first_frame_only(true).with_mips(false);
-    let image = cache.load_resized_with_limits(Arc::clone(bytes), [side as f32; 2], 1.0, SurfaceFit::Fit, once);
-    while !image.is_ready() {
-        if cancel.is_cancelled() || image.error().is_some() {
+/// PNGs, read row by row. One with a second set of frames shows the picture other programs see.
+pub fn png(bytes: &[u8], side: u32, size: Option<(u32, u32)>, cancel: &Cancel) -> Option<Loaded> {
+    const MOST_ROW: usize = 16 * 1024 * 1024;
+    let (width, height) = size?;
+    if is_interlaced(bytes) {
+        return contain(bytes, side, size, limits());
+    }
+    let row_limits = rune_codecs::DecodeLimits::new(MOST_SIDE, MOST_SIDE, MOST_PIXELS, MOST_ROW);
+    let mut reader = PngStreamReader::new(bytes, row_limits).ok()?;
+    let mut shrinker = Shrinker::new(width, height, side)?;
+    let mut row = vec![0; width as usize * 4];
+    let mut y = 0;
+    while reader.next_row_rgba8(AlphaMode::Straight, &mut row).ok()? {
+        if y % ROWS == 0 && cancel.is_cancelled() {
             return None;
         }
-        std::thread::sleep(Duration::from_millis(2));
+        y += 1;
+        shrinker.push(&row);
     }
-    let (width, height, rgba) = image.to_rgba()?;
-    Some(frame(width, height, rgba))
+    let info = reader.info();
+    let small = shrinker.finish()?;
+    let small =
+        if info.icc_profile().is_some() || info.cicp.is_some() { recolored(small, info.icc_profile(), info.cicp) } else { small };
+    let orientation = info.exif.as_deref().and_then(Orientation::from_exif_chunk).unwrap_or(Orientation::NoTransforms);
+    Some(Loaded::still(upright(small, orientation)?, size))
+}
+
+/// Interlaced PNGs can't be read in rows.
+pub fn is_interlaced(png: &[u8]) -> bool {
+    png.get(28) != Some(&0)
+}
+
+/// Decodes with Rune, in one call that can't be stopped.
+pub fn contain(bytes: &[u8], side: u32, size: Option<(u32, u32)>, limits: ImageLimits) -> Option<Loaded> {
+    let (width, height, rgba) = raster_rgba_contain(bytes, side, side, limits).ok()?;
+    Some(Loaded::still(frame(width, height, rgba), size))
+}
+
+/// Converts to sRGB with Rune's color engine, which only takes profiles inside an image file. Pixels whose
+/// profile it can't use stay as they are.
+pub fn recolored(picture: (u32, u32, Vec<u8>), profile: Option<&[u8]>, cicp: Option<Cicp>) -> (u32, u32, Vec<u8>) {
+    let (width, height, rgba) = picture;
+    let iccp = profile.map(|profile| ("icc", profile));
+    let options = EncodeOptions { compression: 1, filter: FilterStrategy::None, iccp, cicp, ..EncodeOptions::default() };
+    let converted = encode_rgba8_with_options(width, height, &rgba, &options)
+        .ok()
+        .and_then(|png| raster_rgba_contain(&png, width, height, limits()).ok())
+        .filter(|(w, h, _)| (*w, *h) == (width, height));
+    converted.unwrap_or((width, height, rgba))
 }
 
 /// A file in memory that stops being readable once cancelled, and with it whatever is decoding it.
@@ -109,17 +145,18 @@ pub fn other(bytes: &Arc<[u8]>, format: ImageFormat, side: u32, cancel: &Cancel)
     let mut decoder = reader.into_decoder().ok()?;
     let (width, height) = decoder.dimensions();
     let color = decoder.color_type();
-    if u64::from(width) * u64::from(height) > MOST_PIXELS {
+    let native = decoder.total_bytes();
+    if !within_limits(width, height) || native + result_bytes((width, height), side) > MOST_DECODED {
         return None;
     }
     // `pixels` below takes its share first. The TIFF decoder fills buffers of its own besides.
-    allowed.max_alloc = Some(MOST_DECODED.checked_sub(decoder.total_bytes())?);
+    allowed.max_alloc = Some(MOST_DECODED - native);
     decoder.set_limits(allowed).ok()?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut pixels = vec![0; usize::try_from(decoder.total_bytes()).ok()?];
+    let mut pixels = vec![0; usize::try_from(native).ok()?];
     decoder.read_image(&mut pixels).ok()?;
 
-    let mut shrinker = Shrinker::new(width, height, side);
+    let mut shrinker = Shrinker::new(width, height, side)?;
     let size = usize::from(color.bytes_per_pixel());
     let mut row = Vec::new();
     for (y, line) in pixels.chunks_exact(size * width as usize).enumerate() {
@@ -167,7 +204,7 @@ fn palette_tiff(bytes: &Arc<[u8]>, side: u32, cancel: &Cancel) -> Option<Loaded>
     let mut decoder = Decoder::new(input).ok()?.with_limits(allowed);
     let tiff::ColorType::Gray(bits @ (1 | 2 | 4 | 8)) = decoder.colortype().ok()? else { return None };
     let (width, height) = decoder.dimensions().ok()?;
-    if width.max(height) > MOST_SIDE || u64::from(width) * u64::from(height) > MOST_PIXELS {
+    if !within_limits(width, height) {
         return None;
     }
     let turned = decoder.find_tag(Tag::Orientation).ok()?.and_then(|value| value.into_u16().ok());
@@ -177,7 +214,7 @@ fn palette_tiff(bytes: &Arc<[u8]>, side: u32, cancel: &Cancel) -> Option<Loaded>
     let (reds, rest) = colors.split_at_checked(1 << bits)?;
     let (greens, blues) = rest.split_at_checked(1 << bits)?;
     let row_bytes = (width as usize * usize::from(bits)).div_ceil(8);
-    let mut shrinker = Shrinker::new(width, height, side);
+    let mut shrinker = Shrinker::new(width, height, side)?;
     let mut rgba = Vec::new();
     for (y, row) in indices.chunks_exact(row_bytes).take(height as usize).enumerate() {
         if y % ROWS == 0 && cancel.is_cancelled() {
@@ -218,161 +255,127 @@ fn palette_called_grey(bytes: &[u8]) -> Option<(usize, [u8; 2])> {
     (short(entry + 8)? == PALETTE).then_some((entry + 8, grey))
 }
 
-/// What Rune lets jxl-oxide hold for each pixel. Rune's own path, used where that fits, also converts CMYK.
-const RUNE_JXL_BYTES_PER_PIXEL: u64 = 64;
+/// What Rune lets jxl-oxide hold for each pixel, and the pixels themselves.
+const RUNE_JXL_BYTES_PER_PIXEL: u64 = 64 + 8;
+
+/// What [`jxl`] takes. Rune's own path, for all but large files, also converts CMYK by its profile.
+pub fn jxl_bytes((width, height): (u32, u32), side: u32) -> u64 {
+    let pixels = u64::from(width) * u64::from(height);
+    (pixels * RUNE_JXL_BYTES_PER_PIXEL + result_bytes((width, height), side)).min(MOST_DECODED)
+}
 
 /// JPEG XL. Large ones are drawn in bands, so that they never hold all their pixels.
-pub fn jxl(bytes: &Arc<[u8]>, side: u32, size: Option<(u32, u32)>, cancel: &Cancel) -> Option<Loaded> {
-    let (width, height) = size?;
-    if u64::from(width) * u64::from(height) * RUNE_JXL_BYTES_PER_PIXEL < MOST_DECODED {
-        let (width, height, rgba) = raster_rgba_contain(bytes, side, side, limits()).ok()?;
-        return Some(Loaded::still(frame(width, height, rgba), size));
+pub fn jxl(bytes: &[u8], side: u32, size: Option<(u32, u32)>, cancel: &Cancel) -> Option<Loaded> {
+    if jxl_bytes(size?, side) < MOST_DECODED {
+        return contain(bytes, side, size, limits());
     }
     jxl_in_bands(bytes, side, 1024, cancel)
 }
 
-pub fn jxl_in_bands(bytes: &Arc<[u8]>, side: u32, band: u32, cancel: &Cancel) -> Option<Loaded> {
-    const CHUNK: usize = 1024 * 1024;
-    let tracker = AllocTracker::with_limit(MOST_DECODED as usize - 64 * 1024 * 1024);
+/// The next bytes for a decoder that takes as many as it can use.
+struct Feed<'a> {
+    bytes: &'a [u8],
+    at: usize,
+    window: usize,
+}
+
+impl Feed<'_> {
+    /// `None` at the end of the file, once cancelled, or when `take` fails or can't use all that's left.
+    fn next<E>(&mut self, cancel: &Cancel, take: impl FnOnce(&[u8]) -> Result<usize, E>) -> Option<()> {
+        let end = self.bytes.len().min(self.at.saturating_add(self.window));
+        if cancel.is_cancelled() || self.at >= end {
+            return None;
+        }
+        let taken = take(&self.bytes[self.at..end]).ok()?;
+        if taken == 0 {
+            if end == self.bytes.len() {
+                return None;
+            }
+            self.window = self.window.saturating_mul(2);
+        }
+        self.at += taken;
+        Some(())
+    }
+}
+
+pub fn jxl_in_bands(bytes: &[u8], side: u32, band: u32, cancel: &Cancel) -> Option<Loaded> {
+    // jxl-oxide copies the file as well.
+    let spare = 96 * 1024 * 1024 + bytes.len();
+    let tracker = AllocTracker::with_limit((MOST_DECODED as usize).checked_sub(spare)?);
+    let mut feed = Feed { bytes, at: 0, window: 1024 * 1024 };
     let mut header = JxlImage::builder().pool(JxlThreadPool::none()).alloc_tracker(tracker).build_uninit();
-    let mut at = 0;
     let mut image = loop {
-        let chunk = bytes.get(at..bytes.len().min(at + CHUNK)).filter(|chunk| !chunk.is_empty())?;
-        at += header.feed_bytes(chunk).ok()?;
+        feed.next(cancel, |chunk| header.feed_bytes(chunk))?;
         match header.try_init().ok()? {
             InitializeResult::NeedMoreData(more) => header = more,
             InitializeResult::Initialized(image) => break image,
         }
     };
     let (width, height) = (image.width(), image.height());
-    let pixels = u64::from(width) * u64::from(height);
-    if width.max(height) > MOST_SIDE || pixels > MOST_PIXELS {
+    if !within_limits(width, height) {
         return None;
     }
     let size = &image.image_header().size;
     let original = Some((size.width, size.height));
+    let metadata = &image.image_header().metadata;
+    let premultiplied = metadata.ec_info.iter().find_map(|channel| channel.alpha_associated()).unwrap_or(false);
+    let inks = image.pixel_format().has_black();
     // A profile's colors are converted once the picture is small.
-    let profile = if image.image_header().metadata.xyb_encoded { None } else { image.original_icc().map(<[u8]>::to_vec) };
+    let profile = if metadata.xyb_encoded { None } else { image.original_icc().map(<[u8]>::to_vec) };
     if profile.is_none() {
         image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
     }
-    while image.num_loaded_keyframes() == 0 && !image.is_loading_done() && at < bytes.len() {
-        if cancel.is_cancelled() {
-            return None;
-        }
-        let fed = image.feed_bytes(&bytes[at..bytes.len().min(at + CHUNK)]).ok()?;
-        if fed == 0 {
-            break;
-        }
-        at += fed;
+    while image.num_loaded_keyframes() == 0 && !image.is_loading_done() {
+        feed.next(cancel, |chunk| image.feed_bytes(chunk))?;
     }
-    let mut shrinker = Shrinker::new(width, height, side);
+    if image.num_loaded_keyframes() == 0 {
+        return None;
+    }
+    let mut shrinker = Shrinker::new(width, height, side)?;
     for top in (0..height).step_by(band as usize) {
-        if cancel.is_cancelled() {
-            return None;
-        }
         let band = CropInfo { width, height: band.min(height - top), left: 0, top };
         image.set_image_region(band);
         let drawn = image.render_frame_cropped(0).ok()?;
         let mut stream = drawn.stream();
         let channels = stream.channels() as usize;
-        if !(1..=4).contains(&channels) || (stream.width(), stream.height()) != (width, band.height) {
+        let expected = if inks { 4..=5 } else { 1..=4 };
+        if !expected.contains(&channels) || (stream.width(), stream.height()) != (width, band.height) {
             return None;
         }
-        let mut samples = vec![0u8; width as usize * channels];
+        let mut samples = vec![0f32; width as usize * channels];
         let mut rgba = Vec::with_capacity(width as usize * 4);
-        while stream.write_to_buffer(&mut samples) == samples.len() {
+        for y in 0..band.height as usize {
+            if y % ROWS == 0 && cancel.is_cancelled() {
+                return None;
+            }
+            if stream.write_to_buffer(&mut samples) != samples.len() {
+                return None;
+            }
             rgba.clear();
-            rgba.extend(samples.chunks_exact(channels).flat_map(|p| match *p {
-                [r, g, b, a] => [r, g, b, a],
-                [r, g, b] => [r, g, b, 255],
-                [grey, a] => [grey, grey, grey, a],
-                _ => [p[0], p[0], p[0], 255],
-            }));
+            rgba.extend(samples.chunks_exact(channels).flat_map(|sample| rgba_of_jxl(sample, inks, premultiplied)));
             shrinker.push(&rgba);
         }
     }
+    drop(image);
     let small = shrinker.finish()?;
-    Some(Loaded::still(profile.and_then(|profile| recolored(&small, &profile)).unwrap_or(small), original))
+    // The inks were mixed without their profile, which says nothing about the result.
+    let small = if profile.is_some() && !inks { recolored(small, profile.as_deref(), None) } else { small };
+    let (width, height, rgba) = small;
+    Some(Loaded::still(frame(width, height, rgba), original))
 }
 
-/// `through_profile` for a picture that may be see-through.
-fn recolored(small: &Frame, profile: &[u8]) -> Option<Frame> {
-    let pixels = small.rgba.as_chunks::<4>().0;
-    let rgb: Vec<u8> = pixels.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect();
-    let (width, height, mut rgba) = through_profile(small.width, small.height, &rgb, profile, small.width.max(small.height))?;
-    for (to, from) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
-        to[3] = from[3];
-    }
-    Some(frame(width, height, rgba))
-}
-
-/// Shrinks a picture given row by row, holding little more than the result: whole blocks of pixels are averaged
-/// in linear light down to at most four times the wanted side, and the rest is left to [`shrink`].
-struct Shrinker {
-    width: u32,
-    height: u32,
-    side: u32,
-    block: u32,
-    rows: u32,
-    /// Red, green and blue times alpha, alpha, and the number of pixels, for each block of the current row.
-    sums: Vec<[f32; 5]>,
-    rgba: Vec<u8>,
-}
-
-static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
-    std::array::from_fn(|i| {
-        let c = i as f32 / 255.0;
-        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-    })
-});
-static ENCODED: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    (0..=65_535).map(|i| (encode(i as f32 / 65_535.0) * 255.0).round() as u8).collect()
-});
-
-impl Shrinker {
-    fn new(width: u32, height: u32, side: u32) -> Self {
-        let block = (width.max(height) / side.saturating_mul(2).max(1)).max(1);
-        Self { width, height, side, block, rows: 0, sums: vec![[0.0; 5]; width.div_ceil(block) as usize], rgba: Vec::new() }
-    }
-
-    fn push(&mut self, row: &[u8]) {
-        if self.rows == self.height {
-            return;
-        }
-        self.rows += 1;
-        if self.block == 1 {
-            self.rgba.extend_from_slice(row);
-            return;
-        }
-        let linear = &*LINEAR;
-        for (sum, block) in self.sums.iter_mut().zip(row.chunks(self.block as usize * 4)) {
-            for &[r, g, b, a] in block.as_chunks::<4>().0 {
-                let alpha = f32::from(a);
-                for (total, c) in sum.iter_mut().zip([r, g, b]) {
-                    *total += linear[usize::from(c)] * alpha;
-                }
-                sum[3] += alpha;
-                sum[4] += 1.0;
-            }
-        }
-        if self.rows.is_multiple_of(self.block) || self.rows == self.height {
-            let encoded = &*ENCODED;
-            for sum in &mut self.sums {
-                let [r, g, b, alpha, count] = std::mem::take(sum);
-                let color = |c: f32| if alpha > 0.0 { encoded[(c / alpha * 65_535.0) as usize] } else { 0 };
-                self.rgba.extend([color(r), color(g), color(b), (alpha / count).round() as u8]);
-            }
-        }
-    }
-
-    /// `None` when rows are missing.
-    fn finish(self) -> Option<Frame> {
-        if self.rows < self.height {
-            return None;
-        }
-        let small = shrink(self.width.div_ceil(self.block), self.height.div_ceil(self.block), &self.rgba, self.side)?;
-        Some(small)
-    }
+/// One pixel's samples: grey or color, then black when there are `inks`, then alpha.
+fn rgba_of_jxl(sample: &[f32], inks: bool, premultiplied: bool) -> [u8; 4] {
+    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let (color, alpha) = match *sample {
+        // 1 is no ink.
+        [c, m, y, k] if inks => ([c * k, m * k, y * k], 1.0),
+        [c, m, y, k, a] => ([c * k, m * k, y * k], a),
+        [r, g, b, a] => ([r, g, b], a),
+        [r, g, b] => ([r, g, b], 1.0),
+        [grey, a] => ([grey; 3], a),
+        _ => ([sample.first().copied().unwrap_or(0.0); 3], 1.0),
+    };
+    let color = if premultiplied && alpha > 0.0 { color.map(|c| c / alpha) } else { color };
+    [byte(color[0]), byte(color[1]), byte(color[2]), byte(alpha)]
 }
