@@ -10,6 +10,7 @@ use scout_core::entry::{EntryKind, human_size, permission_string};
 use scout_core::theme::{Palette, Rgb, mix};
 use scout_preview::{Token, format_time};
 
+use crate::drag;
 use crate::look::{Look, color};
 use crate::navigation::Slot;
 use crate::preview::{Image, LONG, MARGIN, PIECE, STRIDE, Shown, Text};
@@ -44,7 +45,10 @@ fn preview(s: &Scout) -> El {
         }
         Shown::Waiting { words, .. } => captioned(s, words, None),
         Shown::Text(text) => code(s, text),
-        Shown::Image(image) => captioned(s, &image.caption, Some(image)),
+        Shown::Image(image) => {
+            let image = captioned(s, &image.caption, Some(image));
+            drag::draggable(image, |s| vec![s.preview.entry.path.clone()])
+        }
         Shown::Info { description, note } => info(s, description, note),
     };
     // The size is the box's, whatever is in it.

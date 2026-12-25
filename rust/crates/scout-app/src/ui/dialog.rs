@@ -16,6 +16,11 @@ use crate::window::Scout;
 pub const NAME: &str = "dialog-name";
 
 const RADIUS: f32 = 4.0;
+/// Above and below everything in the bar.
+const PADDING: f32 = 6.0;
+/// What the name field and the buttons add to a line of text.
+const FIELD: f32 = 10.0;
+const BUTTON: f32 = 8.0;
 /// The arrow of a drop-down, and what is around it and the label.
 const ARROW: f32 = 8.0;
 const LIST_PADDING: f32 = 4.0;
@@ -36,11 +41,17 @@ pub fn option_key(row: usize) -> String {
     format!("dialog-option-{row}")
 }
 
+/// 0 in other windows.
+pub fn bar_height(s: &Scout) -> f32 {
+    let around = |dialog: &Dialog| 2.0 * PADDING + if dialog.name.is_some() { FIELD } else { BUTTON };
+    s.dialog.as_ref().map_or(0.0, |dialog| s.look.line_height() + around(dialog))
+}
+
 pub fn bar(s: &Scout) -> Option<El> {
     let dialog = s.dialog.as_ref()?;
     let (look, p) = (&s.look, s.look.palette());
     let (hint, accept) = chooser::labels(&dialog.request, &s.current.path, &s.places.home);
-    let mut line = row().key("dialog-bar").w_full().px(10.0).py(6.0).gap(8.0).center_y().fill(color(p.mantle));
+    let mut line = row().key("dialog-bar").w_full().px(10.0).py(PADDING).gap(8.0).center_y().fill(color(p.mantle));
     let hint = card::words(look, hint, p.subtext).key("dialog-hint").min_w(0.0).shrink_by(FIRST).truncate();
     line = match &dialog.name {
         Some(name) => {
@@ -99,7 +110,7 @@ fn name_field(look: &Look, dialog: &Dialog, name: &rune::TextEdit) -> El {
         .key("dialog-name-box")
         .grow(1.0)
         .min_w(if dialog.request.choices.is_empty() { 140.0 } else { 80.0 })
-        .h(look.line_height() + 10.0)
+        .h(look.line_height() + FIELD)
         .px(9.0)
         .center_y()
         .fill(color(p.base))
@@ -113,7 +124,7 @@ fn button(look: &Look, label: &str, accepts: bool) -> El {
     let (bg, hover, ink) = if accepts { (p.accent, lighter(p.accent), p.crust) } else { (p.surface, p.overlay, p.text) };
     let words = card::words(look, label, ink).font(if accepts { look.bold() } else { look.font() });
     row()
-        .h(look.line_height() + 8.0)
+        .h(look.line_height() + BUTTON)
         .px(14.0)
         .center_y()
         .fill(color(bg))

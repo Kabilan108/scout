@@ -13,7 +13,7 @@ use crate::folder::Folder;
 use crate::window::Scout;
 
 /// Which of the window's folders a listing is for.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     Parent,
     Current,
@@ -97,6 +97,7 @@ impl Scout {
         let path = self.folder(slot).path.clone();
         self.listings += 1;
         let (number, handle) = (self.listings, self.handle.clone());
+        self.folder(slot).asked = number;
         let spawned = rune::task::spawn("list-folder", move || {
             let listed = list_directory(&path).map_err(|e| os_message(&e));
             handle.update_if(move |s, tx| s.take_listing(number, slot, &path, listed, tx));
@@ -219,6 +220,9 @@ impl Scout {
 
     /// From the watcher: some folders on screen changed.
     pub(crate) fn folders_changed(&mut self, folders: &[PathBuf]) -> bool {
+        if self.hold_changes(folders) {
+            return false;
+        }
         for slot in [Slot::Parent, Slot::Current, Slot::Inside] {
             if folders.contains(&self.folder(slot).path) {
                 self.list(slot);

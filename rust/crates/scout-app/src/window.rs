@@ -16,12 +16,15 @@ use scout_core::state::StateFile;
 use scout_core::undo::UndoStack;
 
 use crate::dialog::Dialog;
+use crate::drag::Drag;
 use crate::files::{Files, task_hooks};
 use crate::folder::Folder;
 use crate::look::Look;
+use crate::menu::Menu;
 use crate::overlays::Overlays;
 use crate::palette::Work;
 use crate::preview::Pane;
+use crate::programs::Programs;
 use crate::prompt::Prompt;
 use crate::properties::Shelf;
 use crate::search::Search;
@@ -126,6 +129,10 @@ pub struct Scout {
     pub(crate) when_listed: Option<&'static str>,
     /// Tells the service that this window is still there.
     _ticket: Option<Ticket>,
+    // The right-click menu, actions and dragging
+    pub menu: Menu,
+    pub programs: Programs,
+    pub drag: Drag,
 
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
@@ -159,7 +166,15 @@ pub(crate) fn app_with(
     let handle = app.handle();
     handle.update(begin);
     let state = Scout { in_chooser: dialog.is_some(), dialog, _ticket: ticket, ..Scout::new(places, handle) };
-    app.with_state(state).on_open_failed(Scout::open_failed).on_close(Scout::on_close).on_focus(Scout::on_focus)
+    app.with_state(state)
+        .on_open_failed(Scout::open_failed)
+        .on_close(Scout::on_close)
+        .on_focus(Scout::on_focus)
+        .on_modifiers(|s, mods, tx| {
+            s.drag.mods = mods;
+            tx.live_only();
+        })
+        .on_file_drag(Scout::file_drag)
 }
 
 pub fn default_keymap(downloads: &Path) -> KeyMap {
@@ -216,6 +231,9 @@ impl Scout {
             files: Files::default(),
             undo_stack,
             prompt: None,
+            menu: Menu::default(),
+            programs: Programs::default(),
+            drag: Drag::default(),
             prompt_id: 0,
             work: Work::default(),
             search: Search::default(),
@@ -245,7 +263,7 @@ impl Scout {
         let moved = self.settle(tx);
         let released = self.release_held_keys(now, tx) | self.poll_keys(now, tx);
         let previewed = self.poll_preview(now, tx) | self.poll_properties();
-        self.expire_message(now) | moved | overlays | released | previewed
+        self.expire_message(now) | self.poll_menu(now) | moved | released | overlays | previewed
     }
 
     pub(crate) fn watch(&self) {
@@ -276,13 +294,13 @@ impl Scout {
 
     /// Every folder on screen is listed, the preview is of the file under the cursor, and nothing waits to be applied.
     pub fn is_idle(&self) -> bool {
-        let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded;
+        let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded && f.listed >= f.asked;
         ready(&self.parent)
             && ready(&self.current)
             && ready(&self.inside)
             && self.pending_moves == 0
+            && self.preview.is_idle()
             && self.work.is_done()
             && self.files.is_idle()
-            && self.preview.is_idle()
     }
 }

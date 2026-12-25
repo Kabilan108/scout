@@ -693,3 +693,28 @@ fn escape_does_not_wait_for_a_listing() {
     assert!(!d.w.rt.state.current.loaded);
     assert_eq!(d.answers.try_recv(), Ok(Answer::Cancelled));
 }
+
+#[test]
+fn actions_do_not_run_in_dialogs() {
+    let root = tree();
+    fs::write(root.path().join("config/scout.conf"), "action shrink \"Shrink\" true\n").unwrap();
+    let mut d = ask_in(root, ChooserRequest::default());
+    d.w.run("run-action shrink");
+    assert_eq!(d.w.message(), "actions don't run in file dialogs");
+    d.is_open();
+}
+
+#[test]
+fn a_menu_over_the_name_field_gets_the_keys() {
+    let mut d = ask(save("report.txt"));
+    let bar = d.w.rect("dialog-bar").unwrap();
+    assert!((bar[3] - scout_app::ui::dialog::bar_height(&d.w.rt.state)).abs() < 0.5, "{bar:?}");
+    let [x, y, _, h] = d.w.texts_in("current").into_iter().find(|(text, _)| text == "notes.md").unwrap().1;
+    d.w.right_click(x + 3.0, y + h / 2.0);
+    assert!(d.w.rt.state.menu.open.is_some());
+    d.w.press(Key::Down, NONE);
+    d.w.press(Key::Escape, NONE);
+    d.is_open();
+    assert!(d.w.rt.state.menu.open.is_none());
+    assert_eq!((d.typed(), d.w.under_cursor()), ("report.txt", "notes.md".into()));
+}

@@ -396,6 +396,10 @@ impl Scout {
 
     /// What a key does before the name field sees it. False leaves it to the field.
     pub(crate) fn name_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.menu.open.is_some() {
+            self.menu_key(event, tx);
+            return true;
+        }
         if self.prompt.is_some() {
             self.key_for_prompt(event, tx);
             return true;
