@@ -50,3 +50,4 @@ Each needs Tony's approval before the switch.
   Agda, Stan, log files, SRT and VTT subtitles, email, vCard and iCalendar, Debian control and changelog files.
 - Scripts with no telling name or type are highlighted by their `#!` line, which Qt doesn't look at.
 - Icons for actions follow a photo's EXIF orientation.
+- The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".

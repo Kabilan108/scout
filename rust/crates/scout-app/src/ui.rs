@@ -4,9 +4,14 @@ pub mod bars;
 pub mod card;
 pub mod columns;
 pub mod drag;
+pub mod failure;
 pub mod icon;
 pub mod menu;
 pub mod prompt;
+pub mod keysheet;
+pub mod overlays;
+pub mod tasks;
+pub mod whichkey;
 
 use rune::{Cx, El, col, el, row};
 
@@ -51,5 +56,6 @@ pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
         .children(prompt::bar(s))
         .child(bars::status(s))
         .children(prompt::overlay(s, cx).into_iter().flatten())
+        .children(overlays::cards(s, cx))
         .children(menu::menu(s))
 }

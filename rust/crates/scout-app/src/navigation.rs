@@ -109,7 +109,11 @@ impl Scout {
         }
         self.settle(tx);
         let options = self.options;
-        self.folder(slot).fill(listed, options);
+        let changed = self.folder(slot).fill(listed, options);
+        // A name may be waiting to be selected even in a folder that stayed the same.
+        if !changed && self.wanted.is_none() {
+            return false;
+        }
         self.place_cursor(slot, tx);
         if matches!(slot, Slot::Current) {
             self.replay_keys(tx);

@@ -17,6 +17,7 @@ use crate::look::Look;
 use crate::menu::Menu;
 use crate::programs::Programs;
 use crate::prompt::Prompt;
+use crate::overlays::Overlays;
 use crate::status::Message;
 use crate::ui;
 
@@ -88,6 +89,8 @@ pub struct Scout {
     pub menu: Menu,
     pub programs: Programs,
     pub drag: Drag,
+    // Which-key, tasks, the key map and the failure card.
+    pub overlays: Overlays,
 
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
@@ -110,7 +113,7 @@ pub fn app(places: Places, start: &Path) -> App<Scout> {
     handle.update(move |s, tx| s.start(&start, tx));
     app.with_state(Scout::new(places, handle))
         .on_close(Scout::on_close)
-        .on_focus(Scout::window_activated)
+        .on_focus(Scout::on_focus)
         .on_modifiers(|s, mods, tx| {
             s.drag.mods = mods;
             tx.live_only();
@@ -161,6 +164,7 @@ impl Scout {
             menu: Menu::default(),
             programs: Programs::default(),
             drag: Drag::default(),
+            overlays: Overlays::default(),
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,
@@ -176,8 +180,9 @@ impl Scout {
     }
 
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let overlays = self.poll_overlays(now, tx);
         let moved = self.settle(tx);
-        self.expire_message(now) | self.poll_menu(now) | moved
+        self.expire_message(now) | self.poll_menu(now) | moved | overlays
     }
 
     pub(crate) fn watch(&self) {

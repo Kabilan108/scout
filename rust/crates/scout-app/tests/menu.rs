@@ -69,7 +69,7 @@ fn the_menu_follows_the_config() {
     assert_eq!(menu_on(&mut w, "file2.txt"), words.split(',').collect::<Vec<_>>());
     assert_eq!(w.under_cursor(), "file2.txt");
     w.press(Key::Escape, Mods::NONE);
-    let [x, y, width, height] = w.rect("current");
+    let [x, y, width, height] = w.rect_of("current");
     w.right_click(x + width / 2.0, y + height - 20.0);
     assert_eq!(labels(&w), BELOW);
     assert_eq!(w.under_cursor(), "file2.txt", "a click below the rows leaves the cursor");
@@ -181,7 +181,7 @@ fn the_menu_opens_from_the_keyboard() {
         w.burst(&[(key, mods), plain('j')]);
         assert_eq!((selected(&w), w.under_cursor().as_str()), (Some("Open With"), "file1.txt"));
         let row = w.row_at("file1.txt").1;
-        let [_, top, ..] = w.rect("menu");
+        let [_, top, ..] = w.rect_of("menu");
         assert!(top > row && top < row + 30.0, "under its row");
         w.press(Key::Escape, Mods::NONE);
     }
@@ -204,10 +204,10 @@ fn clicks_outside_close_or_move_the_menu() {
     menu_on(&mut w, "notes.md");
     w.right_click(x - 60.0, y);
     assert_eq!((w.under_cursor().as_str(), labels(&w).contains(&"Open With".into())), ("alpha", false));
-    let [_, top, _, height] = w.rect("current");
+    let [_, top, _, height] = w.rect_of("current");
     w.right_click(x - 60.0, top + height - 5.0);
     assert_eq!(labels(&w), BELOW);
-    let [left, ..] = w.rect("inside");
+    let [left, ..] = w.rect_of("inside");
     w.right_click(left + 300.0, top + 5.0);
     assert!(!is_open(&w), "the preview has no menu");
 }
@@ -220,7 +220,7 @@ fn open_with_lists_the_apps() {
     w.keys("jj");
     w.press(Key::Right, Mods::NONE);
     assert_eq!(selected_app(&w), Some("Editor One"));
-    let (menu, sub) = (w.rect("menu"), w.rect("menu-apps"));
+    let (menu, sub) = (w.rect_of("menu"), w.rect_of("menu-apps"));
     assert!(sub[0] > menu[0] + menu[2] - 1.0, "beside the menu");
     w.keys("k");
     assert_eq!(selected_app(&w), Some("Other Application…"));
@@ -239,15 +239,15 @@ fn the_pointer_can_cross_other_rows_on_its_way_to_the_submenu() {
     menu_on(&mut w, "file1.txt");
     w.until("the apps are there", |w| w.rt.state.menu.open.as_ref().unwrap().apps.rows.len() == 4);
     let middle = |[x, y, width, height]: [f32; 4]| (x + width / 2.0, y + height / 2.0);
-    let (x, y) = middle(w.rect("menu-1"));
+    let (x, y) = middle(w.rect_of("menu-1"));
     w.rt.pointer_move(x, y);
     w.settle();
     assert_eq!(selected(&w), Some("Open With"));
     assert!(w.rt.state.menu.open.as_ref().unwrap().submenu);
-    let copy = middle(w.rect("menu-3"));
+    let copy = middle(w.rect_of("menu-3"));
     w.rt.pointer_move(copy.0, copy.1);
     w.frame();
-    let (x, y) = middle(w.rect("menu-apps-1"));
+    let (x, y) = middle(w.rect_of("menu-apps-1"));
     w.rt.pointer_move(x, y);
     w.settle();
     assert_eq!(selected_app(&w), Some("Editor Two"));
@@ -267,13 +267,13 @@ fn the_menu_fits_any_window() {
     for (width, height) in [(1200.0, 720.0), (480.0, 300.0), (480.0, 120.0)] {
         w.rt.set_viewport((width, height), 1.0);
         w.settle();
-        let [x, y, columns, rows] = w.rect("current");
+        let [x, y, columns, rows] = w.rect_of("current");
         for (at_x, at_y) in [(x + 2.0, y + 2.0), (x + columns - 2.0, y + rows - 2.0)] {
             w.right_click(at_x, at_y);
             for _ in 0..20 {
                 w.keys("j");
                 let row = w.rt.state.menu.open.as_ref().unwrap().main.selected.unwrap();
-                for [left, top, wide, high] in [w.rect("menu"), w.rect(&format!("menu-{row}"))] {
+                for [left, top, wide, high] in [w.rect_of("menu"), w.rect_of(&format!("menu-{row}"))] {
                     let inside = left >= 0.0 && top >= 0.0 && left + wide <= width && top + high <= height;
                     assert!(inside, "{left},{top} {wide}x{high} in {width}x{height}");
                 }
@@ -304,7 +304,7 @@ fn rows_with_odd_names() {
     fs::write(root.path().join("home").join(&odd), "x").unwrap();
     let mut w = Window::open(root, "home");
     w.run("action a A x");
-    let (x, y) = (w.rect("current")[0] + 60.0, w.rect("current")[1] + 5.0);
+    let (x, y) = (w.rect_of("current")[0] + 60.0, w.rect_of("current")[1] + 5.0);
     w.right_click(x, y);
     let rows = &w.rt.state.menu.open.as_ref().unwrap().main.rows;
     assert!(rows.iter().any(|r| r.does == Some(Does::Action("a".into(), vec![w.path("home").join(&odd)]))));

@@ -12,6 +12,9 @@ pub struct Window {
     pub root: tempfile::TempDir,
 }
 
+/// Seconds between frames.
+const FRAME: f64 = 0.016;
+
 pub fn root() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     for folder in ["home", "state", "config"] {
@@ -47,7 +50,7 @@ impl Window {
     }
 
     pub fn frame(&mut self) {
-        self.rt.frame(0.016);
+        self.rt.frame(FRAME);
     }
 
     /// Draws until every folder is listed.
@@ -97,20 +100,13 @@ impl Window {
     }
 
     /// Where the element with this key is: left, top, width and height.
-    pub fn rect(&self, key: &str) -> [f32; 4] {
+    pub fn rect_of(&self, key: &str) -> [f32; 4] {
         let found = self.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key));
         found.unwrap_or_else(|| panic!("no element {key}")).rect
     }
 
-    pub fn shows(&self, words: &str) -> bool {
+    pub fn shows_anywhere(&self, words: &str) -> bool {
         self.rt.elements().iter().any(|e| e.text.as_deref() == Some(words))
-    }
-
-    pub fn click(&mut self, x: f32, y: f32) {
-        self.rt.pointer_move(x, y);
-        self.rt.pointer_down(x, y);
-        self.rt.pointer_up(x, y);
-        self.settle();
     }
 
     pub fn right_click(&mut self, x: f32, y: f32) {
@@ -120,17 +116,10 @@ impl Window {
         self.settle();
     }
 
-    pub fn run(&mut self, line: &str) {
-        self.rt.update(|s, tx| {
-            s.run_line(line, None, tx);
-        });
-        self.settle();
-    }
-
     /// The middle of a row of the middle column.
     pub fn row_at(&self, name: &str) -> (f32, f32) {
         let row = self.names().iter().position(|n| n == name).unwrap_or_else(|| panic!("no row {name}"));
-        let [x, y, w, _] = self.rect("current");
+        let [x, y, w, _] = self.rect_of("current");
         let height = self.rt.state.look.row_height();
         (x + w / 2.0, y + (row as f32 + 0.5) * height - self.rt.state.current.viewport.offset.get())
     }
@@ -150,13 +139,58 @@ impl Window {
     }
 
     pub fn click_on(&mut self, key: &str) {
-        let [x, y, w, h] = self.rect(key);
+        let [x, y, w, h] = self.rect_of(key);
         self.click(x + w / 2.0, y + h / 2.0);
     }
 
     /// What the open prompt holds.
     pub fn typed(&self) -> &str {
         self.rt.state.prompt.as_ref().expect("no prompt is open").text()
+    }
+
+    /// Lets time pass, a frame at a time.
+    pub fn wait(&mut self, seconds: f64) {
+        for _ in 0..(seconds / FRAME).ceil() as usize {
+            self.frame();
+        }
+    }
+
+    pub fn run(&mut self, line: &str) {
+        self.rt.update(|s, tx| {
+            s.run_line(line, None, tx);
+        });
+        self.settle();
+    }
+
+    pub fn resize(&mut self, width: f32, height: f32) {
+        self.rt.set_viewport((width, height), 1.0);
+        self.settle();
+    }
+
+    /// Where the element with this key is: left, top, width, height.
+    pub fn rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
+    }
+
+    /// The texts inside the element with this key, with their places, in the order they were drawn.
+    pub fn texts_in(&self, key: &str) -> Vec<(String, [f32; 4])> {
+        let elements = self.rt.elements();
+        let Some(path) = elements.iter().find(|e| e.key.as_deref() == Some(key)).map(|e| format!("{}/", e.path)) else {
+            return Vec::new();
+        };
+        elements.into_iter().filter(|e| e.path.starts_with(&path)).filter_map(|e| Some((e.text?, e.rect))).collect()
+    }
+
+    pub fn shows(&self, key: &str, words: &str) -> bool {
+        self.texts_in(key).iter().any(|(text, _)| text == words)
+    }
+
+    pub fn click(&mut self, x: f32, y: f32) {
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.frame();
+        self.rt.pointer_up(x, y);
+        self.settle();
     }
 }
 

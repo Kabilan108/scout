@@ -1,5 +1,6 @@
 //! The window: state in [`window::Scout`], drawing in [`ui`], and one module per feature.
 
+pub mod cli;
 pub mod commands;
 pub mod dialog;
 pub mod drag;

@@ -94,8 +94,8 @@ fn rows_and_marks_are_dragged_out() {
     let (beta, file1) = (w.row_at("beta"), w.row_at("file1.txt"));
     assert_eq!(dragged(&mut w, beta), both);
     assert_eq!(dragged(&mut w, file1), [file]);
-    let [x, y, width, height] = w.rect("drag-chip");
-    assert!(w.shows("⠿ drag 2"));
+    let [x, y, width, height] = w.rect_of("drag-chip");
+    assert!(w.shows_anywhere("⠿ drag 2"));
     assert_eq!(dragged(&mut w, (x + width / 2.0, y + height / 2.0)), both);
 
     // With Ctrl or Shift held a press marks files.
@@ -114,11 +114,11 @@ fn drops_go_where_they_fall() {
     let file = w.row_at("file1.txt");
     assert_eq!(drop_at(&mut w, &outside, file, Mods::NONE, BOTH), copy(home.clone()), "a file's row is the folder");
     let bottom = |[x, y, w, h]: [f32; 4]| (x + w / 2.0, y + h - 10.0);
-    let empty = bottom(w.rect("current"));
+    let empty = bottom(w.rect_of("current"));
     assert_eq!(drop_at(&mut w, &outside, empty, Mods::NONE, BOTH), copy(home.clone()));
-    let parent = bottom(w.rect("parent"));
+    let parent = bottom(w.rect_of("parent"));
     assert_eq!(drop_at(&mut w, &outside, parent, Mods::NONE, BOTH), copy(w.root.path().into()));
-    let inside = w.rect("inside");
+    let inside = w.rect_of("inside");
     assert_eq!(drop_at(&mut w, &outside, bottom(inside), Mods::NONE, BOTH), copy(home.join("alpha")));
     let deep = (inside[0] + 40.0, inside[1] + 5.0);
     assert_eq!(drop_at(&mut w, &outside, deep, Mods::NONE, BOTH), copy(home.join("alpha/deep")));

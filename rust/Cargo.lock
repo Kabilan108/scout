@@ -1864,6 +1864,7 @@ dependencies = [
  "jiff",
  "rune",
  "rune-kit",
+ "rustix",
  "scout-core",
  "scout-preview",
  "scout-service",

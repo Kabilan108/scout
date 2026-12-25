@@ -65,7 +65,7 @@ fn selected(w: &Window) -> String {
 fn a_bar_takes_typing_and_gives_the_keys_back() {
     let (mut w, log) = (window(), Log::default());
     open(&mut w, spec(Style::Bar, "", &log));
-    assert!(w.shows("rename"));
+    assert!(w.shows_anywhere("rename"));
     w.keys("jx");
     assert_eq!((w.typed(), w.under_cursor()), ("jx", "a".into()));
     // Enter and the keys after it in the same frame.
@@ -75,9 +75,9 @@ fn a_bar_takes_typing_and_gives_the_keys_back() {
     assert_eq!(*log.borrow(), ["change ", "change j", "change jx", "change jxy", "accept jxy None false"]);
     let [_, bar, ..] = {
         open(&mut w, spec(Style::Bar, "", &log));
-        w.rect("prompt")
+        w.rect_of("prompt")
     };
-    assert!(bar < w.rect("status")[1], "the status bar stays in view below it");
+    assert!(bar < w.rect_of("status")[1], "the status bar stays in view below it");
 }
 
 #[test]
@@ -189,21 +189,21 @@ fn the_wheel_scrolls_rows_three_at_a_time() {
     let (mut w, log) = (window(), Log::default());
     let names: Vec<String> = (0..40).map(|i| format!("r{i}")).collect();
     open_list(&mut w, &log, &names.iter().map(String::as_str).collect::<Vec<_>>());
-    assert!(w.shows("r11") && !w.shows("r12"));
-    let [x, y, _, row] = w.rect("item-2");
+    assert!(w.shows_anywhere("r11") && !w.shows_anywhere("r12"));
+    let [x, y, _, row] = w.rect_of("item-2");
     w.rt.wheel_xy(x + 5.0, y + 5.0, 0.0, -3.0 * row);
     w.settle();
-    assert!(!w.shows("r2") && w.shows("r3") && w.shows("r14"));
+    assert!(!w.shows_anywhere("r2") && w.shows_anywhere("r3") && w.shows_anywhere("r14"));
     assert_eq!(selected(&w), "r0");
     w.press(Key::Up, Mods::NONE);
-    assert!(w.shows("r39") && w.shows("r28") && !w.shows("r27"));
+    assert!(w.shows_anywhere("r39") && w.shows_anywhere("r28") && !w.shows_anywhere("r27"));
 }
 
 #[test]
 fn a_click_beside_the_card_closes_it() {
     let (mut w, log) = (window(), Log::default());
     open_list(&mut w, &log, &["r0"]);
-    let [x, y, width, _] = w.rect("card");
+    let [x, y, width, _] = w.rect_of("card");
     w.click(x + width / 2.0, y + 3.0);
     assert!(w.rt.state.prompt.is_some());
     w.click(x - 20.0, y + 60.0);
@@ -218,7 +218,7 @@ fn a_click_beside_the_card_closes_it() {
 fn clicking_a_file_keeps_an_open_bar() {
     let (mut w, log) = (window(), Log::default());
     open(&mut w, spec(Style::Bar, "", &log));
-    let [x, y, width, _] = w.rect("current");
+    let [x, y, width, _] = w.rect_of("current");
     let row = w.rt.state.look.row_height();
     w.click(x + width / 2.0, y + 2.5 * row);
     assert_eq!(w.under_cursor(), "c");
@@ -269,16 +269,16 @@ fn a_question_ignores_other_keys_and_shortens_long_lists() {
         w.settle();
     };
     ask(&mut w, 9);
-    assert!(w.shows("Delete permanently?") && w.shows("9 items") && w.shows("r8") && !w.shows("+1 more"));
+    assert!(w.shows_anywhere("Delete permanently?") && w.shows_anywhere("9 items") && w.shows_anywhere("r8") && !w.shows_anywhere("+1 more"));
     w.burst(&[(Key::Down, Mods::NONE), (Key::Command('y'), CTRL), (Key::Tab, Mods::NONE), (Key::Backspace, Mods::NONE)]);
     w.click_on("item-2");
     assert!(w.rt.state.prompt.is_some());
     w.keys("n");
     ask(&mut w, 10);
-    assert!(w.shows("r7") && !w.shows("r8") && w.shows("+2 more"));
+    assert!(w.shows_anywhere("r7") && !w.shows_anywhere("r8") && w.shows_anywhere("+2 more"));
     w.keys("n");
     ask(&mut w, 0);
-    assert!(w.shows("Everything goes."));
+    assert!(w.shows_anywhere("Everything goes."));
     w.keys("y");
     assert_eq!(*log.borrow(), ["no", "no", "yes"]);
 }
@@ -291,12 +291,12 @@ fn cards_stay_inside_small_windows() {
     for size in [(1200.0, 720.0), (700.0, 400.0), (480.0, 300.0)] {
         w.rt.set_viewport(size, 1.0);
         w.settle();
-        let [x, y, width, height] = w.rect("card");
+        let [x, y, width, height] = w.rect_of("card");
         assert!(x >= 40.0 && x + width <= size.0 - 40.0, "{size:?}: {x} {width}");
-        assert!(y >= w.rect("header")[1] && y + height <= w.rect("status")[1], "{size:?}: {y} {height}");
+        assert!(y >= w.rect_of("header")[1] && y + height <= w.rect_of("status")[1], "{size:?}: {y} {height}");
         w.press(Key::Up, Mods::NONE);
         let picker = &w.rt.state.prompt.as_ref().unwrap().picker;
-        let [_, row, _, row_height] = w.rect(&format!("item-{}", picker.selected_row()));
+        let [_, row, _, row_height] = w.rect_of(&format!("item-{}", picker.selected_row()));
         assert!(row + row_height <= y + height, "{size:?}: the selected row is in the card");
     }
 }

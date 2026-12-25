@@ -102,7 +102,7 @@ fn actions_run_on_the_selection() {
     w.rt.state.marks.clear();
     w.rt.state.marks.add([home.join("file2.txt")]);
     w.run("run-action show");
-    assert!(w.shows("Show?") && w.shows("1 item") && w.shows("file2.txt"));
+    assert!(w.shows_anywhere("Show?") && w.shows_anywhere("1 item") && w.shows_anywhere("file2.txt"));
     w.keys("n");
     assert_eq!(w.message(), "Show cancelled");
     assert!(w.rt.state.programs.running.is_empty() && !seen.exists());
@@ -163,13 +163,13 @@ fn running_actions_show_in_the_status_bar() {
     w.run(&format!("action a Send {wait} {}", go.display()));
     w.run(&format!("action b Pack {wait} {}", go.display()));
     w.run("run-action a");
-    assert!(w.shows("Send…"));
+    assert!(w.shows_anywhere("Send…"));
     w.run("run-action b");
-    assert!(w.shows("2 actions running…"));
+    assert!(w.shows_anywhere("2 actions running…"));
     fs::write(&go, "").unwrap();
     w.until("both end", |w| w.rt.state.programs.running.is_empty());
     w.frame();
-    assert!(!w.shows("Send…") && !w.shows("Pack…"));
+    assert!(!w.shows_anywhere("Send…") && !w.shows_anywhere("Pack…"));
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn an_action_outlives_its_window() {
     let slow = script(&w, "slow", "while [ ! -e \"$1\" ]; do sleep 0.05; done\necho out\necho err >&2\ntouch \"$2\"\n");
     w.run(&format!("action slow Slow --copy-output {slow} {} {}", go.display(), done.display()));
     w.run("run-action slow");
-    assert!(w.shows("Slow…"));
+    assert!(w.shows_anywhere("Slow…"));
     let Window { rt, root, .. } = w;
     drop(rt);
     assert!(!done.exists());
