@@ -190,13 +190,13 @@ fn other_processes_leave_a_copy_in_progress_alone() {
 fn jobs_on_the_same_files_take_turns() {
     let _alone = hold_up_the_queue();
     let Some(s) = Setup::new() else { return };
-    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let gate = Gate::closed();
     let (sender, events) = std::sync::mpsc::channel();
     let first = {
-        let (gate, sender) = (Arc::clone(&gate), sender.clone());
+        let (wait, sender) = (gate.wait(), sender.clone());
         let step = during(Step::Copy, s.y(), 6, move || {
             sender.send("copying").unwrap();
-            drop(gate.1.wait_while(gate.0.lock().unwrap(), |open| !*open).unwrap());
+            wait();
         });
         Task::start_on(host(step), s.job(), || {})
     };
@@ -216,8 +216,7 @@ fn jobs_on_the_same_files_take_turns() {
     assert!(events.recv_timeout(Duration::from_millis(100)).is_err());
     assert!(second.wait(Duration::ZERO).is_none());
 
-    *gate.0.lock().unwrap() = true;
-    gate.1.notify_all();
+    gate.open();
     assert_eq!(first.wait(LIMIT).unwrap().state, TaskState::Done);
     // As the user asked, one after the other.
     assert_eq!(events.recv_timeout(LIMIT), Ok("deleting"));

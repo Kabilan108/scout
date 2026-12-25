@@ -553,23 +553,32 @@ fn failed_renames_are_put_back() {
     let pair = |from: &str, to: &str| (base.join(from), base.join(to));
     let before = ["alpha", "beta", "file10.txt", "file2.txt", "notes.md"];
     let too_long = "x".repeat(300);
-    // The others have been renamed by the time this fails, the two that swap through a hidden name.
-    let all =
-        [pair("file2.txt", "file10.txt"), pair("file10.txt", "file2.txt"), pair("notes.md", &too_long), pair("beta", "gamma")];
-    for all in [all.clone(), [all[3].clone(), all[0].clone(), all[1].clone(), all[2].clone()]] {
-        let (done, errors) = rename_all(&all);
-        assert_eq!((done, errors), (vec![], vec![format!("notes.md → {too_long}: File name too long")]));
+    // By the time the last one fails, file2.txt has taken the name that file10.txt gave up.
+    let all = [pair("file2.txt", "file10.txt"), pair("file10.txt", "new"), pair("beta", "gamma"), pair("notes.md", &too_long)];
+    let (done, errors) = rename_all(&all);
+    assert_eq!((done, errors), (vec![], vec![format!("notes.md → {too_long}: File name too long")]));
+    let intact = || {
         assert_eq!(names(base), before);
-        assert_eq!(read(base.join("file2.txt")), "two\n");
-    }
+        assert_eq!((read(base.join("file2.txt")), read(base.join("file10.txt"))), ("two\n".into(), "ten\n".into()));
+    };
+    intact();
     if is_root() {
         return;
     }
     chmod(base.join("alpha"), 0o500);
-    let (done, errors) = rename_all(&[pair("notes.md", "2"), pair("alpha/one.md", "alpha/1")]);
+    let one = rename_all(&[pair("notes.md", "2"), pair("alpha/one.md", "alpha/1")]);
+    // Here two names have been swapped before, with the help of a hidden one.
+    let swaps = [
+        ("file2.txt", "file10.txt"),
+        ("file10.txt", "file2.txt"),
+        ("alpha/one.md", "alpha/inner"),
+        ("alpha/inner", "alpha/one.md"),
+    ];
+    let swapped = rename_all(&swaps.map(|(from, to)| pair(from, to)));
     chmod(base.join("alpha"), 0o700);
-    assert_eq!((done, errors), (vec![], vec!["one.md → 1: Permission denied".to_owned()]));
-    assert_eq!(names(base), before);
+    assert_eq!(one, (vec![], vec!["one.md → 1: Permission denied".to_owned()]));
+    assert_eq!(swapped, (vec![], vec!["one.md: Permission denied".to_owned()]));
+    intact();
 }
 
 #[test]
@@ -646,22 +655,46 @@ fn hold_up_the_queue() -> MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Stops tasks until it opens. That also happens when a test fails, or its tasks would keep their places in the queue
+/// and every other test would fail with it.
+struct Gate(Arc<(Mutex<bool>, Condvar)>);
+
+impl Gate {
+    fn closed() -> Self {
+        Self(Arc::new((Mutex::new(false), Condvar::new())))
+    }
+    fn wait(&self) -> impl Fn() + Send + 'static {
+        let gate = Arc::clone(&self.0);
+        move || drop(gate.1.wait_while(gate.0.lock().unwrap(), |open| !*open).unwrap())
+    }
+    fn open(&self) {
+        *self.0.0.lock().unwrap() = true;
+        self.0.1.notify_all();
+    }
+}
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        self.open();
+    }
+}
+
 #[test]
 fn two_tasks_run_at_once_in_order() {
     let _alone = hold_up_the_queue();
     let tree = tree();
     let (sender, started) = std::sync::mpsc::channel();
-    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let gate = Gate::closed();
     let calls = Arc::new(AtomicU64::new(0));
     let start = |name: &'static str| {
         let source = tree.path().join(name);
         write(&source, name);
-        let (sender, gate) = (sender.clone(), Arc::clone(&gate));
+        let (sender, wait) = (sender.clone(), gate.wait());
         let calls = Arc::clone(&calls);
         let step = move |step: Step, _: &Path, _: &Cancel| {
             if step == Step::Copy {
                 sender.send(name).unwrap();
-                drop(gate.1.wait_while(gate.0.lock().unwrap(), |open| !*open).unwrap());
+                wait();
             }
         };
         let host = host(step);
@@ -678,12 +711,12 @@ fn two_tasks_run_at_once_in_order() {
     assert!(started.recv_timeout(Duration::from_millis(150)).is_err());
     // A waiting task ends as soon as it is cancelled, without having looked at its files.
     tasks[3].cancel();
-    let cancelled = tasks[3].wait(Duration::from_secs(5)).expect("it ends without its turn");
+    // Less than the time after which it would have looked by itself.
+    let cancelled = tasks[3].wait(Duration::from_secs(3)).expect("it ends without its turn");
     let nothing = Progress { state: TaskState::Cancelled, total_items: 1, ..Progress::default() };
     assert_eq!(cancelled, nothing);
     assert!(tasks[0].wait(Duration::from_millis(10)).is_none());
-    *gate.0.lock().unwrap() = true;
-    gate.1.notify_all();
+    gate.open();
     for (i, task) in tasks.iter().enumerate() {
         let state = task.wait(LIMIT).unwrap().state;
         assert_eq!(state, if i == 3 { TaskState::Cancelled } else { TaskState::Done });
