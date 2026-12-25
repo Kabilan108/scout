@@ -672,8 +672,8 @@ fn a_window_without_width_rests() {
     w.resize(0.0, 0.0);
     w.go("home/notes.md");
     assert!(w.rt.state.is_idle());
-    w.wait(0.2);
-    assert!(w.rt.wake_deadline().is_none_or(|at| at > 1.0), "{:?}", w.rt.wake_deadline());
+    w.wait(1.0);
+    assert_eq!(w.rt.wake_deadline(), None);
     w.resize(1200.0, 720.0);
     w.wait_for("the preview", |w| words(w).iter().any(|t| t == "# Notes"));
 }
