@@ -54,9 +54,10 @@ impl Scout {
                 [Current, Parent].into_iter().for_each(|slot| self.list(slot));
             }
             Id::ToggleMark => {
-                if let Some(path) = self.current.at_cursor().map(|e| e.path.clone()) {
+                for _ in 0..n {
+                    let Some(path) = self.current.at_cursor().map(|e| e.path.clone()) else { break };
                     self.marks.toggle(&path);
-                    self.set_cursor(here + 1, tx);
+                    self.set_cursor(self.current.cursor as i64 + 1, tx);
                 }
             }
             Id::MarkAll => self.marks.add(self.current.rows().map(|e| e.path.clone())),
@@ -90,7 +91,8 @@ impl Scout {
                 self.look.zoom.reset();
                 self.remember_zoom(tx);
             }
-            Id::Quit | Id::CloseTab => self.close(self.reason(id), tx),
+            Id::Quit => self.quit(self.reason(id), tx),
+            Id::CloseTab => self.close(self.reason(id), tx),
             Id::OpenWith => self.open_with(tx),
             Id::Command | Id::Help => self.open_palette("", tx),
             Id::Find => self.open_finder(tx),
@@ -125,8 +127,11 @@ impl Scout {
             Id::Restore => self.restore_targets(tx),
             Id::EmptyTrash => self.empty_trash(tx),
             Id::Rename => self.rename(&rest, tx),
-            Id::Create | Id::Touch => self.create(&rest, false, tx),
-            Id::CreateFolder | Id::Mkdir => self.create(&rest, true, tx),
+            Id::Create if rest.is_empty() => self.ask_to_create(tx),
+            Id::Create | Id::Touch => self.create(&rest, tx),
+            Id::CreateFolder => self.ask_to_create_folder(tx),
+            Id::Mkdir if rest.ends_with('/') => self.create(&rest, tx),
+            Id::Mkdir => self.create(&format!("{rest}/"), tx),
             Id::CopyPath => self.copy_text(TextOf::Paths, tx),
             Id::CopyName => self.copy_text(TextOf::Names, tx),
             Id::CopyDir => self.copy_text(TextOf::Folder, tx),

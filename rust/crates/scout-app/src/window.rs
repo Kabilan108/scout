@@ -13,7 +13,9 @@ use scout_core::keymap::KeyMap;
 use scout_core::listing::{FolderWatcher, ViewOptions};
 use scout_core::marks::Marks;
 use scout_core::state::StateFile;
+use scout_core::undo::UndoStack;
 
+use crate::files::{Files, task_hooks};
 use crate::folder::Folder;
 use crate::look::Look;
 use crate::overlays::Overlays;
@@ -69,6 +71,11 @@ pub struct Scout {
     pub last_selected: HashMap<PathBuf, OsString>,
     /// Where the cursor goes once the current folder is listed.
     pub(crate) wanted: Option<OsString>,
+    /// The listing that has to know it. Earlier ones may have started before the file was there.
+    pub(crate) wanted_from: u64,
+    /// The number of the last listing started, and of the last one that arrived for the current folder.
+    pub(crate) listings: u64,
+    pub(crate) listed: u64,
     pub(crate) last_row: usize,
     /// Cursor moves not applied yet, so that a burst of held keys redraws once.
     pub(crate) pending_moves: i64,
@@ -88,6 +95,10 @@ pub struct Scout {
 
     // Which-key, tasks, the key map and the failure card.
     pub overlays: Overlays,
+
+    // Copying, moving, trashing and undoing.
+    pub files: Files,
+    pub undo_stack: UndoStack,
 
     // Prompts
     pub prompt: Option<Prompt>,
@@ -138,6 +149,7 @@ impl Scout {
         let mut look = Look::new(StateFile { path: places.state.clone() }.font_size());
         look.stylix = std::fs::read_to_string(&places.stylix).ok();
         look.refresh();
+        let undo_stack = UndoStack::with_trash(places.trash.clone());
         let changed = handle.clone();
         let watcher = FolderWatcher::new(move |folders| changed.update_if(move |s, _| s.folders_changed(&folders)));
         Self {
@@ -154,6 +166,9 @@ impl Scout {
             forward: Vec::new(),
             last_selected: HashMap::new(),
             wanted: None,
+            wanted_from: 0,
+            listings: 0,
+            listed: 0,
             last_row: 0,
             pending_moves: 0,
             typed_ahead: Vec::new(),
@@ -164,7 +179,9 @@ impl Scout {
             loading_config: false,
             trigger: String::new(),
             message: None,
-            overlays: Overlays::default(),
+            overlays: Overlays::with_tasks(task_hooks()),
+            files: Files::default(),
+            undo_stack,
             prompt: None,
             prompt_id: 0,
             work: Work::default(),
@@ -205,14 +222,21 @@ impl Scout {
         tx.close_window();
     }
 
-    fn on_close(&mut self, _: &mut Tx) {
+    /// The window is gone from the screen.
+    pub fn on_close(&mut self, _: &mut Tx) {
         let reason = self.closing.take().unwrap_or_else(|| "the window manager".into());
         scout_core::logging::info(&format!("window closed by {reason}: {} (1 tab)", self.current.path.display()));
+        self.files.stop();
     }
 
     /// Every folder on screen is listed and nothing waits to be applied.
     pub fn is_idle(&self) -> bool {
         let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded;
-        ready(&self.parent) && ready(&self.current) && ready(&self.inside) && self.pending_moves == 0 && self.work.is_done()
+        ready(&self.parent)
+            && ready(&self.current)
+            && ready(&self.inside)
+            && self.pending_moves == 0
+            && self.work.is_done()
+            && self.files.is_idle()
     }
 }

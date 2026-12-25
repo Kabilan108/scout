@@ -15,7 +15,7 @@ transparentImagesSitOnACheckerboard	U3
 animatedGifsPlayWhilePreviewed	U3	
 pdfPreviewsTurnPagesWithJK	U3	
 navigationAndPreview	APP	
-copyPasteRenameCreate	APP	
+copyPasteRenameCreate	APP	scout-app:copy_paste_rename_create
 paletteMarksKeysFromConfig	U1	scout-app:keys_from_the_config_are_marked
 filterFindAndCommands	U1	scout-app:the_filter_takes_globs, scout-app:the_finder_goes_to_what_it_found, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it
 themeSwitchRepaintsColumns	APP	

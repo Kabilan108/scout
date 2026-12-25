@@ -119,3 +119,6 @@ The same as in the Qt build, and listed here because it can surprise (C1):
 - Names longer than 245 bytes can't be trashed.
 - Lists on cards scroll with a touchpad. Qt drops steps smaller than a wheel's notch, so they stay put.
 - Finder results with the same score and length keep the order they were found in. Qt's order among them is arbitrary.
+- `A` puts the cursor before the "/" that makes it a folder, so typing a name creates that folder here. The Qt build puts it after,
+  so "photos" becomes `/photos` and fails with "could not create /photos".
+- Copying or cutting text in a prompt drops files cut or copied before, as copying in another program does. The Qt build keeps them.

@@ -408,13 +408,14 @@ mod tests {
     #[test]
     fn long_globs_are_quick() {
         let name = "a".repeat(40);
-        let started = std::time::Instant::now();
+        let started = crate::thread_time();
         for _key in 0..10 {
             for glob in ["[[:alpha:]]*", "[!ä]?", "a*", "?*", "[^]*"] {
                 assert!(!matches(&(glob.repeat(8 * 1024 / glob.len()) + "b"), &name));
             }
         }
-        assert!(started.elapsed() < std::time::Duration::from_secs(2), "took {:?}", started.elapsed());
+        let took = crate::thread_time() - started;
+        assert!(took < std::time::Duration::from_secs(2), "{took:?}");
         assert!(matches(&("a*".repeat(39) + "a"), &name));
     }
 
