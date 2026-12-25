@@ -62,6 +62,7 @@ rustPlatform.buildRustPackage {
   buildInputs = [ libarchive ];
 
   env.SCOUT_COMMIT = commit;
+  env.SCOUT_PACKAGED_MIME = "${shared-mime-info}/share";
   cargoBuildFlags = [
     "--package"
     "scout-app"
@@ -91,6 +92,7 @@ rustPlatform.buildRustPackage {
 
   postInstall = ''
     install -Dm644 ../data/scout.desktop -t $out/share/applications
+    substituteInPlace $out/share/applications/scout.desktop --replace-fail 'Qt;' ""
     install -Dm644 ../data/scout.portal -t $out/share/xdg-desktop-portal/portals
     mkdir -p $out/share/icons $out/share/dbus-1/services
     cp -r ../data/icons/hicolor $out/share/icons
@@ -110,8 +112,7 @@ rustPlatform.buildRustPackage {
           poppler-utils
           xdg-utils
         ]
-      } \
-      --suffix XDG_DATA_DIRS : ${shared-mime-info}/share
+      }
   '';
 
   # The home-manager module takes it for `programs.scout.package`, as it does package.nix.

@@ -165,12 +165,15 @@ pub(super) fn rename_in_order(moves: &[&(PathBuf, PathBuf)], steps: &mut Vec<Ren
         steps.push(Renamed { index, from: from.to_owned(), to: to.to_owned(), entry });
         Ok(())
     };
-    let heir: HashMap<&Path, usize> = moves.iter().enumerate().map(|(i, (_, to))| (to.as_path(), i)).collect();
-    let mut taken: HashSet<&Path> = moves.iter().map(|(from, _)| from.as_path()).collect();
+    // The same folder can be named in several ways, through a symlink for example.
+    let real: Vec<(PathBuf, PathBuf)> =
+        moves.iter().map(|(from, to)| (sys::resolved_entry(from), sys::resolved_entry(to))).collect();
+    let heir: HashMap<&Path, usize> = real.iter().enumerate().map(|(i, (_, to))| (to.as_path(), i)).collect();
+    let mut taken: HashSet<&Path> = real.iter().map(|(from, _)| from.as_path()).collect();
     let mut left: Vec<bool> = vec![true; moves.len()];
     // Where an entry of a circle waits meanwhile.
     let mut hidden: Option<(usize, PathBuf)> = None;
-    let mut ready: Vec<usize> = (0..moves.len()).rev().filter(|&i| !taken.contains(moves[i].1.as_path())).collect();
+    let mut ready: Vec<usize> = (0..moves.len()).rev().filter(|&i| !taken.contains(real[i].1.as_path())).collect();
     let mut first_left = 0;
     loop {
         while let Some(i) = ready.pop() {
@@ -179,8 +182,8 @@ pub(super) fn rename_in_order(moves: &[&(PathBuf, PathBuf)], steps: &mut Vec<Ren
             rename(i, now.as_deref().unwrap_or(from), to)
                 .map_err(|e| format!("{} → {}: {}", base_name(from), base_name(to), os_message(&e)))?;
             left[i] = false;
-            if taken.remove(from.as_path()) {
-                ready.extend(heir.get(from.as_path()));
+            if taken.remove(real[i].0.as_path()) {
+                ready.extend(heir.get(real[i].0.as_path()));
             }
         }
         while left.get(first_left) == Some(&false) {
@@ -191,8 +194,8 @@ pub(super) fn rename_in_order(moves: &[&(PathBuf, PathBuf)], steps: &mut Vec<Ren
         let temp = name.and_then(|(name, folder)| unique_destination(folder, &sys::hidden_name(name, "rename")));
         let made = temp.ok_or(Errno::EXIST.into()).and_then(|temp| rename(first_left, from, &temp).map(|()| temp));
         hidden = Some((first_left, made.map_err(|e| format!("{}: {}", base_name(from), os_message(&e)))?));
-        taken.remove(from.as_path());
-        ready.extend(heir.get(from.as_path()));
+        taken.remove(real[first_left].0.as_path());
+        ready.extend(heir.get(real[first_left].0.as_path()));
     }
 }
 

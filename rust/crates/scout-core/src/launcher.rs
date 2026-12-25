@@ -326,7 +326,12 @@ mod child {
         let changed = command.get_envs().next().is_some();
         let environment = changed.then(|| {
             let mut all: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
-            all.extend(command.get_envs().filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned()))));
+            for (name, value) in command.get_envs() {
+                match value {
+                    Some(value) => all.insert(name.to_owned(), value.to_owned()),
+                    None => all.remove(name),
+                };
+            }
             let entries = all.into_iter().map(|(name, value)| [name.as_bytes(), b"=", value.as_bytes()].concat());
             Strings::new(entries.filter_map(|entry| CString::new(entry).ok()).collect())
         });

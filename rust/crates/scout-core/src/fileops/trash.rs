@@ -27,12 +27,16 @@ fn trash_below(data: Option<OsString>, home: Option<OsString>) -> PathBuf {
 
 /// The `.trashinfo` file of `<trash>/files/<name>`, if there is one.
 pub fn trash_info_path(trashed: &Path) -> Option<PathBuf> {
-    let files = trashed.parent().filter(|files| files.file_name() == Some(OsStr::new("files")))?;
-    let info = files.with_file_name("info").join(info_name(trashed.file_name()?));
-    info.exists().then_some(info)
+    info_place(trashed).filter(|info| info.exists())
 }
 
-fn info_name(name: &OsStr) -> OsString {
+/// Where that file is, or would be.
+pub(super) fn info_place(trashed: &Path) -> Option<PathBuf> {
+    let files = trashed.parent().filter(|files| files.file_name() == Some(OsStr::new("files")))?;
+    Some(files.with_file_name("info").join(info_name(trashed.file_name()?)))
+}
+
+pub(super) fn info_name(name: &OsStr) -> OsString {
     let mut info = name.to_owned();
     info.push(".trashinfo");
     info

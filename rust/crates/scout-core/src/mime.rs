@@ -673,7 +673,9 @@ fn data_folders() -> Vec<PathBuf> {
     let user = user.or_else(|| Some(PathBuf::from(set("HOME")?).join(".local/share")));
     let system = set("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let mut folders: Vec<PathBuf> = Vec::new();
-    for folder in user.into_iter().chain(std::env::split_paths(&system)) {
+    // The package names its own copy, for systems without one.
+    let packaged = option_env!("SCOUT_PACKAGED_MIME").map(PathBuf::from);
+    for folder in user.into_iter().chain(std::env::split_paths(&system)).chain(packaged) {
         if folder.is_absolute() && !folders.contains(&folder) {
             folders.push(folder);
         }

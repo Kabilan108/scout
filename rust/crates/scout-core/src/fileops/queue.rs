@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use rustix::fs::CWD;
 
 use super::sys::{Stat, resolved};
-use super::trash::{mount_top, trashes_at};
+use super::trash::{info_name, info_place, mount_top, trashes_at};
 use super::{Job, TaskId};
 
 const AT_ONCE: usize = 2;
@@ -185,10 +185,20 @@ impl Claims {
                 for (folder, name) in sources.iter().filter_map(|source| source.parent().zip(source.file_name())) {
                     let on_mount = || mount_top(folder).map(|top| trashes_at(&top)).into_iter().flatten();
                     let trashes = trashes.entry(folder).or_insert_with(|| on_mount().chain([trash.clone()]).collect::<Vec<_>>());
-                    trashes.iter().for_each(|trash| claims.add(&trash.join("files").join(name), &mut real));
+                    for trash in trashes.iter() {
+                        claims.add(&trash.join("files").join(name), &mut real);
+                        claims.add(&trash.join("info").join(info_name(name)), &mut real);
+                    }
                 }
             }
-            Job::Restore { moves } => moves.iter().for_each(|(_, to)| claims.add(to, &mut real)),
+            Job::Restore { moves } => {
+                for (from, to) in moves {
+                    claims.add(to, &mut real);
+                    if let Some(info) = info_place(from) {
+                        claims.add(&info, &mut real);
+                    }
+                }
+            }
             Job::Delete { .. } => {}
         }
         claims
@@ -249,6 +259,8 @@ mod tests {
             (restore("/x", "/a/pkg"), move_to("/y/pkg", "/a"), true),
             (restore("/x", "/a/pkg"), delete("/a/pkg/inner"), true),
             (trash("/x"), delete("/none/Trash/files/x"), true),
+            (trash("/x"), delete("/none/Trash/info/x.trashinfo"), true),
+            (restore("/none/Trash/files/x", "/x"), delete("/none/Trash/info/x.trashinfo"), true),
             (trash("/x"), delete(on_mount.to_str().unwrap()), true),
             // The same files, or some of them.
             (delete("/a"), delete("/a/b"), true),
@@ -260,6 +272,7 @@ mod tests {
             (move_to("/y", "/a"), move_to("/z", "/a"), false),
             (move_to("/y", "/a"), move_to("/z", "/a/sub"), false),
             (trash("/x"), delete("/none/Trash/files/old"), false),
+            (trash("/x"), delete("/none/Trash/info/old.trashinfo"), false),
             (delete("/a"), delete("/ab"), false),
             (link("/a", "/out"), delete("/a"), false),
         ] {

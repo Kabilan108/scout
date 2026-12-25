@@ -563,6 +563,10 @@ fn rename_all_handles_swaps_and_refuses_collisions() {
     refused(&[pair("a", "x"), pair("a", "y"), pair("b", "a")], "a is listed twice");
     refused(&[pair("alpha/one.md", "x"), pair("alias/one.md", "y")], "one.md is listed twice");
     // Renaming the symlink itself moves nothing else.
+    let swap = [pair("alpha/one.md", "alpha/inner"), pair("alias/inner", "alias/one.md")];
+    assert_eq!(rename_all(&swap), (swap.to_vec(), vec![]));
+    let back = [pair("alias/one.md", "alias/inner"), pair("alpha/inner", "alpha/one.md")];
+    assert_eq!(rename_all(&back), (back.to_vec(), vec![]));
     let both = [pair("alpha/one.md", "alpha/1.md"), pair("alias", "alias2")];
     assert_eq!(rename_all(&both), (both.to_vec(), vec![]));
     assert_eq!(rename_all(&[pair("alpha", "alpha"), pair("alpha/1.md", "alpha/one.md")]).1, [""; 0]);
