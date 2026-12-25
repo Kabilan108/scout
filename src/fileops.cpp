@@ -7,14 +7,20 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QRandomGenerator>
+#include <QRegularExpression>
+#include <QStandardPaths>
 #include <QThreadPool>
+#include <QWaitCondition>
 
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <memory>
+#include <optional>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 namespace {
@@ -56,7 +62,14 @@ QStringList childNames(const QByteArray &dir, QString *error) {
         *error = errnoString();
         return names;
     }
-    while (dirent *de = readdir(d)) {
+    while (true) {
+        errno = 0;
+        const dirent *de = readdir(d);
+        if (!de) {
+            if (errno != 0)
+                *error = errnoString();
+            break;
+        }
         if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
             continue;
         names << QFile::decodeName(de->d_name);
@@ -183,6 +196,15 @@ bool isSameOrInside(const QString &dir, const QString &folder) {
            (realDir == realFolder || realDir.startsWith(realFolder + u'/'));
 }
 
+FileStamp fileStamp(const QString &path) {
+    struct statx sx {};
+    if (statx(AT_FDCWD, QFile::encodeName(path).constData(), AT_SYMLINK_NOFOLLOW, STATX_INO | STATX_BTIME | STATX_CTIME, &sx) != 0)
+        return {};
+    // Filesystems without birth times fall back to the change time.
+    const statx_timestamp t = (sx.stx_mask & STATX_BTIME) ? sx.stx_btime : sx.stx_ctime;
+    return {makedev(sx.stx_dev_major, sx.stx_dev_minor), sx.stx_ino, qint64(t.tv_sec) * 1000000000 + t.tv_nsec};
+}
+
 Task::Task(Kind kind, QStringList sources, QString targetDir, QObject *parent)
     : QObject(parent), m_kind(kind), m_sources(std::move(sources)), m_targetDir(std::move(targetDir)) {
     m_progress.totalItems = int(m_sources.size());
@@ -227,6 +249,199 @@ void Task::update(const std::function<void(Progress &)> &fn) {
     fn(m_progress);
 }
 
+void Task::stampSources() {
+    for (const QString &source : std::as_const(m_sources))
+        m_stamps << fileStamp(source);
+}
+
+void Task::noteWaiting() {
+    update([](Progress &p) { p.current = QStringLiteral("waiting for another task to finish"); });
+}
+
+namespace {
+
+// The entries a task works on: what it takes, and the names it is going to use.
+class Claims {
+public:
+    static Claims of(const Task &task) {
+        Claims claims;
+        const QStringList sources = task.sources();
+        // A link only names its source.
+        if (task.kind() != Task::Link)
+            for (const QString &source : sources)
+                claims.add(source);
+        switch (task.kind()) {
+        case Task::Copy:
+        case Task::Move:
+        case Task::Link:
+            for (const QString &source : sources)
+                claims.add(joinPath(task.targetDir(), baseName(source)));
+            break;
+        case Task::Trash: {
+            const QString trash = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/Trash/files");
+            for (const QString &source : sources)
+                claims.add(joinPath(trash, baseName(source)));
+            break;
+        }
+        case Task::Restore:
+            for (const QString &destination : task.destinations())
+                claims.add(destination);
+            break;
+        case Task::Delete:
+            break;
+        }
+        return claims;
+    }
+
+    bool overlap(const Claims &other) const { return reaches(other) || other.reaches(*this); }
+
+private:
+    bool reaches(const Claims &other) const {
+        return std::any_of(m_entries.begin(), m_entries.end(), [&](const QString &key) {
+            return other.m_entries.contains(key) || other.m_above.contains(key);
+        });
+    }
+
+    void add(const QString &path) {
+        const QString clean = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+        const QString folder = parentOf(clean), real = realFolder(folder);
+        for (const QString &dir : real == folder ? QStringList{folder} : QStringList{folder, real}) {
+            insert(&m_entries, joinPath(dir, baseName(clean)));
+            for (QString above = dir; !m_above.contains(above); above = parentOf(above))
+                insert(&m_above, above);
+        }
+        // An unfinished copy belongs to the task that is making it, which claims the final name.
+        static const QRegularExpression partial(QStringLiteral("/\\.([^/]+)\\.scout-partial-[0-9a-f]{8}(?=/|$)"));
+        QString finished = clean;
+        if (finished.replace(partial, QStringLiteral("/\\1")) != clean)
+            add(finished);
+    }
+
+    // The path, and the file it is: paths alone miss bind mounts and folders
+    // that ignore case, files alone what doesn't exist yet.
+    static void insert(QSet<QString> *keys, const QString &path) {
+        keys->insert(path);
+        struct stat st {};
+        if (lstat(QFile::encodeName(path).constData(), &st) == 0)
+            keys->insert(QStringLiteral("%1:%2").arg(st.st_dev).arg(st.st_ino));
+    }
+
+    // With symlinks resolved as far as the folder exists.
+    QString realFolder(const QString &folder) {
+        const auto known = m_real.constFind(folder);
+        if (known != m_real.constEnd())
+            return *known;
+        QString real = QFileInfo(folder).canonicalFilePath();
+        if (real.isEmpty())
+            real = folder == QLatin1String("/") ? folder : joinPath(realFolder(parentOf(folder)), baseName(folder));
+        m_real.insert(folder, real);
+        return real;
+    }
+
+    QSet<QString> m_entries;
+    QSet<QString> m_above; // the folders the entries are in, up to the root
+    QHash<QString, QString> m_real;
+};
+
+// Tasks start in the order they were given, except that unrelated ones may
+// pass a task that waits for another one's files.
+class TaskQueue {
+public:
+    static TaskQueue &instance() {
+        // Never destroyed: a worker stuck in a syscall may outlive main().
+        static auto *queue = new TaskQueue;
+        return *queue;
+    }
+
+    // A place in the queue, and then permission to run until it is destroyed.
+    class Turn {
+    public:
+        Turn() {
+            QMutexLocker lock(&m_queue.m_mutex);
+            m_endedBefore = m_queue.m_ended;
+            m_queue.m_turns.append(this);
+        }
+
+        ~Turn() {
+            QMutexLocker lock(&m_queue.m_mutex);
+            m_queue.m_turns.removeOne(this);
+            m_queue.m_ended += m_running ? 1 : 0;
+            m_queue.m_changed.wakeAll();
+        }
+
+        Q_DISABLE_COPY_MOVE(Turn)
+
+        // Blocks until nothing that overlaps `task` runs or is due before it, or
+        // `task` is cancelled. True if other tasks have run since it was queued.
+        bool wait(Task *task) {
+            QMutexLocker lock(&m_queue.m_mutex);
+            bool released = false;
+            while (!task->isCancelled()) {
+                const quint64 ended = m_queue.m_ended;
+                m_claims.reset();
+                m_lookup.start();
+                lock.unlock();
+                Claims claims = Claims::of(*task);
+                lock.relock();
+                m_claims = std::move(claims);
+                m_queue.m_changed.wakeAll();
+                while (!task->isCancelled() && ended == m_queue.m_ended && !m_queue.mayStart(this)) {
+                    if (!released) {
+                        // Lets an unrelated task use the thread meanwhile.
+                        released = true;
+                        task->noteWaiting();
+                        taskPool()->releaseThread();
+                    }
+                    m_queue.m_changed.wait(&m_queue.m_mutex, 100);
+                }
+                // Another task may have changed what the paths lead to.
+                if (ended == m_queue.m_ended && !task->isCancelled()) {
+                    m_running = true;
+                    break;
+                }
+            }
+            if (released)
+                taskPool()->reserveThread();
+            return m_queue.m_ended != m_endedBefore;
+        }
+
+    private:
+        friend class TaskQueue;
+        TaskQueue &m_queue = TaskQueue::instance();
+        std::optional<Claims> m_claims; // unset until they are looked up
+        QElapsedTimer m_lookup;
+        quint64 m_endedBefore = 0;
+        bool m_running = false;
+    };
+
+private:
+    bool mayStart(const Turn *turn) const {
+        // A task stuck looking up its paths, say on a dead network mount, holds
+        // up later ones only this long. It still waits for them in its turn.
+        constexpr int kPatienceMs = 5000;
+        bool ahead = true;
+        for (const Turn *other : m_turns) {
+            if (other == turn) {
+                ahead = false;
+            } else if (other->m_running || ahead) {
+                if (other->m_claims ? turn->m_claims->overlap(*other->m_claims)
+                                    : !other->m_lookup.isValid() || !other->m_lookup.hasExpired(kPatienceMs))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    QMutex m_mutex;
+    QWaitCondition m_changed;
+    QList<const Turn *> m_turns;
+    quint64 m_ended = 0;
+};
+
+} // namespace
+
+bool tasksOverlap(const Task &a, const Task &b) { return Claims::of(a).overlap(Claims::of(b)); }
+
 namespace {
 
 class Worker {
@@ -234,6 +449,13 @@ public:
     Worker(const std::function<void(const std::function<void(Task::Progress &)> &)> &update,
            const std::function<bool()> &cancelled)
         : m_update(update), m_cancelled(cancelled) {}
+
+    ~Worker() {
+        for (const int fd : std::as_const(m_disks))
+            close(fd);
+    }
+
+    Q_DISABLE_COPY_MOVE(Worker)
 
     void error(const QString &path, const QString &message) {
         m_update([&](Task::Progress &p) { p.errors << QStringLiteral("%1: %2").arg(path, message); });
@@ -346,9 +568,11 @@ public:
             noteCreated(dst);
             QString err;
             const QStringList children = childNames(s, &err);
-            if (!err.isEmpty())
+            if (!err.isEmpty()) {
                 error(src, err);
-            bool ok = err.isEmpty();
+                return false;
+            }
+            bool ok = true;
             for (const QString &child : children)
                 ok = copyTree(joinPath(src, child), joinPath(dst, child)) && ok;
             // A restrictive mode on a half-copied folder would block cleanup.
@@ -376,18 +600,59 @@ public:
         return removeTree(path, honorCancel, false);
     }
 
-    // The source half of a cross-device move: removes only what the copy
-    // took, unchanged since, so anything added or edited meanwhile survives.
-    bool removeCopiedSource(const QString &path) {
-        const bool ok = removeTree(path, false, true);
+    // A move to another disk: copies now, and leaves the source to
+    // finishMoves(), so that several copies can wait for the disk together.
+    void moveAcross(const QString &src, const QString &target, const QString &exactName = {}, const QString &info = {}) {
+        rememberDisk(target);
+        const QString dest = copyIntoPlace(src, target, exactName);
+        if (dest.isEmpty())
+            return;
+        if (m_unfinished.isEmpty())
+            m_unfinishedSince.start();
+        m_unfinished.append({src, dest, info, fileStamp(dest)});
+        // Cancelling still finishes these, so that must not be much work.
+        if (m_unfinished.size() >= 64 || m_unfinishedSince.hasExpired(3000))
+            finishMoves();
+    }
+
+    // Removes the sources of the copies made so far, once these are on the disk.
+    // Of each source only what the copy took, unchanged since, is removed, so
+    // anything added or edited meanwhile survives.
+    void finishMoves() {
+        if (m_unfinished.isEmpty())
+            return;
+        m_update([](Task::Progress &p) { p.current = QStringLiteral("writing to the disk…"); });
+        const QString problem = syncDisks();
+        for (const UnfinishedMove &move : std::as_const(m_unfinished)) {
+            QString kept = problem;
+            if (kept.isEmpty() && fileStamp(move.dest) != move.stamp)
+                kept = QStringLiteral("the copy was moved or deleted meanwhile");
+            if (!kept.isEmpty()) {
+                error(move.src, QStringLiteral("copied, but the original was kept: %1").arg(kept));
+                m_update([&](Task::Progress &p) { p.created << move.dest; });
+                continue;
+            }
+            if (!removeTree(move.src, false, true))
+                error(move.src, QStringLiteral("copied, but the original could not be fully removed"));
+            else if (!move.info.isEmpty()) // A partly restored item stays listed in the trash.
+                unlink(QFile::encodeName(move.info).constData());
+            m_update([&](Task::Progress &p) {
+                p.created << move.dest;
+                p.moved.append({move.src, move.dest});
+            });
+        }
+        m_unfinished.clear();
         m_copied.clear();
-        return ok;
     }
 
     bool removeAt(int parentFd, const QByteArray &name, const QString &display, bool honorCancel, bool onlyCopied) {
         struct stat st {};
         if (fstatat(parentFd, name.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
             error(display, errnoString());
+            return false;
+        }
+        if (isMountPoint(parentFd, name, st)) {
+            error(display, QStringLiteral("is a mount point"));
             return false;
         }
         if (onlyCopied && !wasCopied(display, parentFd, name, st)) {
@@ -419,11 +684,15 @@ public:
             return false;
         }
         std::vector<QByteArray> children;
-        while (dirent *de = readdir(dir)) {
+        errno = 0;
+        while (const dirent *de = readdir(dir)) {
             if (strcmp(de->d_name, ".") != 0 && strcmp(de->d_name, "..") != 0)
                 children.emplace_back(de->d_name);
+            errno = 0;
         }
-        bool ok = true;
+        bool ok = errno == 0;
+        if (!ok)
+            error(display, errnoString());
         for (const QByteArray &child : children) {
             if (honorCancel && m_cancelled()) {
                 closedir(dir);
@@ -444,7 +713,8 @@ public:
     // With `exactName`, the copy lands under exactly that name or fails.
     QString copyIntoPlace(const QString &src, const QString &target, const QString &exactName = {}) {
         const QString name = exactName.isEmpty() ? baseName(src) : exactName;
-        m_copied.clear();
+        if (m_unfinished.isEmpty())
+            m_copied.clear();
         const QString temp = uniqueDestination(
             target, QStringLiteral(".%1.scout-partial-%2").arg(name).arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
         if (temp.isEmpty()) {
@@ -493,6 +763,48 @@ private:
         qint64 size;
     };
 
+    struct UnfinishedMove {
+        QString src;
+        QString dest;
+        QString info; // the .trashinfo file of a trashed item
+        FileStamp stamp;
+    };
+
+    // syncfs() reports only the write errors since its descriptor was opened,
+    // so this has to come before the copy.
+    void rememberDisk(const QString &dir) {
+        const int fd = open(QFile::encodeName(dir).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        struct stat st {};
+        if (fd < 0 || fstat(fd, &st) != 0 || m_disks.contains(quint64(st.st_dev))) {
+            if (fd >= 0)
+                close(fd);
+            else
+                m_syncEverything = true;
+            return;
+        }
+        m_disks.insert(quint64(st.st_dev), fd);
+    }
+
+    // Empty on success.
+    QString syncDisks() {
+        if (m_syncEverything)
+            ::sync();
+        for (const int fd : std::as_const(m_disks))
+            if (syncfs(fd) != 0)
+                return QStringLiteral("the copy could not be written to the disk: %1").arg(errnoString());
+        return {};
+    }
+
+    // Device numbers alone miss bind mounts, and take Btrfs subvolumes for mounts.
+    static bool isMountPoint(int parentFd, const QByteArray &name, const struct stat &st) {
+        struct statx sx {};
+        if (statx(parentFd, name.constData(), AT_SYMLINK_NOFOLLOW, 0, &sx) == 0 &&
+            (sx.stx_attributes_mask & STATX_ATTR_MOUNT_ROOT))
+            return sx.stx_attributes & STATX_ATTR_MOUNT_ROOT;
+        struct stat parent {};
+        return fstat(parentFd, &parent) != 0 || parent.st_dev != st.st_dev;
+    }
+
     bool removeTree(const QString &path, bool honorCancel, bool onlyCopied) {
         const QByteArray parent = QFile::encodeName(parentOf(path));
         const int parentFd = open(parent.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -532,6 +844,10 @@ private:
     }
 
     QHash<QString, Snapshot> m_copied;
+    QList<UnfinishedMove> m_unfinished;
+    QElapsedTimer m_unfinishedSince;
+    QHash<quint64, int> m_disks; // a descriptor for each device that got copies
+    bool m_syncEverything = false;
     std::function<void(const std::function<void(Task::Progress &)> &)> m_update;
     std::function<bool()> m_cancelled;
     QString m_claimTarget;
@@ -540,11 +856,11 @@ private:
 
 } // namespace
 
-void Task::run() {
+void Task::run(bool othersRan) {
     Worker worker([this](const std::function<void(Progress &)> &fn) { update(fn); },
-                  [this] { return cancelled(); });
+                  [this] { return isCancelled(); });
 
-    if (m_kind == Copy) {
+    if (m_kind == Copy && !isCancelled()) {
         qint64 bytes = 0;
         int items = 0;
         for (const QString &src : m_sources)
@@ -556,10 +872,17 @@ void Task::run() {
                                                                                 : m_targetDir;
     for (qsizetype index = 0; index < m_sources.size(); ++index) {
         const QString &src = m_sources[index];
-        if (cancelled())
+        if (isCancelled())
             break;
         update([&](Progress &p) { p.current = src; });
         const QByteArray s = QFile::encodeName(src);
+
+        const FileStamp stamp = othersRan && m_kind != Link ? m_stamps.value(index) : FileStamp{};
+        if (stamp.exists() && fileStamp(src) != stamp) {
+            worker.error(src, QStringLiteral("changed while waiting for another task, so nothing was done with it"));
+            update([](Progress &p) { ++p.doneItems; });
+            continue;
+        }
 
         switch (m_kind) {
         case Copy:
@@ -571,6 +894,10 @@ void Task::run() {
             }
             if (m_kind == Move && parentOf(src) == target)
                 break;
+            if (!QFileInfo(target).isDir()) {
+                worker.error(src, QStringLiteral("no such folder: %1").arg(target));
+                break;
+            }
             QString dest;
             if (m_kind == Copy) {
                 dest = worker.copyIntoPlace(src, target);
@@ -594,9 +921,7 @@ void Task::run() {
                     int items = 0;
                     measure(src, &bytes, &items);
                     update([&](Progress &p) { p.totalBytes += bytes; });
-                    dest = worker.copyIntoPlace(src, target);
-                    if (!dest.isEmpty() && !worker.removeCopiedSource(src))
-                        worker.error(src, QStringLiteral("copied, but the original could not be fully removed"));
+                    worker.moveAcross(src, target);
                 } else if (dest.isEmpty()) {
                     worker.error(src, QString::fromLocal8Bit(strerror(err)));
                 }
@@ -625,33 +950,23 @@ void Task::run() {
             }
             const QString info = trashInfoPath(src);
             QDir().mkpath(parentOf(to));
-            QString dest;
-            bool removed = true;
             const int err = renameNoReplace(src, to);
             if (err == 0) {
-                dest = to;
+                if (!info.isEmpty())
+                    unlink(QFile::encodeName(info).constData());
+                update([&](Progress &p) {
+                    p.created << to;
+                    p.moved.append({src, to});
+                });
             } else if (err == EXDEV) {
                 qint64 bytes = 0;
                 int items = 0;
                 measure(src, &bytes, &items);
                 update([&](Progress &p) { p.totalBytes += bytes; });
-                dest = worker.copyIntoPlace(src, parentOf(to), baseName(to));
-                if (!dest.isEmpty() && !worker.removeCopiedSource(src)) {
-                    worker.error(src, QStringLiteral("copied, but the original could not be fully removed"));
-                    removed = false;
-                }
+                worker.moveAcross(src, parentOf(to), baseName(to), info);
             } else {
                 worker.error(src, err == EEXIST ? QStringLiteral("%1 already exists").arg(to)
                                                 : QString::fromLocal8Bit(strerror(err)));
-            }
-            if (!dest.isEmpty()) {
-                // A partly restored item stays listed in the trash.
-                if (!info.isEmpty() && removed)
-                    unlink(QFile::encodeName(info).constData());
-                update([&](Progress &p) {
-                    p.created << dest;
-                    p.moved.append({src, dest});
-                });
             }
             break;
         }
@@ -661,10 +976,11 @@ void Task::run() {
         }
         update([&](Progress &p) { ++p.doneItems; });
     }
+    worker.finishMoves();
 
     update([&](Progress &p) {
         p.current.clear();
-        if (cancelled())
+        if (isCancelled())
             p.state = Cancelled;
         else
             p.state = p.errors.isEmpty() ? Done : Failed;
@@ -715,7 +1031,8 @@ Task *TaskManager::launch(Task *task) {
         emit taskFinished(task);
         emit tasksChanged();
     });
-    taskPool()->start([task] { task->run(); });
+    task->stampSources();
+    taskPool()->start([task, turn = std::make_shared<TaskQueue::Turn>()] { task->run(turn->wait(task)); });
     m_poll.start();
     emit tasksChanged();
     return task;

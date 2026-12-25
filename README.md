@@ -57,7 +57,7 @@ sheet grouped by task, built from your current bindings.
 | `R` | bulk rename the marked items, or the whole folder, in `$EDITOR` |
 | `uu` / `Ctrl-z` | undo the last trash, move, rename, or copy |
 | `ur` | restore the trashed item under the cursor to where it came from |
-| `a` / `A` | create a file, or a folder if the name ends in `/` |
+| `a` / `A` | create a file, or a folder if the name ends in `/`; create a folder |
 | `o` | open with… (recommended apps first, then everything else) |
 | `zh` / `Ctrl-h` | toggle hidden files |
 | `sn` `ss` `sm` `se` `sr` | sort by name, size, modified, extension; reverse |
@@ -111,6 +111,14 @@ remembers, apart from the config so a Nix-managed `scout.conf` never fights it:
   last. `scout` with no path reopens them, skipping folders that are gone.
   `scout <path>`, "Show in folder", file chooser dialogs and `Ctrl-n` open
   just their folder.
+
+## Copies, moves, and deletes
+
+Two tasks run at once. Tasks that work on the same files take turns in the order
+you started them, and if a file was replaced while a task waited, the task
+leaves it alone. A move to another disk removes the originals once the copies are
+written to that disk. Deleting stops at a file system mounted inside the folder
+and leaves its contents alone.
 
 ## Undo, trash, and bulk rename
 

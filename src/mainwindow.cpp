@@ -144,15 +144,6 @@ QString formatStamp(qint64 secs) {
 
 } // namespace
 
-FileStamp fileStamp(const QString &path) {
-    struct statx sx {};
-    if (statx(AT_FDCWD, QFile::encodeName(path).constData(), AT_SYMLINK_NOFOLLOW, STATX_INO | STATX_BTIME | STATX_CTIME, &sx) != 0)
-        return {};
-    // Filesystems without birth times fall back to the change time.
-    const statx_timestamp t = (sx.stx_mask & STATX_BTIME) ? sx.stx_btime : sx.stx_ctime;
-    return {makedev(sx.stx_dev_major, sx.stx_dev_minor), sx.stx_ino, qint64(t.tv_sec) * 1000000000 + t.tv_nsec};
-}
-
 MainWindow::MainWindow(const QString &startPath, bool loadUserConfig, QWidget *parent)
     : QWidget(parent), m_loadUserConfig(loadUserConfig) {
     setWindowTitle(QStringLiteral("scout"));
@@ -1423,13 +1414,25 @@ void MainWindow::promptRename() {
     openPrompt(spec);
 }
 
-void MainWindow::promptCreate(const QString &initial) {
+void MainWindow::promptCreate() {
     PromptSpec spec;
     spec.label = QStringLiteral("create");
     spec.placeholder = QStringLiteral("name, or name/ for a folder");
     spec.hint = QStringLiteral("Enter create · Esc cancel");
-    spec.text = initial;
     spec.onAccept = [this](const QString &text, const PickerItem *) { createPath(text); };
+    openPrompt(spec);
+}
+
+void MainWindow::promptCreateFolder() {
+    PromptSpec spec;
+    spec.label = QStringLiteral("create folder");
+    spec.placeholder = QStringLiteral("name");
+    spec.hint = QStringLiteral("Enter create · Esc cancel");
+    spec.onAccept = [this](const QString &text, const PickerItem *) {
+        const QString name = text.trimmed();
+        if (!name.isEmpty())
+            createPath(name + u'/');
+    };
     openPrompt(spec);
 }
 
@@ -1983,17 +1986,16 @@ void MainWindow::fillContextMenu(QMenu *menu, const FileEntry *entry) {
         if (std::exchange(divide, false) && !menu->isEmpty())
             menu->addSeparator();
     };
-    auto add = [&](const QString &label, const QString &command, std::function<void()> run = {}) {
+    // Fixed now, so a folder that changes under the open menu can't swap the file.
+    const QStringList paths = targets();
+    const QString entryPath = entry ? entry->path : QString();
+    auto add = [&](const QString &label, const QString &command, const std::function<void()> &run) {
         beforeItem();
         const QString keys = m_keys.keysFor(command);
         QAction *item = menu->addAction(keys.isEmpty() ? label : label + u'\t' + keys);
-        if (!run)
-            run = [this, command] { runCommandLine(command); };
         connect(item, &QAction::triggered, this, run);
         return item;
     };
-    // Fixed now, so a folder that changes under the open menu can't swap the file.
-    const QStringList paths = targets();
     auto addAction = [&](const Action &action) {
         // Labels are free text; a lone & would turn into a mnemonic underline.
         QAction *item = add(QString(action.label).replace(u'&', QLatin1String("&&")), QStringLiteral("run-action ") + action.name,
@@ -2017,32 +2019,53 @@ void MainWindow::fillContextMenu(QMenu *menu, const FileEntry *entry) {
         } else if (name == QLatin1String("open-with")) {
             if (entry && !entry->isDir) {
                 beforeItem();
-                addOpenWithMenu(menu, *entry);
+                addOpenWithMenu(menu, *entry, [this, name, cwd = m_cwd, entryPath, paths] { runFromMenu(name, cwd, entryPath, paths); });
             }
         } else if (const auto it = builtins.constFind(name); it != builtins.cend()) {
             if (entry || !it->needsEntry)
-                add(it->label, name);
+                add(it->label, name, [this, name, cwd = m_cwd, on = it->needsEntry ? entryPath : QString(), paths] {
+                    runFromMenu(name, cwd, on, paths);
+                });
         } else if (const Action *action = findAction(name); action && actionsApply) {
             addAction(*action);
         }
     }
 }
 
-void MainWindow::addOpenWithMenu(QMenu *menu, const FileEntry &entry) {
+void MainWindow::runFromMenu(const QString &command, const QString &cwd, const QString &entry, const QStringList &paths) {
+    if (m_cwd != cwd) {
+        error(QStringLiteral("another folder was opened under the menu; nothing done"));
+        return;
+    }
+    if (!entry.isEmpty()) {
+        const int row = m_currentModel->rowOf(baseName(entry));
+        if (row < 0) {
+            error(QStringLiteral("%1 is not listed any more; nothing done").arg(baseName(entry)));
+            return;
+        }
+        setCursor(row);
+        if (targets() != paths) {
+            error(QStringLiteral("the marks changed under the menu; nothing done"));
+            return;
+        }
+    }
+    runCommandLine(command);
+}
+
+void MainWindow::addOpenWithMenu(QMenu *menu, const FileEntry &entry, const std::function<void()> &other) {
     QMenu *with = menu->addMenu(QStringLiteral("Open With"));
     QMimeDatabase db;
     const auto apps = DesktopApps::instance().appsFor({db.mimeTypeForFile(entry.path).name()});
     for (const DesktopApp &app : apps.mid(0, 12)) {
         QAction *a = with->addAction(app.name);
         const QString id = app.id;
-        connect(a, &QAction::triggered, this, [this, id] {
+        connect(a, &QAction::triggered, this, [this, id, paths = targets()] {
             if (const DesktopApp *found = DesktopApps::instance().find(id))
-                openWith(*found, targets());
+                openWith(*found, paths);
         });
     }
     with->addSeparator();
-    connect(with->addAction(QStringLiteral("Other Application…")), &QAction::triggered, this,
-            [this] { runCommandLine(QStringLiteral("open-with")); });
+    connect(with->addAction(QStringLiteral("Other Application…")), &QAction::triggered, this, other);
 }
 
 // Actions from scout.conf
@@ -2315,7 +2338,7 @@ void MainWindow::registerCommands() {
         else
             createPath(c.args.join(u' '));
     }, QStringLiteral("[name]"));
-    cmd(QStringLiteral("create-folder"), QStringLiteral("Create a folder"), [this](const CommandContext &) { promptCreate(QStringLiteral("/")); });
+    cmd(QStringLiteral("create-folder"), QStringLiteral("Create a folder"), [this](const CommandContext &) { promptCreateFolder(); });
     cmd(QStringLiteral("mkdir"), QStringLiteral("Create a folder"), [this](const CommandContext &c) {
         QString name = c.args.join(u' ');
         if (!name.endsWith(u'/'))
@@ -3249,8 +3272,10 @@ void MainWindow::chooserSave(const QString &input) {
         m_chooserBar->setName(m_chooser.currentName);
         return;
     }
-    if (!QFileInfo(parentDir(path)).isDir()) {
-        error(QStringLiteral("no such folder: %1").arg(tilde(parentDir(path))));
+    // "name/" and "name/." can only mean a folder, although cleanPath() makes them "name".
+    const bool namesFolder = name.endsWith(u'/') || name.endsWith(QLatin1String("/."));
+    if (const QString folder = namesFolder ? path : parentDir(path); !QFileInfo(folder).isDir()) {
+        error(QStringLiteral("no such folder: %1").arg(tilde(folder)));
         return;
     }
     if (!info.exists() && !info.isSymLink()) {
