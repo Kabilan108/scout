@@ -6,7 +6,7 @@ naturalSortAndSizes	C2	scout-core:listing::tests::natural_order, scout-core:entr
 commandLineSplitting	C3	scout-core:commands::tests::splits_command_lines
 clipboardEncoding	C4	scout-core:clipboard::tests::files_are_encoded_for_nautilus_and_dolphin
 desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
-fileOperations	C1	
+fileOperations	C1	scout-core:fileops::tests::file_operations
 textPreviewsShowLineNumbers	U3	
 switchingHighlightedPreviewsIsSafe	U3	
 pdfPreviewRendersWithoutWritingFiles	C5	scout-preview:tests::pdf_preview_renders_without_writing_files
@@ -20,10 +20,10 @@ paletteMarksKeysFromConfig	U1	scout-app:keys_from_the_config_are_marked
 filterFindAndCommands	U1	scout-app:the_filter_takes_globs, scout-app:the_finder_goes_to_what_it_found, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it
 themeSwitchRepaintsColumns	APP	
 textMeetsContrastInEveryTheme	C3	scout-core:theme::tests::text_meets_contrast_in_every_theme
-deleteNeverFollowsSymlinks	C1	
-symlinkAliasCannotCopyIntoItself	C1	
-renamesNeverReplace	C1	
-failedCopyLeavesNothingBehind	C1	
+deleteNeverFollowsSymlinks	C1	scout-core:fileops::tests::delete_never_follows_symlinks, scout-core:fileops::tests::faults::delete_is_not_redirected_by_a_swapped_folder
+symlinkAliasCannotCopyIntoItself	C1	scout-core:fileops::tests::symlink_alias_cannot_copy_into_itself
+renamesNeverReplace	C1	scout-core:fileops::tests::renames_never_replace
+failedCopyLeavesNothingBehind	C1	scout-core:fileops::tests::failed_copy_leaves_nothing_behind
 mimeRemovalOnlyAffectsLowerLevels	C4	scout-core:desktop::tests::removals_only_affect_lower_lists
 filterKeepsRememberedCursor	APP	
 nameMatcherTakesSubstringsAndGlobs	C2	scout-core:matcher::tests::takes_substrings_and_globs
@@ -33,24 +33,24 @@ paletteMergesHelpAndRunsArguments	U1	scout-app:rows_hold_every_key_and_are_found
 keyMapSheetFollowsTheBindings	U2	scout-app:key_map_sheet_follows_the_bindings, scout-app:the_key_map_scrolls_and_the_list_stays
 propertiesShelfFollowsTheCursor	U3	
 tabsShowEvenWhenThereIsOne	U4	
-crossDeviceMoveCopiesThenRemoves	C1	
-unreadableFolderCopyCleansUp	C1	
+crossDeviceMoveCopiesThenRemoves	C1	scout-core:fileops::tests::cross_device_move_copies_then_removes
+unreadableFolderCopyCleansUp	C1	scout-core:fileops::tests::unreadable_folder_copy_cleans_up
 # The file operation itself is the lead's: the test stops at the call to start_transfer.
 dropCopiesIntoFolder	U5	scout-app:drops_go_where_they_fall, scout-app:a_row_dropped_inside_scout_moves
 tabsKeepTheirOwnPlace	U4	
 whichKeySkipsCountsAndFitsSmallWindows	U2	scout-app:which_key_skips_counts_and_fits_small_windows, scout-app:which_key_waits_then_follows_the_keys
 visualModeMarksARange	U4	
 visualModeSurvivesRandomUse	U4	
-undoTrashMoveRenameAndCopy	C1	
-undoDoesNotReplaceANewFile	C1	
-restoreFromTrashFolder	C1	
-renameAllHandlesSwapsAndRefusesCollisions	C1	
+undoTrashMoveRenameAndCopy	C1	scout-core:undo::tests::undo_trash_move_rename_and_copy
+undoDoesNotReplaceANewFile	C1	scout-core:undo::tests::undo_does_not_replace_a_new_file
+restoreFromTrashFolder	C1	scout-core:fileops::tests::trashing::restore_from_trash_folder
+renameAllHandlesSwapsAndRefusesCollisions	C1	scout-core:fileops::tests::rename_all_handles_swaps_and_refuses_collisions
 bulkRenameThroughEditor	U4	
 bulkRenameRunsEditorInTerminal	U4	
-crossDeviceMoveKeepsLateArrivals	C1	
-undoLeavesReplacedFilesAlone	C1	
-bulkRenameKeepsCarriageReturnNames	C1	
-crossDeviceMoveJudgesHardLinksByName	C1	
+crossDeviceMoveKeepsLateArrivals	C1	scout-core:fileops::tests::faults::cross_device_move_keeps_late_arrivals
+undoLeavesReplacedFilesAlone	C1	scout-core:undo::tests::undo_leaves_replaced_files_alone
+bulkRenameKeepsCarriageReturnNames	C1	scout-core:bulk_rename::tests::bulk_rename_keeps_carriage_return_names
+crossDeviceMoveJudgesHardLinksByName	C1	scout-core:fileops::tests::cross_device_move_judges_hard_links_by_name
 chooserOpenSaveAndFolders	U6	
 portalOptionsAndResults	C6	scout-service:portal::tests::options_and_results, scout-core:chooser::tests::filters_match_qt, scout-service:options_and_results_on_the_wire, scout-service:cancelled_withdrawn_and_dropped_dialogs
 goKeysAndRemovedBindings	APP	
