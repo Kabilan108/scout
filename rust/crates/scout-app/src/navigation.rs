@@ -197,6 +197,7 @@ impl Scout {
             Some(_) => {}
             None => self.inside.close(),
         }
+        self.count_matches();
     }
 
     /// From the watcher: some folders on screen changed.

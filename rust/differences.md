@@ -117,3 +117,5 @@ The same as in the Qt build, and listed here because it can surprise (C1):
 - Trashing never copies. A file on a mount where the user can't create a trash stays where it is, with "could not move to trash".
 - Undo can't tell a file from one that replaced it within the same few milliseconds.
 - Names longer than 245 bytes can't be trashed.
+- Lists on cards scroll with a touchpad. Qt drops steps smaller than a wheel's notch, so they stay put.
+- Finder results with the same score and length keep the order they were found in. Qt's order among them is arbitrary.

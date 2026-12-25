@@ -3,11 +3,12 @@
 use rune::{Key as RuneKey, KeyEvent, Tx};
 use scout_core::keymap::{self, Key, KeyPress, KeyResult};
 
+use crate::search::Search;
 use crate::window::Scout;
 
 /// Keys typed right after changing folders wait for the listing, so that they act on the right file.
 /// After this many seconds they run anyway, to get away from a folder that never answers.
-const PATIENCE: f64 = 1.0;
+pub(crate) const PATIENCE: f64 = 1.0;
 
 /// The key binding token for a key event, such as "j", "<C-d>" or "<S-Tab>".
 pub fn token(event: &KeyEvent) -> Option<String> {
@@ -55,6 +56,13 @@ pub fn token(event: &KeyEvent) -> Option<String> {
 
 impl Scout {
     pub(crate) fn on_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.prompt.is_some() {
+            // With the focus there, the field had no use for the key.
+            if !tx.text_focused() {
+                self.key_for_prompt(event, tx);
+            }
+            return true;
+        }
         if !self.current.loaded && tx.clock() - self.listing_since < PATIENCE {
             self.typed_ahead.push(event.clone());
             return true;
@@ -68,7 +76,7 @@ impl Scout {
         let mut waiting = std::mem::take(&mut self.typed_ahead).into_iter();
         for event in waiting.by_ref() {
             self.handle_key(&event, tx);
-            if !self.current.loaded {
+            if !self.current.loaded && self.prompt.is_none() {
                 break;
             }
         }
@@ -76,6 +84,10 @@ impl Scout {
     }
 
     fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.prompt.is_some() {
+            self.key_for_prompt(event, tx);
+            return true;
+        }
         let Some(token) = token(event) else { return false };
         if let Some(overlay) = self.overlays.open {
             self.handle_overlay_key(overlay, &token, tx);
@@ -141,6 +153,8 @@ impl Scout {
             self.info("filter cleared", tx);
         } else if !self.marks.is_empty() {
             self.marks.clear();
+        } else if !self.search.text.is_empty() {
+            self.search = Search::default();
         } else {
             return false;
         }

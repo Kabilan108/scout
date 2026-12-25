@@ -16,8 +16,8 @@ animatedGifsPlayWhilePreviewed	U3
 pdfPreviewsTurnPagesWithJK	U3	
 navigationAndPreview	APP	
 copyPasteRenameCreate	APP	
-paletteMarksKeysFromConfig	U1	
-filterFindAndCommands	U1	
+paletteMarksKeysFromConfig	U1	scout-app:keys_from_the_config_are_marked
+filterFindAndCommands	U1	scout-app:the_filter_takes_globs, scout-app:the_finder_goes_to_what_it_found, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it
 themeSwitchRepaintsColumns	APP	
 textMeetsContrastInEveryTheme	C3	scout-core:theme::tests::text_meets_contrast_in_every_theme
 deleteNeverFollowsSymlinks	C1	scout-core:fileops::tests::delete_never_follows_symlinks, scout-core:fileops::tests::faults::delete_is_not_redirected_by_a_swapped_folder
@@ -27,9 +27,9 @@ failedCopyLeavesNothingBehind	C1	scout-core:fileops::tests::failed_copy_leaves_n
 mimeRemovalOnlyAffectsLowerLevels	C4	scout-core:desktop::tests::removals_only_affect_lower_lists
 filterKeepsRememberedCursor	APP	
 nameMatcherTakesSubstringsAndGlobs	C2	scout-core:matcher::tests::takes_substrings_and_globs
-filterTakesGlobs	U1	
-searchBarCountsMatchesAndTakesGlobs	U1	
-paletteMergesHelpAndRunsArguments	U1	
+filterTakesGlobs	U1	scout-app:the_filter_takes_globs
+searchBarCountsMatchesAndTakesGlobs	U1	scout-app:the_search_bar_counts_matches_and_takes_globs
+paletteMergesHelpAndRunsArguments	U1	scout-app:rows_hold_every_key_and_are_found_by_them, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it, scout-app:a_search_without_a_match_runs_nothing, scout-app:the_old_names_open_the_palette
 keyMapSheetFollowsTheBindings	U2	scout-app:key_map_sheet_follows_the_bindings, scout-app:the_key_map_scrolls_and_the_list_stays
 propertiesShelfFollowsTheCursor	U3	
 tabsShowEvenWhenThereIsOne	U4	

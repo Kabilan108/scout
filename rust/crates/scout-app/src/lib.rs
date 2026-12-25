@@ -4,6 +4,7 @@ pub mod cli;
 pub mod commands;
 pub mod dialog;
 pub mod files;
+pub mod finder;
 pub mod folder;
 pub mod input;
 pub mod look;
