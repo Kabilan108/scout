@@ -48,16 +48,19 @@ chmod +x "$HARNESS/share-ok" "$HARNESS/share-fail"
 # gif_frames A B: two shots that differ, and the first picture again, which only
 # an animation that loops gives.
 gif_frames() {
-    # The window opens before the preview starts to play.
-    sleep 1
-    shot "$1" 0
-    for _ in $(seq 40); do
-        shot "$2" 0
-        cmp -s "$OUT/$1.png" "$OUT/$2.png" || break
-    done
-    for _ in $(seq 40); do
-        shot gif-again 0
-        cmp -s "$OUT/$1.png" "$OUT/gif-again.png" && ! cmp -s "$OUT/$1.png" "$OUT/$2.png" && return
+    # The window opens before the preview starts to play. And Rune begins on the CPU, whose
+    # text is a hair different, so a picture from before it changes to the GPU never comes back.
+    for _ in 1 2 3; do
+        sleep 1
+        shot "$1" 0
+        for _ in $(seq 40); do
+            shot "$2" 0
+            cmp -s "$OUT/$1.png" "$OUT/$2.png" || break
+        done
+        for _ in $(seq 40); do
+            shot gif-again 0
+            cmp -s "$OUT/$1.png" "$OUT/gif-again.png" && ! cmp -s "$OUT/$1.png" "$OUT/$2.png" && return
+        done
     done
     fail "the GIF isn't playing"
 }
