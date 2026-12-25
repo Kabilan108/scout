@@ -19,7 +19,7 @@ const USAGE: &str = "usage:
   parity treecmp [--since-a SECONDS --since-b SECONDS] A B
   parity keys [OPTIONS] PROGRAM_A PROGRAM_B [SCRIPT.json...]
   parity fileops [OPTIONS] PROGRAM_A PROGRAM_B [LIST.json...]
-  parity fileops [OPTIONS] --random SEED COUNT PROGRAM_A PROGRAM_B
+  parity keys|fileops [OPTIONS] --random SEED COUNT PROGRAM_A PROGRAM_B
   parity confine [--write FOLDER]... [--exec FILE]... [--exec-below FOLDER]... [--absent PATH]... -- PROGRAM [ARGUMENTS...]
 options:
   --allow-exec FILE   a file the programs may execute besides themselves, repeatable
@@ -86,7 +86,7 @@ fn run_command() -> Result<bool> {
             }
             Ok(differences.is_empty())
         }
-        (Some("keys"), [a, b, scripts @ ..]) => keys::compare(&options, a, b, scripts),
+        (Some("keys"), [a, b, scripts @ ..]) => keys::compare(&options, a, b, scripts, options.random),
         (Some("fileops"), [a, b, lists @ ..]) => fileops::compare(&options, a, b, lists, options.random),
         _ => Err(USAGE.into()),
     }

@@ -62,10 +62,10 @@ impl Scout {
         self.wanted = select.map(OsStr::to_owned);
         self.wanted_from = self.listings + 1;
         self.last_row = 0;
-        self.current.open(&target);
+        self.open_at_top(Slot::Current, &target, tx);
         self.listing_since = tx.clock();
         match target.parent() {
-            Some(parent) => self.parent.open(parent),
+            Some(parent) => self.open_at_top(Slot::Parent, parent, tx),
             None => self.parent.close(),
         }
         // What was previewed stays until this folder is listed.
@@ -76,6 +76,16 @@ impl Scout {
         }
         self.watch();
         true
+    }
+
+    /// Another folder doesn't start where the last one was scrolled to.
+    fn open_at_top(&mut self, slot: Slot, path: &Path, tx: &mut Tx) {
+        let folder = self.folder(slot);
+        if folder.path != path {
+            folder.open(path);
+            folder.viewport.offset.set(0.0);
+            tx.scroll_to_instant(crate::ui::columns::key(slot), 0.0, 0.0);
+        }
     }
 
     /// The path a user typed: `~`, `file://` and relative ones work.

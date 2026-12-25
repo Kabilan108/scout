@@ -137,3 +137,23 @@ fn addresses_and_the_home_folder_work_as_the_start() {
     w = Window::open_at(w.root, Some("~/beta".as_ref()));
     assert_eq!(w.rt.state.current.path, w.path("home/beta"));
 }
+
+#[test]
+fn a_folder_comes_back_scrolled_to_its_cursor_and_no_further() {
+    let root = root();
+    fs::create_dir(root.path().join("home/empty")).unwrap();
+    fs::create_dir(root.path().join("home/many")).unwrap();
+    for i in 0..500 {
+        fs::write(root.path().join(format!("home/many/{i:03}")), "").unwrap();
+    }
+    let mut w = Window::open(root, "home/many");
+    w.keys("G200k");
+    let from_below = w.rt.state.current.viewport.offset.get();
+    w.keys("gg299j");
+    let from_above = w.rt.state.current.viewport.offset.get();
+    assert_eq!((w.under_cursor(), from_below > from_above), ("299".into(), true));
+    w.keys("G200k");
+    w.run("cd ~/empty");
+    w.keys("H");
+    assert_eq!((w.under_cursor(), w.rt.state.current.viewport.offset.get()), ("299".into(), from_above));
+}

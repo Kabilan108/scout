@@ -125,7 +125,8 @@ fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
         file.as_file().set_permissions(permissions)?;
     }
     file.write_all(contents)?;
-    file.as_file().sync_all()?;
+    // Not synced: on a busy disk that takes seconds, in which a window can't zoom or close. Only a power cut could lose
+    // the file, and then it counts as empty.
     file.persist(&target)?;
     Ok(())
 }

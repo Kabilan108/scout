@@ -7,7 +7,7 @@ use std::fs;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::fixture::{self, Item};
+use crate::fixture::{self, Item, Random};
 use crate::run::{self, Finished, Program, Report, Workspace};
 use crate::{Options, Result, tree};
 
@@ -50,16 +50,19 @@ struct Script {
     /// Folder or file to open, below the home folder. Without it, scout restores its last session.
     open: Option<String>,
     steps: Vec<Step>,
+    /// Steps may do nothing.
+    #[serde(skip)]
+    random: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(untagged)]
 enum Step {
     Keys(String),
     Checked(Checked),
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Checked {
     keys: Option<String>,
@@ -92,12 +95,12 @@ impl Step {
     }
 }
 
-pub fn compare(options: &Options, a: &OsString, b: &OsString, scripts: &[OsString]) -> Result<bool> {
+pub fn compare(options: &Options, a: &OsString, b: &OsString, scripts: &[OsString], random: Option<(u64, u64)>) -> Result<bool> {
     let programs = [Program::parse(a)?, Program::parse(b)?];
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("keys");
     let common: Vec<Item> = serde_json::from_str(&fs::read_to_string(folder.join("tree.json"))?)?;
     let mut files: Vec<std::path::PathBuf> = scripts.iter().map(Into::into).collect();
-    if files.is_empty() {
+    if files.is_empty() && random.is_none() {
         files = fs::read_dir(&folder)?.map(|e| e.map(|e| e.path())).collect::<std::io::Result<_>>()?;
         files.retain(|f| f.extension().is_some_and(|e| e == "json") && !f.ends_with("tree.json"));
         files.sort();
@@ -108,6 +111,9 @@ pub fn compare(options: &Options, a: &OsString, b: &OsString, scripts: &[OsStrin
         let script: Script = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
         let name = file.file_stem().unwrap_or_default().to_string_lossy();
         inputs.push((format!("{name}: {}", script.about), script));
+    }
+    if let Some((seed, count)) = random {
+        inputs.extend((seed..seed + count).map(|seed| (format!("random {seed}"), random_script(seed))));
     }
     run::all(&inputs, |script| check(options, &programs, &common, script))
 }
@@ -143,7 +149,7 @@ fn check(options: &Options, programs: &[Program; 2], common: &[Item], script: &S
     let mut out = Vec::new();
     for (i, step) in script.steps.iter().enumerate() {
         // The first program is the reference, so it decides whether the script means anything.
-        if (a[i] == a[i + 1]) != step.is_same() {
+        if !script.random && (a[i] == a[i + 1]) != step.is_same() {
             let what = if step.is_same() { "changed the state, though marked as doing nothing" } else { "did nothing" };
             return Err(format!("step {} {} {what} in program A", i + 1, step.describe()).into());
         }
@@ -190,6 +196,108 @@ fn read_states(finished: &Finished, workspace: &Workspace, steps: usize) -> Resu
         return Err(format!("{} states for {steps} steps; one is due at startup and one after each step", states.len()).into());
     }
     Ok(states)
+}
+
+/// What somebody might press next. Nothing closes the window, since the keys after that would go nowhere, and nothing
+/// goes into the trash's own folder, where the two programs number equal names differently.
+fn random_script(seed: u64) -> Script {
+    const MOVES: &[&str] = &[
+        "j",
+        "j",
+        "k",
+        "l",
+        "h",
+        "gg",
+        "G",
+        "3j",
+        "2k",
+        "<C-d>",
+        "<C-u>",
+        "<PageDown>",
+        "H",
+        "L",
+        "gh",
+        "gr",
+        "10G",
+        "<Down>",
+        "<Up>",
+    ];
+    const MARKS: &[&str] = &["<Space>", "<Space>", "3<Space>", "*", "uv", "v", "V", "<C-a>", "<Esc>"];
+    const FILES: &[&str] = &[
+        "yy",
+        "dd",
+        "pp",
+        "pp",
+        "pl",
+        "dD",
+        "uu",
+        "uu",
+        "dXy",
+        "dXn",
+        "dX<Esc>",
+        "rx<CR>",
+        "r<End>2<CR>",
+        "r<Esc>",
+        "anew.txt<CR>",
+        "asub/in.txt<CR>",
+        "abox/<CR>",
+        "a<Esc>",
+        "cwtaken<CR>",
+        "anotes.md<CR>",
+        "<C-z>",
+    ];
+    const FIND: &[&str] = &[
+        "/e<CR>",
+        "/md<CR>",
+        "/*.txt<CR>",
+        "/zzz<CR>",
+        "/a<Esc>",
+        "n",
+        "N",
+        "?o<CR>",
+        "ft<CR>",
+        "f*.md<CR>",
+        "fo<Esc>",
+        "<Esc>",
+        "<C-f>deep|<CR>",
+        "<C-f>item<Esc>",
+    ];
+    const VIEW: &[&str] = &[
+        "zh", "ss", "sn", "sm", "se", "sr", "zp", "<A-CR>", "J", "K", "w", "<Esc>", "<C-=>", "<C-0>", "<C-r>", "yp", "yn", "g",
+        "z", "5",
+    ];
+    const TABS: &[&str] = &["gn", "gt", "gp", "2gt", "<Esc><Esc>gnq", "<Esc><Esc>gnquq", "<A-1>", "<A-2>"];
+    const RUN: &[&str] = &[
+        "<C-k>",
+        "<C-k><Down><Esc>",
+        "<C-k>sort size<CR>",
+        "<C-k>set hidden toggle<CR>",
+        "<C-k>cd ~/many<CR>",
+        "<C-k>cd ~/files<CR>",
+        "<C-k>nonsense<CR>",
+        "o<Esc>",
+        "o<CR>",
+        "T",
+        "<C-k>rename z.txt<CR>",
+        "<C-k>mkdir made<CR>",
+    ];
+    let mut random = Random(seed);
+    let steps = (0..30).map(|_| {
+        let group = match random.below(20) {
+            0..=7 => MOVES,
+            8..=9 => MARKS,
+            10..=13 => FILES,
+            14 => TABS,
+            15..=16 => FIND,
+            17..=18 => VIEW,
+            _ => RUN,
+        };
+        // "|" waits: the Rust window keeps an early Enter until there are results, and Qt's drops it.
+        random.pick(group).split('|').map(|keys| Step::Keys(keys.to_owned())).collect::<Vec<_>>()
+    });
+    let steps = steps.collect::<Vec<_>>().concat();
+    let open = Some((*random.pick(&["files", "files", "files", "many", "files/alpha", "files/notes.md", "."])).to_owned());
+    Script { about: String::new(), config: String::new(), tree: Vec::new(), open, steps, random: true }
 }
 
 /// Replaces what may differ between two correct runs: times during the run, and random temporary names.

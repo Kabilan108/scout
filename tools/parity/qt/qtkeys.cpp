@@ -203,7 +203,8 @@ QString busyWith(MainWindow &w) {
     if (!w.m_runningActions.isEmpty() || launcher::runningCount() > 0)
         return QStringLiteral("an action");
     // A poll for an editor that is still open never ends by itself.
-    if (w.m_renamePoll.isActive() && QFile::exists(g_lastLaunch.value(g_lastLaunch.size() - 1)))
+    if (const QString done = g_lastLaunch.value(g_lastLaunch.size() - 1);
+        w.m_renamePoll.isActive() && done.endsWith(QStringLiteral("/done")) && QFile::exists(done))
         return QStringLiteral("a finished editor");
     return {};
 }

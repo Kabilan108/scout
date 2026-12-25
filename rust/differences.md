@@ -213,3 +213,5 @@ File dialogs and the service (U6):
   overrides the color when the window opens.
 - A dialog closes when the program that asked for it goes away. The Qt build misses that if it happens right after asking.
 - The parent column of a dialog has the same darker background as in other windows. The Qt build paints it like the middle one.
+- Zoom and tabs are remembered without waiting for the disk. The Qt build waits, which holds up closing and zooming for seconds while
+  the disk is busy. After a power cut the last change may be forgotten.
