@@ -45,6 +45,11 @@ impl Window {
         window
     }
 
+    /// The next start of the program on the same files.
+    pub fn reopened(self, start: &str) -> Self {
+        Self::open(self.root, start)
+    }
+
     pub fn path(&self, below: &str) -> PathBuf {
         self.root.path().join(below)
     }

@@ -1,8 +1,13 @@
 //! Copying, moving, trashing, creating and undoing. Owner: lead. Qt source: yank to confirmDelete, undo to applyRenames in mainwindow.cpp.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
+use std::hash::{BuildHasher, RandomState};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rune::{ClipboardOffer, Tx};
@@ -16,11 +21,14 @@ use scout_core::{display_name, logging};
 
 use crate::navigation::Slot;
 use crate::overlays::{TaskHooks, TaskRow};
-use crate::prompt::{Item, Question, Spec};
+use crate::prompt::{Item, Question, SHOWN, Spec};
 use crate::status::{Level, count};
 use crate::window::Scout;
 
 pub(crate) const PLAIN_UTF8: &str = "text/plain;charset=utf-8";
+
+/// Marks what this window put on the clipboard.
+const OWN: &str = "application/x-scout-window";
 
 /// Quitting twice within this many seconds cancels what is still running.
 const QUIT_AGAIN: f64 = 3.0;
@@ -34,12 +42,62 @@ pub struct Files {
     ended: HashSet<TaskId>,
     /// What `yy` or `dd` took, until something else is copied anywhere.
     pub register: ClipboardFiles,
-    /// The number of the last clipboard offer, and whether it is still on the clipboard.
+    /// A cut was pasted, so the clipboard offer has nothing more to give.
+    pasted: Arc<AtomicBool>,
+    /// The number of the last clipboard offer, and its mark while it is still on the clipboard.
     offer: u64,
-    owns_clipboard: bool,
-    /// A paste is reading the clipboard, and since when. Keys wait for it.
+    own_mark: Option<[u8; 8]>,
+    /// The number of the last paste.
+    paste: u64,
+    /// It is reading the clipboard, and since when. Keys wait for it.
     reading_since: Option<f64>,
     quit_armed: Option<f64>,
+}
+
+/// A paste that is reading the clipboard.
+struct Reading {
+    id: u64,
+    into: PathBuf,
+    link: bool,
+    offered: Vec<String>,
+    read: HashMap<&'static str, Option<Vec<u8>>>,
+    /// The list of files was the same before and after reading that it was cut.
+    confirmed: bool,
+}
+
+impl Reading {
+    fn has(&self, format: &str) -> Option<&[u8]> {
+        self.read.get(format)?.as_deref()
+    }
+
+    fn files(&self) -> Option<ClipboardFiles> {
+        self.files_in(&[GNOME_COPIED, URI_LIST, KDE_CUT, PLAIN, PLAIN_UTF8])
+    }
+
+    fn files_in(&self, formats: &[&str]) -> Option<ClipboardFiles> {
+        ClipboardFiles::decode(&mut |format| self.has(format).filter(|_| formats.contains(&format)).map(<[u8]>::to_vec))
+    }
+
+    fn next(&self) -> Option<&'static str> {
+        let unread = |format: &'static str| {
+            (self.offered.iter().any(|o| o == format) && !self.read.contains_key(format)).then_some(format)
+        };
+        if let Some(format) = unread(OWN).or_else(|| unread(GNOME_COPIED)) {
+            return Some(format);
+        }
+        if self.files_in(&[GNOME_COPIED]).is_some() {
+            return None;
+        }
+        if let Some(format) = unread(URI_LIST) {
+            return Some(format);
+        }
+        match self.files_in(&[URI_LIST, KDE_CUT]) {
+            Some(files) if files.cut && !self.confirmed => Some(URI_LIST),
+            Some(_) => unread(KDE_CUT),
+            None if self.has(PLAIN_UTF8).is_some() => None,
+            None => unread(PLAIN_UTF8).or_else(|| unread(PLAIN)),
+        }
+    }
 }
 
 impl Files {
@@ -54,8 +112,8 @@ impl Files {
         (!shares.is_empty()).then(|| format!("{} {share:.0}%", count(shares.len(), "task")))
     }
 
-    pub(crate) fn is_reading(&self, now: f64) -> bool {
-        self.reading_since.is_some_and(|since| now - since < crate::input::PATIENCE)
+    pub(crate) fn reading_since(&self) -> Option<f64> {
+        self.reading_since
     }
 
     pub fn is_idle(&self) -> bool {
@@ -85,6 +143,26 @@ pub(crate) fn task_hooks() -> TaskHooks {
     }
 }
 
+/// The name to give a file after `typed` was put in place of `old`, which the prompt shows with U+FFFD for bytes that
+/// aren't UTF-8. Those bytes stay wherever the text around them wasn't changed.
+fn typed_over(old: &OsStr, typed: &str) -> OsString {
+    let mut shown: Vec<(char, &[u8])> = Vec::new();
+    for chunk in old.as_bytes().utf8_chunks() {
+        shown.extend(chunk.valid().char_indices().map(|(i, c)| (c, &chunk.valid().as_bytes()[i..i + c.len_utf8()])));
+        if !chunk.invalid().is_empty() {
+            shown.push((char::REPLACEMENT_CHARACTER, chunk.invalid()));
+        }
+    }
+    let typed: Vec<char> = typed.chars().collect();
+    let head = shown.iter().zip(&typed).take_while(|((old, _), new)| old == *new).count();
+    let (rest, new) = (&shown[head..], &typed[head..]);
+    let tail = rest.iter().rev().zip(new.iter().rev()).take_while(|((old, _), new)| old == *new).count();
+    let mut name: Vec<u8> = shown[..head].iter().flat_map(|(_, bytes)| *bytes).copied().collect();
+    name.extend(new[..new.len() - tail].iter().collect::<String>().bytes());
+    name.extend(rest[rest.len() - tail..].iter().flat_map(|(_, bytes)| *bytes));
+    OsString::from_vec(name.trim_ascii().to_vec())
+}
+
 fn base_name(path: &Path) -> String {
     display_name(path.file_name().unwrap_or(path.as_os_str()))
 }
@@ -99,9 +177,12 @@ impl Scout {
         }
         let message = format!("{} {}", if cut { "cut" } else { "copied" }, count(paths.len(), "item"));
         self.files.register = ClipboardFiles { paths, cut };
+        self.files.pasted = Arc::default();
         let offer = self.files.register.encode().into_iter().fold(ClipboardOffer::new(), |offer, (format, bytes)| {
-            let offer = if format == PLAIN { offer.mime(PLAIN_UTF8, bytes.clone()) } else { offer };
-            offer.mime(format, bytes)
+            let (pasted, bytes) = (Arc::clone(&self.files.pasted), Arc::<[u8]>::from(bytes));
+            let read = move || (!pasted.load(Ordering::Relaxed)).then(|| bytes.to_vec());
+            let offer = if format == PLAIN { offer.mime_lazy(PLAIN_UTF8, read.clone()) } else { offer };
+            offer.mime_lazy(format, read)
         });
         self.offer_clipboard(offer, tx);
         self.marks.clear();
@@ -111,8 +192,9 @@ impl Scout {
     /// Everything scout copies goes through here, so that it notices when another program copies something.
     pub(crate) fn offer_clipboard(&mut self, offer: ClipboardOffer, tx: &mut Tx) {
         self.files.offer += 1;
-        self.files.owns_clipboard = true;
         let (number, handle) = (self.files.offer, self.handle.clone());
+        self.files.own_mark = Some(RandomState::new().hash_one(number).to_ne_bytes());
+        let offer = offer.mime(OWN, self.files.own_mark.unwrap_or_default());
         tx.copy_formats(offer.on_lost(move || handle.update_if(move |s, _| s.clipboard_taken(number))));
     }
 
@@ -120,47 +202,56 @@ impl Scout {
         if number != self.files.offer {
             return false;
         }
-        self.files.owns_clipboard = false;
+        self.files.own_mark = None;
         !std::mem::take(&mut self.files.register).paths.is_empty()
     }
 
     /// `pp` and `pl`, into the folder that shows now.
     pub(crate) fn paste(&mut self, link: bool, tx: &mut Tx) {
         self.settle(tx);
-        let into = self.current.path.clone();
+        self.paste_into(self.current.path.clone(), link, tx);
+    }
+
+    fn paste_into(&mut self, into: PathBuf, link: bool, tx: &mut Tx) {
         self.files.reading_since = Some(tx.clock());
+        self.files.paste += 1;
+        let id = self.files.paste;
         tx.clipboard_formats(move |s: &mut Self, offered, tx| {
-            let wanted = [GNOME_COPIED, KDE_CUT, URI_LIST, PLAIN, PLAIN_UTF8];
-            let wanted = wanted.into_iter().filter(|w| offered.iter().any(|o| o == w)).collect();
-            s.read_formats(wanted, HashMap::new(), into, link, tx);
+            s.read_clipboard(Reading { id, into, link, offered, read: HashMap::new(), confirmed: false }, tx);
         });
     }
 
-    fn read_formats(
-        &mut self,
-        mut wanted: Vec<&'static str>,
-        mut read: HashMap<&'static str, Vec<u8>>,
-        into: PathBuf,
-        link: bool,
-        tx: &mut Tx,
-    ) {
-        if let Some(format) = wanted.pop() {
-            tx.read_clipboard_format(format, move |s: &mut Self, bytes, tx| {
-                read.extend(bytes.map(|bytes| (format, bytes)));
-                s.read_formats(wanted, read, into, link, tx);
-            });
+    /// One format after another, as few as will do. Another program can copy something between two of them.
+    fn read_clipboard(&mut self, mut reading: Reading, tx: &mut Tx) {
+        if reading.id != self.files.paste {
             return;
         }
+        let own = self.files.own_mark.is_some_and(|mark| reading.has(OWN) == Some(&mark));
+        if own && !self.files.register.paths.is_empty() {
+            return self.paste_read(Some(self.files.register.clone()), &reading, tx);
+        }
+        let Some(format) = reading.next() else { return self.paste_read(reading.files(), &reading, tx) };
+        tx.read_clipboard_format(format, move |s: &mut Self, bytes, tx| {
+            match reading.read.insert(format, bytes.clone()) {
+                None => {}
+                Some(before) if before == bytes => reading.confirmed = true,
+                Some(_) if reading.id == s.files.paste => return s.paste_into(reading.into, reading.link, tx),
+                Some(_) => {}
+            }
+            s.read_clipboard(reading, tx);
+        });
+    }
+
+    fn paste_read(&mut self, files: Option<ClipboardFiles>, reading: &Reading, tx: &mut Tx) {
         self.files.reading_since = None;
-        let files = ClipboardFiles::decode(&mut |format| read.get(format).cloned());
-        self.paste_files(files.unwrap_or_else(|| self.files.register.clone()), &into, link, tx);
+        match files {
+            Some(files) => self.paste_files(files, &reading.into, reading.link, tx),
+            None => self.error("nothing to paste", tx),
+        }
         self.replay_keys(tx);
     }
 
     fn paste_files(&mut self, files: ClipboardFiles, into: &Path, link: bool, tx: &mut Tx) {
-        if files.paths.is_empty() {
-            return self.error("nothing to paste", tx);
-        }
         let kind = match (link, files.cut) {
             (true, _) => TaskKind::Link,
             (false, true) => TaskKind::Move,
@@ -169,11 +260,8 @@ impl Scout {
         self.start_transfer(kind, files.paths, into, tx);
         if kind == TaskKind::Move {
             self.files.register = ClipboardFiles::default();
-            if std::mem::take(&mut self.files.owns_clipboard) {
-                self.files.offer += 1;
-                // The one way Rune has to empty the clipboard.
-                tx.copy_secret("", Duration::ZERO);
-            }
+            // Clearing the clipboard could wipe what another program copied just now.
+            self.files.pasted.store(true, Ordering::Relaxed);
         }
     }
 
@@ -260,7 +348,12 @@ impl Scout {
         let question = Question {
             title: "Delete permanently?".into(),
             meta: format!("{} · skips the trash", count(sources.len(), "item")),
-            items: sources.iter().map(|path| self.item_about(path)).collect(),
+            items: sources
+                .iter()
+                .enumerate()
+                // The rest is only counted.
+                .map(|(i, path)| if i < SHOWN + 1 { self.item_about(path) } else { Item::default() })
+                .collect(),
             body: String::new(),
             yes: "delete".into(),
             accept: Rc::new(move |s, tx| {
@@ -351,7 +444,7 @@ impl Scout {
         let Some(entry) = self.current.at_cursor() else { return };
         let from = entry.path.clone();
         if !name.is_empty() {
-            self.rename_to(&from, name, tx);
+            self.rename_to(&from, &expand_home(name, &self.places.home), tx);
             return;
         }
         let old = display_name(&entry.name);
@@ -362,9 +455,13 @@ impl Scout {
             text: old.clone(),
             selection: Some(0..stem),
             on_accept: Some(Rc::new(move |s, answer, tx| {
-                let name = answer.text.trim();
-                if !name.is_empty() && name != old && s.rename_to(&from, name, tx) {
-                    s.say(Level::Success, format!("renamed to {name}"), tx);
+                let name = typed_over(from.file_name().unwrap_or_default(), &answer.text);
+                if name.is_empty() || answer.text == old {
+                    return;
+                }
+                let to = name.to_str().map_or_else(|| name.clone().into(), |name| expand_home(name, &s.places.home));
+                if s.rename_to(&from, &to, tx) {
+                    s.say(Level::Success, format!("renamed to {}", display_name(&name)), tx);
                 }
             })),
             ..Spec::default()
@@ -372,15 +469,20 @@ impl Scout {
         self.open_prompt(spec, tx);
     }
 
-    fn rename_to(&mut self, from: &Path, name: &str, tx: &mut Tx) -> bool {
-        let to = clean_path(&self.current.path.join(expand_home(name, &self.places.home)));
+    /// `to` counts from the folder `from` is in, whatever shows by now.
+    fn rename_to(&mut self, from: &Path, to: &Path, tx: &mut Tx) -> bool {
+        let to = clean_path(&from.parent().unwrap_or(from).join(to));
         let (done, problems) = rename_all(&[(from.to_owned(), to.clone())]);
         if let Some(problem) = problems.into_iter().next() {
             self.error(problem, tx);
             return false;
         }
         self.undo_stack.record_renames(&done);
-        self.select_when_listed(&to);
+        if to.parent() == Some(&self.current.path) {
+            self.select_when_listed(&to);
+        } else {
+            self.list(Slot::Current);
+        }
         true
     }
 
@@ -471,5 +573,26 @@ impl Scout {
         } else {
             self.close(reason, tx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_bytes_survive_a_rename() {
+        let over = |old: &[u8], typed: &str| typed_over(OsStr::from_bytes(old), typed).into_vec();
+        assert_eq!(over(b"doc.\xff", "new.\u{fffd}"), b"new.\xff");
+        assert_eq!(over(b"\xffa\xfe", "\u{fffd}bc\u{fffd}"), b"\xffbc\xfe");
+        assert_eq!(over(b" a\xff ", " a\u{fffd} "), b"a\xff");
+        assert_eq!(
+            over(b"\xff", "\u{fffd}\u{fffd}"),
+            "\u{fffd}".bytes().fold(vec![0xff], |mut v, b| {
+                v.push(b);
+                v
+            })
+        );
+        assert_eq!(over("ä.txt".as_bytes(), " ö.txt "), "ö.txt".as_bytes());
     }
 }

@@ -24,6 +24,10 @@ impl Scout {
             self.error(format!("unknown command: {name}"), tx);
             return false;
         };
+        if command.requires_args && words.is_empty() {
+            self.open_palette(&format!("{} ", command.name), tx);
+            return true;
+        }
         self.run(command.id, &words, count, tx);
         true
     }
@@ -94,8 +98,7 @@ impl Scout {
                 self.look.zoom.reset();
                 self.remember_zoom(tx);
             }
-            Id::Quit => self.quit(self.reason(id), tx),
-            Id::CloseTab => self.close(self.reason(id), tx),
+            Id::Quit | Id::CloseTab => self.quit(self.reason(id), tx),
             Id::OpenWith => self.open_with(tx),
             Id::Command | Id::Help => self.open_palette("", tx),
             Id::Find => self.open_finder(tx),

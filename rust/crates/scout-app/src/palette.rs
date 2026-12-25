@@ -502,7 +502,7 @@ impl Scout {
             let apps = apps.get_or_init(DesktopApps::load);
             let mut by_app: Vec<(&DesktopApp, Vec<PathBuf>)> = Vec::new();
             let mut unhandled = Vec::new();
-            for path in paths {
+            for path in paths.into_iter().filter(|p| !p.is_dir()) {
                 match apps.apps_for(&[mime::for_path(&path).name]).first() {
                     None => unhandled.push(path),
                     Some(app) => match by_app.iter_mut().find(|(known, _)| known.id == app.id) {
