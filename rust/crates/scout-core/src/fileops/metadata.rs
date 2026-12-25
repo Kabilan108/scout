@@ -30,6 +30,8 @@ impl Attributes {
                 }
             }
         }
+        // A list can take away the owner's right to write, which the others need.
+        attributes.sort_by_key(|(name, _)| name.starts_with(ACCESS_LISTS));
         Ok(Self(attributes))
     }
 
@@ -38,10 +40,9 @@ impl Attributes {
         for (name, value) in &self.0 {
             match fsetxattr(&copy, name.as_slice(), value, XattrFlags::empty()) {
                 Ok(()) => {}
-                // With an access list, the group's bits are the most that anyone on the list may do, and
-                // without it they would all go to the group.
-                Err(Errno::OPNOTSUPP | Errno::INVAL) if name == ACCESS_LIST => mode -= Mode::RWXG,
-                Err(Errno::OPNOTSUPP) => {}
+                // Without its list, the mode alone could let in the group, and anyone the list was there to keep out.
+                Err(Errno::OPNOTSUPP | Errno::NOSYS | Errno::INVAL) if name == ACCESS_LIST => mode -= Mode::RWXG | Mode::RWXO,
+                Err(Errno::OPNOTSUPP | Errno::NOSYS) => {}
                 // In a container, a list can name users that don't exist there.
                 Err(Errno::INVAL) if name.starts_with(ACCESS_LISTS) => {}
                 Err(error) => return Err(error),
