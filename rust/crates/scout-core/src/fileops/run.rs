@@ -16,9 +16,11 @@ use super::staging::{self, STILL_COPYING};
 use super::sys::{self, Place};
 use super::trash::{mount_top, trash, trash_info_path};
 use super::{INSIDE_ITSELF, Job, Progress, Shared, is_same_or_inside, unique_destination};
+use crate::undo::FileStamp;
 use crate::{Cancel, os_message};
 
 const WRITING: &str = "writing to the disk…";
+const REPLACED: &str = "changed while waiting for another task, so nothing was done with it";
 
 /// Moments when another program can get in between, each with the path it is about. Tests do just that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,12 +64,14 @@ pub(super) struct Run<'a> {
     host: Host,
     changed: &'a dyn Fn(),
     told: Cell<Option<Instant>>,
+    /// Other tasks have run since this one was given.
+    pub others_ran: bool,
     pub waiting: RefCell<Waiting>,
 }
 
 impl<'a> Run<'a> {
     pub fn new(shared: &'a Shared, host: Host, changed: &'a dyn Fn()) -> Self {
-        Self { shared, host, changed, told: Cell::new(None), waiting: RefCell::default() }
+        Self { shared, host, changed, told: Cell::new(None), others_ran: false, waiting: RefCell::default() }
     }
 }
 
@@ -125,7 +129,11 @@ impl Run<'_> {
     }
 
     fn each<T: Source>(&self, items: &[T], into: Option<&Path>, act: impl Fn(&T)) {
-        for item in items {
+        // Once, before anything is done, since one item can change what the next one finds. A link only names its source.
+        let check = self.others_ran && !matches!(self.shared.job, Job::Link { .. });
+        let given = items.iter().zip(&self.shared.stamps);
+        let replaced: Vec<bool> = given.map(|(item, given)| check && FileStamp::of(item.path()) != *given).collect();
+        for (item, replaced) in items.iter().zip(replaced) {
             let source = item.path();
             let target = item.target().map(Path::to_owned).or_else(|| Some(into?.join(source.file_name()?)));
             // Before anything is looked up or made for this item, which could depend on them.
@@ -137,8 +145,10 @@ impl Run<'_> {
             }
             self.working_on(source);
             let waiting = self.waiting.borrow().len();
+            if replaced {
+                self.error(source, REPLACED);
             // The source itself may be a symlink, which says nothing about where it leads.
-            if staging::holds(&sys::resolved_entry(source)) {
+            } else if staging::holds(&sys::resolved_entry(source)) {
                 self.error(source, STILL_COPYING);
             } else if target.is_some_and(|target| staging::holds(&sys::resolved_entry(&target))) {
                 // Its owner may yet remove it with everything in it.

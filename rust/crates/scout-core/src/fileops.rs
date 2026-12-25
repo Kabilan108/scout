@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use crate::undo::FileStamp;
 use crate::{Cancel, display_name};
 use run::{Host, Run};
 
@@ -199,6 +200,8 @@ pub struct Task {
 struct Shared {
     id: TaskId,
     job: Job,
+    /// What the job's sources were when it was given.
+    stamps: Vec<Option<FileStamp>>,
     cancel: Cancel,
     progress: Mutex<Progress>,
     ended: Condvar,
@@ -222,9 +225,11 @@ impl Task {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = TaskId(NEXT.fetch_add(1, Ordering::Relaxed));
         let progress = Progress { total_items: job.sources().len(), ..Progress::default() };
-        let inner =
-            Arc::new(Shared { id, job, cancel: Cancel::default(), progress: Mutex::new(progress), ended: Condvar::new() });
+        // In this order, no task can end unnoticed between the two.
         let turn = queue::QUEUE.enter(id);
+        let stamps = job.sources().into_iter().map(FileStamp::of).collect();
+        let (cancel, progress, ended) = (Cancel::default(), Mutex::new(progress), Condvar::new());
+        let inner = Arc::new(Shared { id, job, stamps, cancel, progress, ended });
         let changed = Arc::new(changed);
         let unended = Unended::new();
         let work = {
@@ -232,7 +237,9 @@ impl Task {
             move || {
                 let ended = catch_unwind(AssertUnwindSafe(|| {
                     if turn.wait(|| queue::Claims::of(&shared.job)) {
-                        Run::new(&shared, host, &*changed).job(&shared.job);
+                        let mut run = Run::new(&shared, host, &*changed);
+                        run.others_ran = turn.others_ran();
+                        run.job(&shared.job);
                     }
                 }));
                 drop(turn);

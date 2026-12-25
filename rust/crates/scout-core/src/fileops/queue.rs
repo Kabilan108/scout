@@ -81,8 +81,9 @@ impl Queue {
 
     /// Takes the last place.
     pub fn enter(&self, id: TaskId) -> Turn<'_> {
-        self.lock().waiting.push(Waiting { id, claims: None, since: Instant::now() });
-        Turn { queue: self, id }
+        let mut state = self.lock();
+        state.waiting.push(Waiting { id, claims: None, since: Instant::now() });
+        Turn { queue: self, id, ended_before: state.ended }
     }
 
     /// A task that is still waiting leaves the queue, even while it is stuck looking up its paths.
@@ -96,9 +97,15 @@ impl Queue {
 pub(super) struct Turn<'q> {
     queue: &'q Queue,
     id: TaskId,
+    ended_before: usize,
 }
 
 impl Turn<'_> {
+    /// Whether another task has ended since this one was given, and may have changed its files.
+    pub fn others_ran(&self) -> bool {
+        self.queue.lock().ended != self.ended_before
+    }
+
     /// Returns true when it is this task's turn, and false once it has been cancelled.
     pub fn wait(&self, look_up: impl Fn() -> Claims) -> bool {
         loop {

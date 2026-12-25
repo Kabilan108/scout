@@ -101,7 +101,7 @@ fn run_on(host: Host, job: Job) -> Progress {
 /// Runs a job here and now, whatever others are running. `changed` gets the progress at each change.
 fn run_unqueued(host: Host, job: Job, changed: impl Fn(&Progress)) -> Progress {
     let (cancel, progress) = (Cancel::default(), Mutex::new(Progress::default()));
-    let shared = Shared { id: TaskId(0), job, cancel, progress, ended: Condvar::new() };
+    let shared = Shared { id: TaskId(0), stamps: vec![None; job.sources().len()], job, cancel, progress, ended: Condvar::new() };
     Run::new(&shared, host, &|| changed(&shared.progress().clone())).job(&shared.job);
     shared.end(None);
     shared.progress().clone()
@@ -360,6 +360,19 @@ fn cross_device_move_copies_then_removes() {
     let back = Task::start(move_to(&[base.join("beta/pkg")], other.path().to_owned()), || {}).wait(LIMIT);
     assert_eq!(back.expect("the task ends").errors, [""; 0]);
     assert_eq!((names(base.join("beta")), names(other.path())), (vec![], vec!["pkg".to_owned()]));
+}
+
+#[test]
+fn cross_device_move_of_a_folder_and_something_in_it() {
+    let tree = tree();
+    let beta = tree.path().join("beta");
+    let Some(other) = other_device(&tree) else { return };
+    let pkg = other.path().join("pkg");
+    write(pkg.join("sub/a.txt"), "a");
+    let moved = run(move_to(&[pkg.clone(), pkg.join("sub")], beta.clone()));
+    assert_eq!(moved.moved, [(pkg.clone(), beta.join("pkg"))]);
+    assert_eq!(read(beta.join("pkg/sub/a.txt")), "a");
+    assert!(!exists(beta.join("sub")) && !exists(pkg));
 }
 
 #[test]

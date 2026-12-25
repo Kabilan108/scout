@@ -368,3 +368,41 @@ fn jobs_on_the_same_files_take_turns() {
     assert_eq!((second.state, second.errors), (TaskState::Done, vec![]));
     assert!(!exists(s.a()) && !exists(s.y()));
 }
+
+#[test]
+fn a_waiting_task_leaves_replaced_files_alone() {
+    let _alone = hold_up_the_queue();
+    let tree = tree();
+    let (beta, gate) = (tree.path().join("beta"), Gate::closed());
+    let pkg = beta.join("pkg");
+    write(pkg.join("old.txt"), "old");
+    write(tree.path().join("new/pkg/new.txt"), "new");
+    let (sender, started) = std::sync::mpsc::channel();
+    let hold = during(Step::Remove, pkg.clone(), 1, {
+        let wait = gate.wait();
+        move || {
+            sender.send(()).unwrap();
+            wait();
+        }
+    });
+    let delete = |path: &Path| Job::Delete { sources: vec![path.to_owned()] };
+    let first = Task::start_on(host(hold), delete(&pkg), || {});
+    started.recv_timeout(LIMIT).unwrap();
+    let quiet = || host(|_, _, _| {});
+    let moving = Task::start_on(quiet(), move_to(&[tree.path().join("new/pkg")], beta.clone()), || {});
+    // Given while the old folder was still there, and while nothing was called "doc" yet.
+    let again = Task::start_on(quiet(), delete(&pkg), || {});
+    write(tree.path().join("doc"), "doc");
+    let copying = Task::start_on(quiet(), copy(&[tree.path().join("doc"), pkg.clone()], beta.clone()), || {});
+    let not_yet = Task::start_on(quiet(), delete(&beta.join("doc")), || {});
+    gate.open();
+    assert_eq!(first.wait(LIMIT).unwrap().state, TaskState::Done);
+    assert_eq!(moving.wait(LIMIT).unwrap().state, TaskState::Done);
+    let problem = |path: &Path| {
+        vec![format!("{}: {}", path.display(), "changed while waiting for another task, so nothing was done with it")]
+    };
+    assert_eq!(again.wait(LIMIT).unwrap().errors, problem(&pkg));
+    assert_eq!(copying.wait(LIMIT).unwrap().errors, problem(&pkg));
+    assert_eq!(not_yet.wait(LIMIT).unwrap().errors, problem(&beta.join("doc")));
+    assert_eq!((read(pkg.join("new.txt")), read(beta.join("doc"))), ("new".into(), "doc".into()));
+}
