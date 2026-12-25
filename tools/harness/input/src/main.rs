@@ -5,7 +5,7 @@
 //! settled, LIMIT how many to wait at most. A blinking text cursor doesn't count as a change.
 //!
 //! - `keys EXPECT QUIET LIMIT ARGS...` types ARGS (see keys.rs), then waits. EXPECT is `change` (fail
-//!   if the screen stays the same), `same` (fail if it changes within QUIET) or `any`.
+//!   unless every single key changes the screen), `same` (fail if it changes within QUIET) or `any`.
 //! - `settle QUIET LIMIT` waits for the screen to hold still.
 //! - `change QUIET LIMIT` waits until the screen differs from the end of the last command, then settles.
 
@@ -78,24 +78,35 @@ impl Session {
         if expect != "any" {
             self.settle(BEFORE_KEYS, limit).map_err(|e| format!("before the keys: {e}"))?;
         }
+        if expect == "change" {
+            let count = actions.iter().filter(|a| **a == keys::Action::Typed).count();
+            for (i, key) in actions.split_inclusive(|a| *a == keys::Action::Typed).enumerate() {
+                let before = self.last.clone();
+                self.screen.play(key)?;
+                // What is left after the last key only lets go of modifiers.
+                if i < count {
+                    self.change(&before, limit).map_err(|e| format!("key {} of {count}: {e}", i + 1))?;
+                }
+                if i + 1 < count {
+                    self.settle(BEFORE_KEYS, limit).map_err(|e| format!("after key {} of {count}: {e}", i + 1))?;
+                }
+            }
+            return self.settle(quiet, limit);
+        }
         let before = self.screen.capture()?;
         self.screen.play(actions)?;
-        match expect {
-            "change" => self.change(&before, limit)?,
-            "same" => {
-                let start = Instant::now();
-                while start.elapsed() < quiet {
-                    sleep(POLL);
-                    self.last = self.screen.capture()?;
-                    if let Some(area) = self.last.changed_from(&before) {
-                        return Err(format!("the screen changed, which this step rules out: {}", describe(area)).into());
-                    }
-                }
-                return Ok(());
-            }
-            _ => {}
+        if expect == "any" {
+            return self.settle(quiet, limit);
         }
-        self.settle(quiet, limit)
+        let start = Instant::now();
+        while start.elapsed() < quiet {
+            sleep(POLL);
+            self.last = self.screen.capture()?;
+            if let Some(area) = self.last.changed_from(&before) {
+                return Err(format!("the screen changed, which this step rules out: {}", describe(area)).into());
+            }
+        }
+        Ok(())
     }
 
     fn change(&mut self, before: &Frame, limit: Duration) -> Result<()> {

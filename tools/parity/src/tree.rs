@@ -2,9 +2,11 @@
 //!
 //! Compared: names as bytes, types, permission bits, modification times to the nanosecond, sizes,
 //! contents, link targets, which names are hard links of each other, and trash info files by meaning.
-//! Not compared: owners, access, change and birth times, extended attributes.
+//! Not compared: owners, access, change and birth times, extended attributes, and how many blocks a
+//! file takes up, so a sparse file equals one full of zeros.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -22,6 +24,8 @@ enum Kind {
 
 #[derive(Debug)]
 struct Entry {
+    /// Where it is, which [`Tree::with_names`] doesn't change.
+    at: PathBuf,
     kind: Kind,
     mode: u32,
     /// Nanoseconds since the epoch.
@@ -36,11 +40,23 @@ pub struct Tree {
     entries: BTreeMap<PathBuf, Entry>,
 }
 
-/// A tree and when the program that changed it started, in nanoseconds since the epoch. Times from
-/// then on count as "during the run" and equal each other.
+/// From when to when a program ran, in nanoseconds since the epoch.
+#[derive(Clone, Copy, Debug)]
+pub struct Span {
+    pub since: i128,
+    pub until: i128,
+}
+
+impl Span {
+    fn contains(self, time: i128) -> bool {
+        (self.since..=self.until).contains(&time)
+    }
+}
+
+/// A tree and when the program that changed it ran. Times "during the run" equal each other.
 pub struct Side {
     pub tree: Tree,
-    pub since: Option<i128>,
+    pub during: Option<Span>,
 }
 
 impl Tree {
@@ -60,7 +76,10 @@ impl Tree {
                     by_inode.entry((data.dev(), data.ino())).or_default().push(path.clone());
                 }
                 let modified = i128::from(data.mtime()) * 1_000_000_000 + i128::from(data.mtime_nsec());
-                entries.insert(path, Entry { kind, mode: data.mode() & 0o7777, modified, size: data.len(), names: Vec::new() });
+                entries.insert(
+                    path.clone(),
+                    Entry { at: path, kind, mode: data.mode() & 0o7777, modified, size: data.len(), names: Vec::new() },
+                );
             }
         }
         for mut names in by_inode.into_values().filter(|names| names.len() > 1) {
@@ -81,6 +100,30 @@ impl Tree {
                 entry.mode = *mode;
             }
         }
+        self
+    }
+}
+
+impl Tree {
+    /// Gives entries, and what is below them, other names.
+    pub fn with_names(mut self, names: &BTreeMap<PathBuf, OsString>) -> Self {
+        let renamed = |path: &Path| {
+            let mut old = PathBuf::new();
+            path.components().fold(PathBuf::new(), |new, part| {
+                old.push(part);
+                new.join(names.get(&old).map_or(part.as_os_str(), OsString::as_os_str))
+            })
+        };
+        self.entries = std::mem::take(&mut self.entries)
+            .into_iter()
+            .map(|(path, mut entry)| {
+                for name in &mut entry.names {
+                    *name = renamed(name);
+                }
+                entry.names.sort();
+                (renamed(&path), entry)
+            })
+            .collect();
         self
     }
 }
@@ -160,7 +203,7 @@ fn compare_entries(path: &Path, (a, one): (&Side, &Entry), (b, two): (&Side, &En
     if one.mode != two.mode {
         differs("mode", format!("{:04o}", one.mode), format!("{:04o}", two.mode));
     }
-    let during = |side: &Side, entry: &Entry| side.since.is_some_and(|since| entry.modified >= since);
+    let during = |side: &Side, entry: &Entry| side.during.is_some_and(|span| span.contains(entry.modified));
     if one.modified != two.modified && !(during(a, one) && during(b, two)) {
         let show = |side: &Side, entry: &Entry| {
             let when = stamp(entry.modified);
@@ -175,10 +218,13 @@ fn compare_entries(path: &Path, (a, one): (&Side, &Entry), (b, two): (&Side, &En
     if one.kind != Kind::File {
         return;
     }
-    let (first, second) = (a.tree.root.join(path), b.tree.root.join(path));
-    if is_trash_info(path) && a.since.is_some() && b.since.is_some() {
-        let read = |path: &Path| fs::read(path).map(|text| without_date(&text));
-        match (read(&first), read(&second)) {
+    let (first, second) = (a.tree.root.join(&one.at), b.tree.root.join(&two.at));
+    if let (true, Some(span_a), Some(span_b)) = (is_trash_info(path), a.during, b.during) {
+        let read = |path: &Path, span: Span| fs::read(path).map(|text| without_date(&text, span));
+        match (read(&first, span_a), read(&second, span_b)) {
+            (Ok(x), Ok(y)) if x == y && x.windows(BAD_DATE.len()).any(|w| w == BAD_DATE) => {
+                differs("trash info", "no date from during the run".into(), "none either".into());
+            }
             (Ok(x), Ok(y)) if x == y => {}
             (Ok(x), Ok(y)) => differs(
                 "trash info",
@@ -203,20 +249,39 @@ fn is_trash_info(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "trashinfo") && path.parent().is_some_and(|p| p.ends_with("info"))
 }
 
-/// A trash info file whose date, if it is a date at all, is replaced by a fixed word.
-fn without_date(text: &[u8]) -> Vec<u8> {
-    let is_date = |value: &[u8]| {
-        value.len() == 19
-            && value
-                .iter()
-                .zip(b"0000-00-00T00:00:00")
-                .all(|(c, like)| if *like == b'0' { c.is_ascii_digit() } else { c == like })
-    };
+const BAD_DATE: &[u8] = b"<not during the run>";
+
+/// A trash info file whose date is replaced by whether it falls in `span`, in UTC. Others are kept and marked.
+fn without_date(text: &[u8], span: Span) -> Vec<u8> {
+    // The file holds whole seconds.
+    let span = Span { since: span.since.div_euclid(1_000_000_000) * 1_000_000_000, ..span };
     let lines = text.split(|&b| b == b'\n').map(|line| match line.strip_prefix(b"DeletionDate=") {
-        Some(value) if is_date(value) => b"DeletionDate=<a date>".to_vec(),
-        _ => line.to_vec(),
+        Some(value) if parse_date(value).is_some_and(|date| span.contains(date)) => b"DeletionDate=<during the run>".to_vec(),
+        Some(_) => [line, BAD_DATE].concat(),
+        None => line.to_vec(),
     });
     lines.collect::<Vec<_>>().join(&b'\n')
+}
+
+/// "2026-12-24T17:55:01" as nanoseconds since the epoch, if there is such a moment in UTC.
+fn parse_date(text: &[u8]) -> Option<i128> {
+    let like = b"0000-00-00T00:00:00";
+    let shaped =
+        text.len() == like.len() && text.iter().zip(like).all(|(c, l)| if *l == b'0' { c.is_ascii_digit() } else { c == l });
+    if !shaped {
+        return None;
+    }
+    let number = |from: usize, to: usize| text[from..to].iter().fold(0i128, |n, c| n * 10 + i128::from(c - b'0'));
+    let (year, month, day) = (number(0, 4), number(5, 7), number(8, 10));
+    let (hour, minute, second) = (number(11, 13), number(14, 16), number(17, 19));
+    // Howard Hinnant's days-from-civil.
+    let shifted = if month > 2 { year } else { year - 1 };
+    let (era, yoe) = (shifted.div_euclid(400), shifted.rem_euclid(400));
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let time = (days * 86400 + hour * 3600 + minute * 60 + second) * 1_000_000_000;
+    // Month 13, 30 February and 25 o'clock come back as something else.
+    (stamp(time).as_bytes()[..19].iter().zip(text).all(|(a, b)| a == b || (*a == b' ' && *b == b'T'))).then_some(time)
 }
 
 fn first_difference(a: &Path, b: &Path) -> io::Result<Option<(u64, u8, u8)>> {
@@ -282,10 +347,15 @@ mod tests {
         (dir, a, b)
     }
 
+    fn now() -> i128 {
+        i128::try_from(std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()).unwrap()
+    }
+
     fn differences(a: &Path, b: &Path, since: Option<i128>) -> Vec<String> {
+        let during = since.map(|since| Span { since, until: now() });
         let side = |root: &Path| {
             let modes = unlock(root).unwrap();
-            Side { tree: Tree::read(root).unwrap().with_modes(&modes), since }
+            Side { tree: Tree::read(root).unwrap().with_modes(&modes), during }
         };
         compare(&side(a), &side(b))
     }
@@ -370,9 +440,12 @@ mod tests {
     #[test]
     fn times_during_the_run_equal_each_other_but_not_older_ones() {
         let (_dir, a, b) = pair();
+        for root in [&a, &b] {
+            keep_time(&root.join("Trash/info"), || fs::remove_file(root.join("Trash/info/a.trashinfo")).unwrap());
+        }
+        let since = Some(1_600_000_000_000_000_000);
         let now =
             |root: &Path, name: &str| File::open(root.join(name)).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
-        let since = Some(1_600_000_000_000_000_000);
         now(&a, "one");
         assert_eq!(differences(&a, &b, since).iter().filter(|d| d.contains("modified")).count(), 3);
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -389,11 +462,66 @@ mod tests {
             let text = fs::read_to_string(&path).unwrap().replace(from, to);
             keep_time(&path, || fs::write(&path, text).unwrap());
         };
-        rewrite("2020-01-01T", "2026-10-10T");
-        assert_eq!(differences(&a, &b, Some(1_600_000_000_000_000_000)), [""; 0]);
+        assert_eq!(differences(&a, &b, None), [""; 0]);
+        // From 2019 on, so that A's date is fine.
+        let since = Some(1_546_300_800_000_000_000);
+        rewrite("2020-01-01T00", "2020-10-10T23");
+        assert_eq!(differences(&a, &b, since), [""; 0]);
         assert_eq!(differences(&a, &b, None).len(), 1);
-        rewrite("2026-10-10T", "2026/10/10 ");
-        assert_eq!(differences(&a, &b, Some(1_600_000_000_000_000_000)).len(), 1);
+        let mut last = "2020-10-10T23:00:00";
+        for wrong in [
+            "1970-01-01T00:00:00",
+            "2020-99-10T23:00:00",
+            "2023-02-29T00:00:00",
+            "2020-10-10T24:00:00",
+            "2999-01-01T00:00:00",
+            "2020/10/10 23:00:00",
+            "",
+        ] {
+            rewrite(last, wrong);
+            let found = differences(&a, &b, since);
+            assert!(found.len() == 1 && found[0].contains("not during the run"), "{wrong}: {found:?}");
+            last = if wrong.is_empty() { "DeletionDate=" } else { wrong };
+        }
+    }
+
+    #[test]
+    fn a_date_that_is_wrong_on_both_sides_is_still_wrong() {
+        let (_dir, a, b) = pair();
+        let found = differences(&a, &b, Some(1_600_000_000_000_000_000));
+        assert_eq!(found, ["\"Trash/info/a.trashinfo\": trash info: no date from during the run in A, none either in B"]);
+    }
+
+    #[test]
+    fn a_time_in_the_future_is_not_during_the_run() {
+        let (_dir, a, b) = pair();
+        let set = |root: &Path, ahead: u64| {
+            let time = std::time::SystemTime::now() + std::time::Duration::from_secs(ahead);
+            File::open(root.join("dir/file.txt")).unwrap().set_modified(time).unwrap();
+        };
+        set(&a, 0);
+        set(&b, 1000);
+        let found = differences(&a, &b, Some(1_546_300_800_000_000_000));
+        assert!(found.len() == 1 && found[0].contains("modified"), "{found:?}");
+    }
+
+    #[test]
+    fn renamed_entries_take_what_is_below_along() {
+        let (_dir, a, b) = pair();
+        keep_time(&b, || fs::rename(b.join("dir"), b.join("dir-1")).unwrap());
+        let names = BTreeMap::from([("dir-1".into(), "dir".into())]);
+        let side = |root: &Path, names| {
+            let modes = unlock(root).unwrap();
+            Side { tree: Tree::read(root).unwrap().with_modes(&modes).with_names(names), during: None }
+        };
+        assert_eq!(compare(&side(&a, &BTreeMap::new()), &side(&b, &names)), [""; 0]);
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(parse_date(b"2024-02-29T01:02:03").map(stamp).as_deref(), Some("2024-02-29 01:02:03.000000000"));
+        assert_eq!(parse_date(b"1970-01-01T00:00:00"), Some(0));
+        assert_eq!(parse_date(b"2023-02-29T00:00:00"), None);
     }
 
     #[test]

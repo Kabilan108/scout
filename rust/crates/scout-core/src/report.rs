@@ -3,12 +3,15 @@
 //! One fenced Markdown block that names no paths under the user's home other than scout's own
 //! config and log, and no environment variables other than the two it lists.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::config::{self, ConfigReport};
 use crate::{logging, os_message};
 
 const TAIL_LINES: usize = 50;
+/// How the log starts the lines of an entry after its first.
+const CONTINUATION: &str = "    ";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Environment {
@@ -64,8 +67,12 @@ pub fn build(environment: &Environment, analyze: impl FnOnce(&str) -> ConfigRepo
     if log.is_some() {
         tail_start = lines.len().saturating_sub(TAIL_LINES);
         // Frames of the crash printed in full below would only repeat it here, without its first line.
-        if let Some(crash) = crash.as_ref().filter(|c| c.start < tail_start) {
-            tail_start = tail_start.max(crash.end);
+        if let Some(crash) = crash.as_ref().filter(|c| c.signal.start < tail_start) {
+            tail_start = tail_start.max(crash.signal.end);
+        }
+        // Half an entry could be half a file name, which nothing marks as one.
+        while tail_start > 0 && tail_start < lines.len() && lines[tail_start].starts_with(CONTINUATION) {
+            tail_start -= 1;
         }
         body += &format!("log: {log_path}, last {}\n", count(lines.len() - tail_start, "line"));
         for line in &lines[tail_start..] {
@@ -79,11 +86,11 @@ pub fn build(environment: &Environment, analyze: impl FnOnce(&str) -> ConfigRepo
     }
 
     let older = match crash {
-        Some(crash) => (crash.start < tail_start).then(|| (&log_path, crash.start, &lines[crash])),
-        None => last_crash(&rotated).map(|crash| (&rotated_name, crash.start, &rotated[crash])),
+        Some(crash) => (crash.start < tail_start).then_some((&log_path, crash)),
+        None => last_crash(&rotated).map(|crash| (&rotated_name, crash)),
     };
-    if let Some((source, start, trace)) = older {
-        body += &format!("\nmost recent crash, from {source} line {}:\n{}\n", start + 1, trace.join("\n"));
+    if let Some((source, crash)) = older {
+        body += &format!("\nmost recent crash, from {source} line {}:\n{}\n", crash.start + 1, crash.text.join("\n"));
     }
 
     let home = environment.home.to_string_lossy();
@@ -115,21 +122,31 @@ fn after_stamp(line: &str) -> Option<&str> {
     (shaped && !pid.is_empty() && pid.bytes().all(|c| c.is_ascii_digit())).then_some(message)
 }
 
+struct Crash {
+    /// Its first line.
+    start: usize,
+    /// The lines of the last entry that belongs to it.
+    signal: Range<usize>,
+    text: Vec<String>,
+}
+
 /// The last crash line and the backtrace under it, whose lines carry no timestamp.
-fn last_crash(lines: &[String]) -> Option<std::ops::Range<usize>> {
-    let is_signal = |line: &String| line.contains("] F crash: signal ") && after_stamp(line).is_some();
+fn last_crash(lines: &[String]) -> Option<Crash> {
     let is_panic = |line: &String| after_stamp(line).is_some_and(|m| m.starts_with("F crash: panic "));
+    let is_signal = |line: &String| after_stamp(line).is_some_and(|m| m.starts_with("F crash: signal "));
+    let entry = |start: usize| start..(start + 1..lines.len()).find(|&i| after_stamp(&lines[i]).is_some()).unwrap_or(lines.len());
     let mut start = lines.iter().rposition(|l| is_signal(l) || is_panic(l))?;
-    let end = (start + 1..lines.len()).find(|&i| after_stamp(&lines[i]).is_some()).unwrap_or(lines.len());
-    // A panic that aborts logs SIGABRT right after itself, and only the panic says what went wrong.
-    if is_signal(&lines[start])
-        && let Some(before) = (0..start).rev().find(|&i| after_stamp(&lines[i]).is_some())
-        && is_panic(&lines[before])
-        && process(&lines[before]) == process(&lines[start])
-    {
-        start = before;
+    let signal = entry(start);
+    let mut text = lines[signal.clone()].to_vec();
+    // A panic that aborts logs SIGABRT as the process's next entry, and only the panic says what went
+    // wrong. A panic during a panic adds one more. Other processes may have logged in between.
+    let pid = process(&lines[start]);
+    let earlier = (0..start).rev().filter(|&i| after_stamp(&lines[i]).is_some() && process(&lines[i]) == pid);
+    for i in earlier.take_while(|&i| is_panic(&lines[i])) {
+        text.splice(0..0, lines[entry(i)].iter().cloned());
+        start = i;
     }
-    Some(start..end)
+    Some(Crash { start, signal, text })
 }
 
 fn process(line: &str) -> Option<&str> {
@@ -138,8 +155,7 @@ fn process(line: &str) -> Option<&str> {
 
 fn last_start_platform(lines: &[String]) -> Option<&str> {
     lines.iter().rev().find_map(|line| {
-        after_stamp(line)?;
-        let start = line.split_once("] I scout ")?.1;
+        let start = after_stamp(line)?.strip_prefix("I scout ")?;
         start.rmatch_indices(" starting: mode ").find_map(|(at, marker)| {
             let (mode, rest) = start[at + marker.len()..].split_once(", platform ")?;
             let is_word = !mode.is_empty() && mode.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
@@ -169,7 +185,8 @@ fn config_section(path: &Path, analyze: impl FnOnce(&str) -> ConfigReport) -> St
 ///
 /// `home` may be written as `~`, or percent-encoded as in a file URL. Log lines embed paths with
 /// spaces, so a path runs through the line's last slash, then to a quote, bracket, comma, ": " or
-/// the end of the line. A kept path counts only with no slash after it on the line.
+/// the end of the line. A kept path counts only with no slash after it on the line. A line break in
+/// a file name continues the line: see [`line_ends`].
 pub fn redact_home(text: &str, home: &str, keep: &[&str]) -> String {
     let root = clean_path(home);
     let encoded = percent_encoded(&root);
@@ -179,6 +196,7 @@ pub fn redact_home(text: &str, home: &str, keep: &[&str]) -> String {
         .filter_map(|k| clean_path(k).strip_prefix(root.as_str()).filter(|tail| tail.starts_with('/')).map(str::to_owned))
         .collect();
 
+    let ends = line_ends(text);
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while let Some(first) = text[i..].chars().next() {
@@ -198,12 +216,15 @@ pub fn redact_home(text: &str, home: &str, keep: &[&str]) -> String {
             continue;
         };
         let after = &from[prefix.len()..];
-        let line = after.split('\n').next().unwrap_or(after);
+        let from_here = text.len() - after.len();
+        let end = ends[ends.partition_point(|&end| end < from_here)];
+        let line = &text[from_here..end];
         // Kept paths are matched whole first: they are known to end where a space and more words follow.
         // A slash later on the line could mean the match was only the start of a longer path.
         let is_kept = |tail: &&String| {
-            line.strip_prefix(tail.as_str())
-                .is_some_and(|rest| !rest.contains('/') && !rest.chars().next().is_some_and(is_path_char))
+            line.strip_prefix(tail.as_str()).is_some_and(|rest| {
+                !rest.contains('/') && !rest.starts_with(['\r', '\n']) && !rest.chars().next().is_some_and(is_path_char)
+            })
         };
         let length = match kept.iter().filter(is_kept).map(String::len).max() {
             Some(length) => {
@@ -224,6 +245,29 @@ pub fn redact_home(text: &str, home: &str, keep: &[&str]) -> String {
         i += prefix.len() + length;
     }
     out
+}
+
+/// Where each line ends, the end of the text included, taking the log's continuation lines as part of
+/// the line before. The log indents what follows a line break in a message, and a file name may hold
+/// one. The frames under a panic are indented as well, but are lines of their own.
+fn line_ends(text: &str) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let mut in_frames = false;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let continues = line.starts_with(CONTINUATION) && !in_frames;
+        if !continues && at > 0 {
+            ends.push(at - 1);
+        }
+        if !line.starts_with(CONTINUATION) {
+            in_frames = false;
+        }
+        in_frames |= line.trim_end().ends_with(", backtrace follows");
+        at += line.len();
+    }
+    ends.push(if text.ends_with('\n') { at - 1 } else { at });
+    ends.push(text.len());
+    ends
 }
 
 /// A delimiter can sit in a folder name too, as in "~/Clients (2026)/Acme", so the path runs at
@@ -298,6 +342,19 @@ mod tests {
             ("reading /home/you/.config/scout/scout.conf with ``` inside", "reading ~/.config/scout/scout.conf with ``` inside"),
             ("reading /home/you/.config/scout/scout.conf with /home/you/a b", "reading ~/…"),
             ("/home/youth/x /nix/store/home/you/x a~/b", "/home/youth/x /nix/store/home/you/x a~/b"),
+            // Line breaks in file names, as the log writes them.
+            ("can't read /home/you/a\n    secret: denied", "can't read ~/…: denied"),
+            ("opened /home/you/a\n    b/secret plans\n    more", "opened ~/…"),
+            ("opened /home/you/a\n    secret\nnext line", "opened ~/…\nnext line"),
+            ("in /home/you/.config/scout/scout.conf\n    secret", "in ~/…"),
+            ("in /home/you/.config/scout/scout.conf\rsecret", "in ~/…"),
+            ("opened /home/you/a\r\n    secret", "opened ~/…"),
+            ("opened /home/you\n    secret", "opened ~/…"),
+            ("task failed: x (/home/you/a\n    secret, /home/you/b)", "task failed: x (~/…)"),
+            (
+                "crash: panic at /home/you/s.rs:1:2: at /home/you/a\n    secret, backtrace follows\n       0: main\n             at /home/you/m.rs:3:4\n       1: end\nnext",
+                "crash: panic at ~/…, backtrace follows\n       0: main\n             at ~/…\n       1: end\nnext",
+            ),
             // Where a character boundary could be missed.
             ("é/home/you/é/ü.txt", "é/home/you/é/ü.txt"),
             ("“/home/you/é/ü.txt”: gone", "“~/…: gone"),
@@ -470,10 +527,45 @@ mod tests {
         f.log(panic.clone() + &crash_with_frames(3, 1) + &filler);
         let r = f.build();
         assert!(r.contains("scout.log line 1:\n") && r.contains("oh no") && r.contains("frame3_0"), "{r}");
+        // Other processes may log between the two.
+        f.log(panic.clone() + &line(9, "I elsewhere") + &crash_with_frames(3, 1) + &filler);
+        let r = f.build();
+        assert!(
+            r.contains("scout.log line 1:\n") && r.contains("oh no") && r.contains("frame3_0") && !r.contains("elsewhere"),
+            "{r}"
+        );
+        // A panic while another unwinds: both are shown, and an earlier one that was survived isn't.
+        let survived =
+            line(3, "F crash: panic in thread main at src/z.rs:1:2: long ago, backtrace follows") + &line(3, "I went on");
+        f.log(survived + &panic + &panic.replace("oh no", "in drop") + &crash_with_frames(3, 1) + &filler);
+        let r = f.build();
+        assert!(
+            r.contains("scout.log line 3:\n") && r.contains("oh no") && r.contains("in drop") && !r.contains("long ago"),
+            "{r}"
+        );
         // Another process's crash has nothing to do with it.
         f.log(panic + &crash_with_frames(4, 1) + &filler);
         let r = f.build();
         assert!(r.contains("scout.log line 3:\n") && !r.contains("oh no"), "{r}");
+    }
+
+    #[test]
+    fn words_in_a_message_are_not_a_crash() {
+        let f = Fixture::new();
+        let log =
+            line(1, "I opened /x/] F crash: signal 11") + &line(2, "I a ] I scout x starting: mode window, platform xcb, y");
+        f.log(log + &lines(0..60, 5, "I filler"));
+        let r = f.build();
+        assert!(!r.contains("most recent crash") && r.contains("\nplatform: wayland\n"), "{r}");
+    }
+
+    #[test]
+    fn the_tail_never_starts_inside_an_entry() {
+        let f = Fixture::new();
+        let home = f.home.clone();
+        f.log(line(1, &format!("I opened {home}/a\n    b\n    secret name")) + &lines(0..49, 5, "I filler"));
+        let r = f.build();
+        assert!(!r.contains("secret") && r.contains("last 52 lines\n") && r.contains("] I opened ~/…\n"), "{r}");
     }
 
     #[test]

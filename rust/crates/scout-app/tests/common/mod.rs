@@ -164,7 +164,7 @@ impl Window {
     /// The middle of a row of the middle column.
     pub fn row_at(&self, name: &str) -> (f32, f32) {
         let row = self.names().iter().position(|n| n == name).unwrap_or_else(|| panic!("no row {name}"));
-        let [x, y, w, _] = self.rect("current").unwrap();
+        let [x, y, w, _] = self.rect("current-column").unwrap();
         let height = self.rt.state.look.row_height();
         (x + w / 2.0, y + (row as f32 + 0.5) * height - self.rt.state.current.viewport.offset.get())
     }

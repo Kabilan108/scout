@@ -24,7 +24,7 @@ each run its own `SCOUT_HARNESS_DIR` and any number can go side by side.
 | Anything the user sees: keys, prompts, popups, previews, colors, layout | `ui-tour.sh` |
 | File chooser dialogs, "Show in folder", `src/service.cpp`, startup | `portal-e2e.sh` |
 | A build about to go to the user | both, against the dotfiles binary |
-| `lib.sh` or `input/` | `selftest.sh`, then both |
+| `lib.sh` or `input/` | `selftest.sh` with `SCOUT_INSTALLED` set to an installed scout, then both |
 
 ## Steps
 
@@ -44,16 +44,17 @@ each run its own `SCOUT_HARNESS_DIR` and any number can go side by side.
    nix develop -c tools/harness/ui-tour.sh result/bin/scout > /tmp/ui-tour.log 2>&1; echo "exit=$?"
    ```
 
-   Exit 0 means scout started, never crashed, quit cleanly every time, and
-   reacted on screen to every step. It says nothing about how things look. Add
+   Exit 0 means scout started, never crashed, exited with 0 every time, and
+   reacted on screen to every key. It says nothing about how things look. Add
    `dark` or `light` to run one theme.
 3. Read every screenshot of the surfaces you changed, in both `dark-*` and
    `light-*`. Done when each changed surface appears in a shot and reads
    correctly. If a shot doesn't show the surface (a popup that never opened),
    fix the flow and run again.
 4. For dialog changes, run `portal-e2e.sh` the same way. It checks its own
-   results: exit 0 means every dialog returned the expected path, the
-   cancelled one closed, and "Show in folder" opened a window.
+   results: exit 0 means every dialog returned the expected path, the cancelled
+   one answered "cancelled", "Show in folder" opened a window, and one service
+   process did all of it without a crash.
 
    ```sh
    nix develop -c tools/harness/portal-e2e.sh result/bin/scout > /tmp/portal-e2e.log 2>&1; echo "exit=$?"
@@ -71,8 +72,9 @@ changes, the step fails. A blinking text cursor doesn't count as a change.
 
 - A run of keys goes in one word: `keys vjj`. Separate words get a space typed
   between them, and Space marks a file. The other arguments are `wtype`'s.
-- One `keys` call passes if anything changed, so a lost key in the middle of a
-  word goes unnoticed. Where each key matters, give each its own call.
+- Every key has to change the screen by itself, so a lost one fails the step
+  wherever it is in the call. Leave out keys that show nothing, such as `j` on
+  the last row, or give them a `keys --same` of their own.
 - `keys --same` is for keys that must do nothing: it fails if the screen
   changes. `keys --any` accepts both.
 - Work that finishes later (a finder walk, an action) needs a longer
@@ -93,6 +95,8 @@ changes, the step fails. A blinking text cursor doesn't count as a change.
 start can't put windows on the user's session. It compares the sockets
 themselves, by real path and inode, so a private `XDG_RUNTIME_DIR` is fine and a
 second name for the session's socket is not. `harness-input` then checks that the
-process behind the socket is the sway this script started, and types nowhere else. Keep new flows pointed at
+process behind the socket is the sway this script started, and types nowhere else.
+Everything runs with a runtime folder of its own and no session bus, except the
+private one in `portal-e2e.sh`. Keep new flows pointed at
 `$HARNESS/tree` or other folders under `$HARNESS`, and never at the user's own
 files.

@@ -74,13 +74,17 @@ fn path_in(state_home: Option<OsString>, home: Option<PathBuf>) -> PathBuf {
 /// After an error lines still go to stderr.
 pub fn open(path: &Path, max_bytes: u64) -> io::Result<()> {
     let mut log = lock();
+    // The path is opened again after every rotation, by when the current folder may be another one.
+    let path = std::path::absolute(path)?;
     let c_path = CString::new(path.as_os_str().as_bytes())?;
     let folder = path.parent().map_or(Ok(()), std::fs::create_dir_all);
     let file = open_file(&c_path);
     let result = folder.and(file.as_ref().map(|_| ()).map_err(|&e| e.into()));
-    let mut next = Log { path: path.to_owned(), c_path, max_bytes, file: file.ok() };
+    let mut next = Log { path, c_path, max_bytes, file: file.ok() };
     next.publish();
     next.rotate_if_needed();
+    // A crash before the first line needs it too.
+    stamp::now(crash::local_offset);
     *log = Some(next);
     crash::at_exit(|| {
         if !EXIT_LOGGED.load(Ordering::Relaxed) {
@@ -109,6 +113,11 @@ pub fn write(level: Level, text: &str) {
     write_all(rustix::stdio::stderr(), line.as_bytes());
     // Before writing: an idle process's descriptor may point at a rotated, even deleted, file.
     log.rotate_if_needed();
+    if log.file.is_none() {
+        // The folder may be back, or a descriptor free again.
+        log.file = open_file(&log.c_path).ok();
+        log.publish();
+    }
     if let Some(file) = &log.file {
         write_all(file.as_fd(), line.as_bytes());
     }

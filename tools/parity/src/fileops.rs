@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::fixture::{self, Item, Random};
 use crate::run::{self, Program, Report, Workspace};
-use crate::{Options, Result, trash};
+use crate::{Options, Result, names};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,7 +94,24 @@ pub fn compare(options: &Options, a: &OsString, b: &OsString, lists: &[OsString]
     run::all(&inputs, |list| check(options, &programs, list))
 }
 
+/// A cancelled operation has to be caught halfway. If the machine was too slow for that, it is tried again.
 fn check(options: &Options, programs: &[Program; 2], list: &List) -> Result<Report> {
+    let mut report = try_list(options, programs, list)?;
+    for _ in 0..2 {
+        if !report.missed_a_cancel {
+            break;
+        }
+        report = try_list(options, programs, list)?;
+    }
+    Ok(report.report)
+}
+
+struct Attempt {
+    report: Report,
+    missed_a_cancel: bool,
+}
+
+fn try_list(options: &Options, programs: &[Program; 2], list: &List) -> Result<Attempt> {
     let mut workspace = Workspace::new()?;
     let (files, trash, other) = (workspace.home().join("files"), workspace.trash(), workspace.other());
     let path = |text: &str| -> Result<String> {
@@ -132,21 +149,26 @@ fn check(options: &Options, programs: &[Program; 2], list: &List) -> Result<Repo
         let outcomes = read_outcomes(&finished.output, operations.len(), &trash.to_string_lossy())
             .map_err(|e| format!("program {name}: {e}"))?;
         workspace.set_aside(name)?;
-        runs.push((outcomes, finished.since));
+        runs.push((outcomes, finished.during));
     }
-    let [(a, since_a), (b, since_b)] = runs.as_slice() else { return Err("two runs".into()) };
+    let [(a, during_a), (b, during_b)] = runs.as_slice() else { return Err("two runs".into()) };
+    let cancels = |o: &Operation| matches!(o, Operation::Copy(i) | Operation::Move(i) if i.cancel_at_bytes.is_some());
+    let missed_a_cancel =
+        list.operations.iter().zip(a.iter().zip(b)).any(|(o, (x, y))| cancels(o) && (x.state == "done" || y.state == "done"));
     let mut out = Vec::new();
     for (i, (one, two)) in a.iter().zip(b).enumerate().filter(|(_, (one, two))| one != two) {
         let operation = serde_json::to_string(&list.operations[i])?;
         out.push(format!("operation {} {operation}: {one:?} in A, {two:?} in B", i + 1));
     }
-    out.extend(workspace.differences(("a", *since_a), ("b", *since_b), "home")?);
+    out.extend(workspace.differences(("a", *during_a), ("b", *during_b), "home")?);
     if options.keep {
         workspace.keep();
     }
     let done = a.iter().filter(|o| o.state == "done").count();
     let answers = if options.verbose { a.iter().map(|o| format!("{o:?}")).collect() } else { Vec::new() };
-    Ok(Report { answers, covered: format!("{done} of {} operations succeeded", a.len()), differences: out })
+    let cancelled = a.iter().filter(|o| o.state == "cancelled").count();
+    let covered = format!("{done} of {} operations succeeded, {cancelled} cancelled", a.len());
+    Ok(Attempt { report: Report { answers, covered, differences: out }, missed_a_cancel })
 }
 
 fn below(item: &Item, prefix: &str) -> Option<Item> {
@@ -164,8 +186,8 @@ fn read_outcomes(output: &str, operations: usize, trash: &str) -> Result<Vec<Out
             *error = without_random_names(error);
         }
         outcome.errors.sort();
-        for path in outcome.moved.iter_mut().flat_map(|(from, to)| [from, to]).chain(&mut outcome.created) {
-            *path = trash::without_number(path, trash);
+        for (from, to) in &mut outcome.moved {
+            *to = names::without_number(from, to, trash);
         }
         outcomes.push(outcome);
     }
@@ -192,12 +214,41 @@ fn without_random_names(text: &str) -> String {
 }
 
 /// A tree with a bit of everything, and operations on names that may or may not still exist, so
-/// that failures are compared as well.
+/// that failures are compared as well. Every third list also cancels something halfway. Every fourth
+/// has a folder with names that aren't UTF-8 in it, and then nothing that copies: Qt can't.
 fn random_list(seed: u64) -> List {
     const TREE: &str = include_str!("random_tree.json");
-    let tree: Vec<Item> = serde_json::from_str(TREE).unwrap_or_default();
+    let mut tree: Vec<Item> = serde_json::from_str(TREE).unwrap_or_default();
     let mut random = Random(seed);
-    let folders = ["files", "files/a", "files/a/deep", "files/b", "files/empty", "other", "other/far"];
+    let (cancels, bytes) = (seed.is_multiple_of(3) && seed % 4 != 3, seed % 4 == 3);
+    let mut item = |path: &str, text: &str, bytes: Option<usize>| {
+        tree.push(Item { path: path.to_owned(), text: Some(text.to_owned()), bytes, ..Item::default() });
+    };
+    if cancels {
+        item("other/huge/one.bin", "", Some(40_000_000));
+        item("other/huge/two.bin", "", Some(20_000_000));
+    }
+    if bytes {
+        item("files/bytes/%ff%fe.txt", "x", None);
+        item("files/bytes/deep/%80", "y", None);
+    }
+    let folders = if bytes {
+        vec!["files", "files/a", "files/a/deep", "files/b", "files/empty", "files/bytes", "files/bytes/deep"]
+    } else {
+        // Two of them are symlinks to a folder, and one can't be entered.
+        vec![
+            "files",
+            "files/a",
+            "files/a/deep",
+            "files/b",
+            "files/empty",
+            "files/folder link",
+            "files/b/folder link",
+            "files/locked",
+            "other",
+            "other/far",
+        ]
+    };
     let names = [
         "a",
         "b",
@@ -215,23 +266,30 @@ fn random_list(seed: u64) -> List {
         "big.bin",
         "private",
         "ünï",
+        "pipe",
+        "secret",
+        "locked",
+        "bytes",
+        "pairs",
     ];
     let place = |random: &mut Random| format!("{}/{}", random.pick(&folders), random.pick(&names));
-    let original: Vec<&str> = tree.iter().map(|item| item.path.trim_end_matches('/')).collect();
+    let there = |path: &str| !path.contains('%') && !path.starts_with("other/huge") && !(bytes && path.starts_with("other"));
+    let original: Vec<String> = tree.iter().map(|i| i.path.trim_end_matches('/').to_owned()).filter(|p| there(p)).collect();
     // Mostly names that were there at the start.
-    let source = |random: &mut Random| if random.below(5) > 0 { (*random.pick(&original)).to_owned() } else { place(random) };
-    let operations = (0..14)
+    let source = |random: &mut Random| if random.below(5) > 0 { random.pick(&original).clone() } else { place(random) };
+    let mut operations: Vec<Operation> = (0..14)
         .map(|_| {
             let count = 1 + random.below(5) / 3;
             let mut sources: Vec<String> = (0..count).map(|_| source(&mut random)).collect();
+            if bytes && random.below(3) == 0 {
+                sources.push("files/bytes".into());
+            }
             sources.dedup();
-            let into = (*random.pick(&folders)).to_owned();
-            let pairs =
-                |random: &mut Random| -> Vec<(String, String)> { (0..count).map(|_| (source(random), place(random))).collect() };
-            match random.below(20) {
-                0..=6 => Operation::Copy(Into { sources, into, cancel_at_bytes: None }),
-                7..=10 => Operation::Move(Into { sources, into, cancel_at_bytes: None }),
-                11..=12 => Operation::Link(Into { sources, into, cancel_at_bytes: None }),
+            let into = Into { sources: sources.clone(), into: (*random.pick(&folders)).to_owned(), cancel_at_bytes: None };
+            match random.below(22) {
+                0..=6 if !bytes => Operation::Copy(into),
+                0..=10 => Operation::Move(into),
+                11..=12 => Operation::Link(into),
                 13..=14 => {
                     // Trashing from another file system uses a trash there, which is out of bounds.
                     sources.retain(|s| s.starts_with("files/"));
@@ -242,10 +300,25 @@ fn random_list(seed: u64) -> List {
                     let from = |random: &mut Random| format!("trash/files/{}", random.pick(&names));
                     Operation::Restore { moves: (0..count).map(|_| (from(&mut random), place(&mut random))).collect() }
                 }
-                _ => Operation::RenameAll { renames: pairs(&mut random) },
+                18..=19 => {
+                    Operation::RenameAll { renames: (0..count).map(|_| (source(&mut random), place(&mut random))).collect() }
+                }
+                // Two names swap, or more go round in a circle.
+                _ => {
+                    let mut circle: Vec<String> = (0..2 + random.below(3)).map(|_| random.pick(&original).clone()).collect();
+                    circle.sort();
+                    circle.dedup();
+                    let next = circle.iter().cycle().skip(1).cloned();
+                    Operation::RenameAll { renames: circle.iter().cloned().zip(next).collect() }
+                }
             }
         })
         .collect();
+    if cancels {
+        let into = Into { sources: vec!["other/huge".into()], into: "files/b".into(), cancel_at_bytes: Some(4_000_000) };
+        let at = random.below(operations.len());
+        operations.insert(at, if random.below(2) == 0 { Operation::Copy(into) } else { Operation::Move(into) });
+    }
     List { about: String::new(), tree, operations }
 }
 
@@ -259,6 +332,15 @@ mod tests {
         assert_eq!(list(1), list(1));
         assert_ne!(list(1), list(2));
         assert!(!random_list(1).tree.is_empty());
+        // What each kind of list is there for.
+        let all: String = (0..200).map(list).collect();
+        for part in
+            ["cancel_at_bytes", "files/bytes", "files/locked", "files/secret", "files/pipe", "files/folder link", "rename_all"]
+        {
+            assert!(all.contains(part), "no list has {part}");
+        }
+        let copies = |seed| random_list(seed).operations.iter().any(|o| matches!(o, Operation::Copy(_)));
+        assert!(copies(4) && !copies(3) && !copies(7));
     }
 
     #[test]

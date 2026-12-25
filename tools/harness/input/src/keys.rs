@@ -7,6 +7,8 @@ pub enum Action {
     /// Bits of the modifiers now held.
     Modifiers(u32),
     Sleep(u64),
+    /// A key was typed, which the screen should show.
+    Typed,
 }
 
 /// evdev codes; the keymap is a plain US one.
@@ -150,22 +152,23 @@ fn tap(actions: &mut Vec<Action>, (code, shift): (u32, bool), held: u32) {
     if shift {
         actions.extend([Action::Release(SHIFT), Action::Modifiers(held)]);
     }
+    actions.push(Action::Typed);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Action::{Modifiers, Press, Release, Sleep};
+    use Action::{Modifiers, Press, Release, Sleep, Typed};
 
     #[test]
     fn text_keys_and_modifiers() {
-        assert_eq!(parse(&["a"]).unwrap(), [Press(30), Release(30)]);
-        assert_eq!(parse(&["-k", "Return", "-s", "40"]).unwrap(), [Press(28), Release(28), Sleep(40)]);
+        assert_eq!(parse(&["a"]).unwrap(), [Press(30), Release(30), Typed]);
+        assert_eq!(parse(&["-k", "Return", "-s", "40"]).unwrap(), [Press(28), Release(28), Typed, Sleep(40)]);
         assert_eq!(
             parse(&["-M", "ctrl", "k", "-m", "ctrl"]).unwrap(),
-            [Press(29), Modifiers(4), Press(37), Release(37), Release(29), Modifiers(0)]
+            [Press(29), Modifiers(4), Press(37), Release(37), Typed, Release(29), Modifiers(0)]
         );
-        assert_eq!(parse(&["G"]).unwrap(), [Press(42), Modifiers(1), Press(34), Release(34), Release(42), Modifiers(0)]);
+        assert_eq!(parse(&["G"]).unwrap(), [Press(42), Modifiers(1), Press(34), Release(34), Release(42), Modifiers(0), Typed]);
     }
 
     #[test]

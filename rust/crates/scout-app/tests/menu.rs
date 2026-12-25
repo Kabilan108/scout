@@ -69,7 +69,7 @@ fn the_menu_follows_the_config() {
     assert_eq!(menu_on(&mut w, "file2.txt"), words.split(',').collect::<Vec<_>>());
     assert_eq!(w.under_cursor(), "file2.txt");
     w.press(Key::Escape, Mods::NONE);
-    let [x, y, width, height] = w.rect("current").unwrap();
+    let [x, y, width, height] = w.rect("current-column").unwrap();
     w.right_click(x + width / 2.0, y + height - 20.0);
     assert_eq!(labels(&w), BELOW);
     assert_eq!(w.under_cursor(), "file2.txt", "a click below the rows leaves the cursor");
@@ -118,7 +118,8 @@ fn the_menu_follows_the_config() {
 #[test]
 fn a_config_may_name_actions_defined_further_down() {
     let root = root();
-    fs::write(root.path().join("config/scout.conf"), "map bs run-action nas\nmenu open nas\naction nas 'Send to NAS' x\n").unwrap();
+    fs::write(root.path().join("config/scout.conf"), "map bs run-action nas\nmenu open nas\naction nas 'Send to NAS' x\n")
+        .unwrap();
     fs::write(root.path().join("home/a"), "").unwrap();
     let mut w = Window::open(root, "home");
     assert_eq!(w.message(), "");
@@ -210,10 +211,10 @@ fn clicks_outside_close_or_move_the_menu() {
     menu_on(&mut w, "notes.md");
     w.right_click(x - 60.0, y);
     assert_eq!((w.under_cursor().as_str(), labels(&w).contains(&"Open With".into())), ("alpha", false));
-    let [_, top, _, height] = w.rect("current").unwrap();
+    let [_, top, _, height] = w.rect("current-column").unwrap();
     w.right_click(x - 60.0, top + height - 5.0);
     assert_eq!(labels(&w), BELOW);
-    let [left, ..] = w.rect("inside").unwrap();
+    let [left, ..] = w.rect("inside-column").unwrap();
     w.right_click(left + 300.0, top + 5.0);
     assert!(!is_open(&w), "the preview has no menu");
 }
@@ -273,7 +274,7 @@ fn the_menu_fits_any_window() {
     for (width, height) in [(1200.0, 720.0), (480.0, 300.0), (480.0, 120.0)] {
         w.rt.set_viewport((width, height), 1.0);
         w.settle();
-        let [x, y, columns, rows] = w.rect("current").unwrap();
+        let [x, y, columns, rows] = w.rect("current-column").unwrap();
         for (at_x, at_y) in [(x + 2.0, y + 2.0), (x + columns - 2.0, y + rows - 2.0)] {
             w.right_click(at_x, at_y);
             for _ in 0..20 {
@@ -310,7 +311,7 @@ fn rows_with_odd_names() {
     fs::write(root.path().join("home").join(&odd), "x").unwrap();
     let mut w = Window::open(root, "home");
     w.run("action a A x");
-    let (x, y) = (w.rect("current").unwrap()[0] + 60.0, w.rect("current").unwrap()[1] + 5.0);
+    let (x, y) = (w.rect("current-column").unwrap()[0] + 60.0, w.rect("current-column").unwrap()[1] + 5.0);
     w.right_click(x, y);
     let rows = &w.rt.state.menu.open.as_ref().unwrap().main.rows;
     assert!(rows.iter().any(|r| r.does == Some(Does::Action("a".into(), vec![w.path("home").join(&odd)]))));

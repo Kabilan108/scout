@@ -62,3 +62,7 @@ Each needs Tony's approval before the switch.
 - A folder dropped on itself is refused. Qt starts a task that fails.
 - Lists on cards scroll with a touchpad. Qt drops steps smaller than a wheel's notch, so they stay put.
 - Finder results with the same score and length keep the order they were found in. Qt's order among them is arbitrary.
+- scout.log: messages from libwayland itself (Qt's `captureWaylandLog`) aren't logged. Rune speaks Wayland without libwayland.
+- `scout --report` redacts a file name that holds a line break to its end. Qt stops at the break and shows the rest of the name.
+- `scout --report` starts its log lines at the start of an entry, so it can show a few more than 50, and shows the panic that led to an abort along with it.
+- `scout --version` names the commit without "-dirty".

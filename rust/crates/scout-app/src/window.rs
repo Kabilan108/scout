@@ -18,10 +18,10 @@ use crate::drag::Drag;
 use crate::folder::Folder;
 use crate::look::Look;
 use crate::menu::Menu;
-use crate::programs::Programs;
-use crate::palette::Work;
-use crate::prompt::Prompt;
 use crate::overlays::Overlays;
+use crate::palette::Work;
+use crate::programs::Programs;
+use crate::prompt::Prompt;
 use crate::search::Search;
 use crate::status::Message;
 use crate::ui;
@@ -83,6 +83,8 @@ pub struct Scout {
     pub marks: Marks,
     pub keys: KeyMap,
     pub default_keys: KeyMap,
+    /// Bindings made while it is read count as the user's own in the key map.
+    pub(crate) loading_config: bool,
     /// The keys that ran the current command, for the log.
     pub(crate) trigger: String,
     pub message: Option<Message>,
@@ -173,6 +175,7 @@ impl Scout {
             marks: Marks::default(),
             default_keys: keys.clone(),
             keys,
+            loading_config: false,
             trigger: String::new(),
             message: None,
             prompt: None,

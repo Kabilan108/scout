@@ -114,11 +114,11 @@ fn drops_go_where_they_fall() {
     let file = w.row_at("file1.txt");
     assert_eq!(drop_at(&mut w, &outside, file, Mods::NONE, BOTH), copy(home.clone()), "a file's row is the folder");
     let bottom = |[x, y, w, h]: [f32; 4]| (x + w / 2.0, y + h - 10.0);
-    let empty = bottom(w.rect("current").unwrap());
+    let empty = bottom(w.rect("current-column").unwrap());
     assert_eq!(drop_at(&mut w, &outside, empty, Mods::NONE, BOTH), copy(home.clone()));
-    let parent = bottom(w.rect("parent").unwrap());
+    let parent = bottom(w.rect("parent-column").unwrap());
     assert_eq!(drop_at(&mut w, &outside, parent, Mods::NONE, BOTH), copy(w.root.path().into()));
-    let inside = w.rect("inside").unwrap();
+    let inside = w.rect("inside-column").unwrap();
     assert_eq!(drop_at(&mut w, &outside, bottom(inside), Mods::NONE, BOTH), copy(home.join("alpha")));
     let deep = (inside[0] + 40.0, inside[1] + 5.0);
     assert_eq!(drop_at(&mut w, &outside, deep, Mods::NONE, BOTH), copy(home.join("alpha/deep")));

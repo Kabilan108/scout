@@ -6,10 +6,10 @@ pub mod columns;
 pub mod drag;
 pub mod failure;
 pub mod icon;
-pub mod menu;
-pub mod prompt;
 pub mod keysheet;
+pub mod menu;
 pub mod overlays;
+pub mod prompt;
 pub mod tasks;
 pub mod whichkey;
 

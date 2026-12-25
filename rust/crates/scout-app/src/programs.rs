@@ -8,6 +8,7 @@ use std::rc::Rc;
 use rune::{ClipboardOffer, Tx};
 use scout_core::actions::{self, Action};
 use scout_core::clipboard::PLAIN;
+use scout_core::commands::split;
 use scout_core::desktop;
 use scout_core::entry::{EntryKind, FileEntry};
 use scout_core::launcher::{self, RunResult};
@@ -32,8 +33,6 @@ pub struct Programs {
     pub menu: Vec<String>,
     /// Labels of the actions running now.
     pub running: Vec<String>,
-    /// The whole config was checked before it runs, so its lines may name actions defined further down.
-    pub(crate) loading_config: bool,
     /// Whether the window has the keyboard.
     active: bool,
     /// An action's label and output, copied once the window is active.
@@ -42,13 +41,7 @@ pub struct Programs {
 
 impl Default for Programs {
     fn default() -> Self {
-        Self {
-            menu: actions::default_menu(),
-            running: Vec::new(),
-            loading_config: false,
-            active: false,
-            waiting_copy: None,
-        }
+        Self { menu: actions::default_menu(), running: Vec::new(), active: false, waiting_copy: None }
     }
 }
 
@@ -74,6 +67,13 @@ fn base_name(path: &Path) -> &OsStr {
 impl Scout {
     pub(crate) fn action(&self, name: &str) -> Option<&Action> {
         self.actions.iter().find(|a| a.name == name)
+    }
+
+    /// The label of the action a "run-action" line names, to describe a key bound to it.
+    pub(crate) fn action_label(&self, line: &str) -> Option<String> {
+        let words = split(line);
+        let [run, name, ..] = words.as_slice() else { return None };
+        self.action(name).filter(|_| run == "run-action").map(|a| a.label.clone())
     }
 
     /// An `action` line.
@@ -102,8 +102,9 @@ impl Scout {
     /// A `menu` line.
     pub(crate) fn set_menu(&mut self, items: &[String], tx: &mut Tx) {
         let names = self.actions.iter().map(|a| a.name.clone()).collect();
+        // The whole config was checked before it runs, so its lines may name actions defined further down.
         match actions::check_menu(items, &names) {
-            Some(problem) if !self.programs.loading_config => self.error(problem, tx),
+            Some(problem) if !self.loading_config => self.error(problem, tx),
             _ => self.programs.menu = items.to_vec(),
         }
     }
