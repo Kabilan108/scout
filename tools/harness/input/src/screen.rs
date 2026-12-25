@@ -106,6 +106,7 @@ impl Screen {
                 Action::Release(code) => self.keyboard.key(now, code, 0),
                 Action::Modifiers(held) => self.keyboard.modifiers(held, 0, 0, 0),
                 Action::Sleep(ms) => sleep(Duration::from_millis(ms)),
+                Action::Typed => {}
             }
             self.connection.flush()?;
             if matches!(action, Action::Press(_) | Action::Release(_)) {

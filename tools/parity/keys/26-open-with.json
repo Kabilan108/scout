@@ -7,7 +7,7 @@
     "read",
     "<CR>",
     "o",
-    {"keys": "<Down>", "same": true},
+    "<Down>",
     "<CR>",
     "o",
     "<Esc>"

@@ -51,3 +51,7 @@ Each needs Tony's approval before the switch.
 - Scripts with no telling name or type are highlighted by their `#!` line, which Qt doesn't look at.
 - Icons for actions follow a photo's EXIF orientation.
 - The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
+- scout.log: messages from libwayland itself (Qt's `captureWaylandLog`) aren't logged. Rune speaks Wayland without libwayland.
+- `scout --report` redacts a file name that holds a line break to its end. Qt stops at the break and shows the rest of the name.
+- `scout --report` starts its log lines at the start of an entry, so it can show a few more than 50, and shows the panic that led to an abort along with it.
+- `scout --version` names the commit without "-dirty".

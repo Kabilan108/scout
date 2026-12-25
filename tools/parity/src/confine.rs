@@ -1,7 +1,9 @@
 //! `parity confine`: a program that may only change files below given folders.
 //!
 //! The kernel enforces it (Landlock), for the program and everything it starts. It may execute only
-//! itself, so no key press can open a real application.
+//! what is named, so no key press can open a real application. Landlock doesn't cover changing modes
+//! and times or connecting to a socket, so run.rs puts a file system around this that has nothing else
+//! in it; `--absent` checks that it is there.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -25,13 +27,15 @@ pub fn run(arguments: Vec<OsString>) -> Box<dyn std::error::Error> {
 }
 
 fn start(arguments: Vec<OsString>) -> Result<std::convert::Infallible> {
-    let (mut write, mut execute) = (Vec::new(), Vec::new());
+    let (mut write, mut execute, mut below, mut absent) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut arguments = arguments.into_iter();
     loop {
         let option = arguments.next().ok_or("confine: no program")?;
         let list = match option.to_str() {
             Some("--write") => &mut write,
             Some("--exec") => &mut execute,
+            Some("--exec-below") => &mut below,
+            Some("--absent") => &mut absent,
             Some("--") => break,
             _ => return Err(format!("confine: unknown option {}", option.display()).into()),
         };
@@ -39,7 +43,10 @@ fn start(arguments: Vec<OsString>) -> Result<std::convert::Infallible> {
     }
     let program = find(&arguments.next().ok_or("confine: no program")?)?;
     execute.push(program.clone());
-    let mut allowed = Vec::new();
+    if let Some(path) = absent.iter().find(|p| p.symlink_metadata().is_ok()) {
+        return Err(format!("confine: {} is within reach", path.display()).into());
+    }
+    let mut allowed = below;
     for file in execute {
         allowed.extend(needed_to_execute(&find(file.as_os_str())?)?);
     }

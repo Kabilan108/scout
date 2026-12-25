@@ -56,7 +56,7 @@ pub fn find<'a>(file: BorrowedFd, address: u64, scratch: &'a mut Scratch) -> Opt
         })
         .ok()?;
         let end = scratch.name[..read].iter().position(|&b| b == 0).unwrap_or(read);
-        return Some((&scratch.name[..end], address - start));
+        return Some((&scratch.name[..end], address.wrapping_sub(start)));
     }
     None
 }

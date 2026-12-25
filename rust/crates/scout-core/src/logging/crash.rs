@@ -2,7 +2,8 @@
 #![allow(unsafe_code)]
 //!
 //! What runs inside a handler is async-signal-safe: system calls, reads of atomics, and formatting
-//! into static buffers. It never allocates and takes no lock. Three calls go beyond POSIX's list:
+//! into static buffers. It never allocates, takes no lock, and does its arithmetic wrapping, since an
+//! overflow would panic. Three calls go beyond POSIX's list:
 //!
 //! - `backtrace` is only unsafe the first time, when it loads libgcc, so [`install`] calls it once.
 //!   After that it finds unwind tables with `_dl_find_object`.
@@ -18,7 +19,7 @@ use std::cell::UnsafeCell;
 use std::ffi::{CStr, CString, c_int, c_void};
 use std::fmt::Write;
 use std::mem::MaybeUninit;
-use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd, RawFd};
 use std::ptr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, AtomicI64, AtomicPtr, Ordering};
@@ -40,7 +41,9 @@ const ENDINGS: [(c_int, &str); 3] = [(libc::SIGTERM, "SIGTERM"), (libc::SIGHUP, 
 const FRAMES: usize = 64;
 const STACK: usize = 128 * 1024;
 
-/// The log as the handler sees it: outside the mutex, which the crashed thread may hold.
+/// The log as the handler sees it: outside the mutex, which the crashed thread may hold. The handler
+/// opens the path itself. This descriptor is for when it can't, for example because none are free.
+/// Its number never changes and is never closed, so no other file can turn up behind it.
 static LOG_FD: AtomicI32 = AtomicI32::new(-1);
 static LOG_PATH: AtomicPtr<libc::c_char> = AtomicPtr::new(ptr::null_mut());
 static UTC_OFFSET: AtomicI64 = AtomicI64::new(0);
@@ -98,15 +101,25 @@ unsafe extern "C" {
     fn _dl_find_object(address: *mut c_void, result: *mut FoundObject) -> c_int;
 }
 
-/// Tells the handler where the log is. The caller keeps `file` open until it publishes another.
+/// Tells the handler where the log is. Without a path it writes to stderr only.
 pub fn publish(file: Option<BorrowedFd>, path: Option<&CStr>) {
-    LOG_FD.store(file.map_or(-1, |f| f.as_raw_fd()), Ordering::Release);
     let old = LOG_PATH.load(Ordering::Acquire);
     // SAFETY: LOG_PATH only ever holds null or a leaked CString.
     let unchanged = !old.is_null() && path.is_some_and(|p| unsafe { CStr::from_ptr(old) } == p);
     if !unchanged {
         // The old one is leaked, since a handler may be reading it. The path changes once per open().
         LOG_PATH.store(path.map_or(ptr::null_mut(), |p| p.to_owned().into_raw()), Ordering::Release);
+    }
+    // Lets go of a closed log without giving up the number.
+    let nothing =
+        if file.is_none() { rustix::fs::open(c"/dev/null", OFlags::WRONLY | OFlags::CLOEXEC, Mode::empty()).ok() } else { None };
+    let Some(file) = file.or(nothing.as_ref().map(AsFd::as_fd)) else { return };
+    let reserved = LOG_FD.load(Ordering::Acquire);
+    if reserved >= 0 {
+        // SAFETY: the number is ours for good, and dup3 swaps what is behind it in one step.
+        unsafe { libc::dup3(file.as_raw_fd(), reserved, libc::O_CLOEXEC) };
+    } else if let Ok(copy) = rustix::io::fcntl_dupfd_cloexec(file, 0) {
+        LOG_FD.store(copy.into_raw_fd(), Ordering::Release);
     }
 }
 
@@ -153,6 +166,10 @@ pub fn install() {
         let handler: extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) = on_signal;
         action.sa_sigaction = handler as usize;
         action.sa_flags = libc::SA_ONSTACK | libc::SA_SIGINFO;
+        // A backtrace isn't cut short by a request to end. `on_signal` holds up those that reach other threads.
+        for (signal, _) in &ENDINGS {
+            libc::sigaddset(&mut action.sa_mask, *signal);
+        }
         for (signal, _) in CRASHES.iter().chain(&ENDINGS) {
             libc::sigaction(*signal, &action, ptr::null_mut());
         }
@@ -163,9 +180,20 @@ extern "C" fn on_signal(signal: c_int, _: *mut libc::siginfo_t, context: *mut c_
     // SAFETY: errno belongs to this thread.
     let errno = unsafe { *libc::__errno_location() };
     let crash = CRASHES.iter().find(|(s, _)| *s == signal);
-    if crash.is_none() || claim_workspace() {
-        report(signal, crash.is_some(), context);
+    if crash.is_some() {
+        if !claim_workspace() {
+            end_with(signal, errno);
+            return;
+        }
+        report(signal, true, context);
+    } else {
+        wait_for_crash();
+        report(signal, false, context);
     }
+    end_with(signal, errno);
+}
+
+fn end_with(signal: c_int, errno: c_int) {
     // SAFETY: both are async-signal-safe. The signal is blocked until the handler returns, and then
     // arrives with the default action: a core dump for a crash, taken where it happened.
     unsafe {
@@ -182,10 +210,19 @@ fn claim_workspace() -> bool {
     match CRASHING.compare_exchange(0, me, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => true,
         Err(owner) if owner == me => false,
-        Err(_) => loop {
-            // SAFETY: async-signal-safe.
-            unsafe { libc::pause() };
-        },
+        Err(_) => {
+            wait_for_crash();
+            false
+        }
+    }
+}
+
+/// Never returns if another thread is writing a backtrace, which ends the process.
+fn wait_for_crash() {
+    let owner = CRASHING.load(Ordering::Acquire);
+    while owner != 0 && owner != rustix::thread::gettid().as_raw_nonzero().get() {
+        // SAFETY: async-signal-safe.
+        unsafe { libc::pause() };
     }
 }
 
@@ -198,8 +235,12 @@ fn report(signal: c_int, crash: bool, context: *mut c_void) {
     let mut line = Line::new(&mut buffer);
     signal_line(&mut line, signal, name, crash, rustix::process::getpid().as_raw_nonzero().get().cast_unsigned(), &stamp);
 
-    let reopened = reopen_if_stale();
-    let log = reopened.as_ref().map_or(LOG_FD.load(Ordering::Acquire), OwnedFd::as_raw_fd);
+    // Opened afresh: another process may have rotated the file away, and another thread may be about to.
+    let path = LOG_PATH.load(Ordering::Acquire);
+    // SAFETY: a published path is never freed.
+    let opened = if path.is_null() { None } else { super::open_file(unsafe { CStr::from_ptr(path) }).ok() };
+    let reserved = if path.is_null() { -1 } else { LOG_FD.load(Ordering::Acquire) };
+    let log = opened.as_ref().map_or(reserved, OwnedFd::as_raw_fd);
     put(log, line.bytes());
     if crash {
         // SAFETY: claim_workspace() made this thread the only user, and `write_on_own_stack` runs while
@@ -226,7 +267,7 @@ fn report(signal: c_int, crash: bool, context: *mut c_void) {
 fn put(log: RawFd, bytes: &[u8]) {
     super::write_all(rustix::stdio::stderr(), bytes);
     if log >= 0 {
-        // SAFETY: open() keeps the published descriptor open until it publishes another.
+        // SAFETY: report() keeps the file open while this runs, and LOG_FD is never closed.
         super::write_all(unsafe { BorrowedFd::borrow_raw(log) }, bytes);
     }
 }
@@ -238,6 +279,8 @@ extern "C" fn write_on_own_stack() {
         let w = WORKSPACE.0.get();
         (&(&(*w).frames)[..(*w).count], (*w).crashed_at, (*w).log, &mut (*w).line, &mut (*w).symbols)
     };
+    #[cfg(test)]
+    tests::disturb();
     // The handler's own frames come first.
     let first = crashed_at.and_then(|at| frames.iter().position(|f| f.addr() == at)).unwrap_or(0);
     for &frame in &frames[first..] {
@@ -250,18 +293,6 @@ extern "C" fn write_on_own_stack() {
         let _ = writeln!(line, ") [{address:#x}]");
         put(log, line.bytes());
     }
-}
-
-/// Another process may have rotated the file away.
-fn reopen_if_stale() -> Option<OwnedFd> {
-    let fd: RawFd = LOG_FD.load(Ordering::Acquire);
-    let path = LOG_PATH.load(Ordering::Acquire);
-    if fd < 0 || path.is_null() {
-        return None;
-    }
-    // SAFETY: a published descriptor stays open and a published path is never freed.
-    let (file, path) = unsafe { (BorrowedFd::borrow_raw(fd), CStr::from_ptr(path)) };
-    super::is_stale(file, path).then(|| super::open_file(path).ok()).flatten()
 }
 
 /// "/path/to/scout(function+0x1a", the way glibc's `backtrace_symbols` starts a line.
@@ -282,7 +313,7 @@ fn describe(frame: *mut c_void, back: usize, line: &mut Line, scratch: &mut symb
     line.push(shown.to_bytes());
     line.push(b"(");
 
-    let offset = (frame.addr() - back).wrapping_sub(object.load_bias) as u64;
+    let offset = frame.addr().wrapping_sub(back).wrapping_sub(object.load_bias) as u64;
     let opened = rustix::fs::open(file, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty());
     let symbol = opened.as_ref().ok().and_then(|f| symbols::find(std::os::fd::AsFd::as_fd(f), offset, scratch));
     let into = match symbol {
@@ -299,7 +330,7 @@ fn describe(frame: *mut c_void, back: usize, line: &mut Line, scratch: &mut symb
         }
         None => offset,
     };
-    let _ = write!(line, "+{:#x}", into + back as u64);
+    let _ = write!(line, "+{:#x}", into.wrapping_add(back as u64));
 }
 
 /// The instruction that was running when the signal arrived.
@@ -311,4 +342,91 @@ fn crashed_at(context: *mut c_void) -> Option<usize> {
     #[cfg(target_arch = "aarch64")]
     let at = context.uc_mcontext.pc;
     usize::try_from(at).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{Command, Stdio};
+
+    static DISTURBANCE: AtomicI32 = AtomicI32::new(0);
+    const FAULT: i32 = 1;
+    const WAIT: i32 = 2;
+
+    /// Runs in the middle of writing a backtrace.
+    pub fn disturb() {
+        match DISTURBANCE.load(Ordering::Relaxed) {
+            // SAFETY: async-signal-safe.
+            FAULT => unsafe {
+                libc::raise(libc::SIGBUS);
+            },
+            WAIT => std::thread::sleep(std::time::Duration::from_millis(400)),
+            _ => {}
+        }
+    }
+
+    /// Only ever started by the tests below.
+    #[test]
+    #[ignore = "crashes on purpose; the other tests start it"]
+    fn child() {
+        let Ok(what) = std::env::var("C7_CHILD") else { return };
+        // SAFETY: plain system calls. No core dumps from a test.
+        unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) };
+        let path = std::path::PathBuf::from(std::env::var_os("C7_LOG").unwrap());
+        crate::logging::open(&path, crate::logging::MAX_BYTES).unwrap();
+        install();
+        DISTURBANCE.store(if what == "fault" { FAULT } else { WAIT }, Ordering::Relaxed);
+        std::thread::spawn(|| std::process::abort());
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        // Reaches this thread, since the crashed one blocks it.
+        rustix::process::kill_process(rustix::process::getpid(), rustix::process::Signal::TERM).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(20));
+    }
+
+    fn run(what: &str) -> (Option<i32>, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("scout.log");
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "logging::crash::tests::child"])
+            .env("C7_CHILD", what)
+            .env("C7_LOG", &log)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        (status.signal(), std::fs::read_to_string(&log).unwrap())
+    }
+
+    #[test]
+    fn a_crash_while_writing_a_backtrace_ends_the_process() {
+        let (signal, log) = run("fault");
+        assert_eq!(signal, Some(libc::SIGBUS));
+        assert_eq!(log.matches("F crash: signal 6 (SIGABRT), backtrace follows\n").count(), 1, "{log}");
+        assert_eq!(log.lines().count(), 1, "{log}");
+    }
+
+    #[test]
+    fn a_request_to_end_waits_for_the_backtrace() {
+        let (signal, log) = run("wait");
+        assert_eq!(signal, Some(libc::SIGABRT), "{log}");
+        assert!(!log.contains("SIGTERM") && log.contains("logging::crash::tests::child"), "{log}");
+    }
+
+    #[test]
+    fn the_reserved_descriptor_keeps_its_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, two) = (dir.path().join("one"), dir.path().join("two"));
+        let (first, second) = (std::fs::File::create(&one).unwrap(), std::fs::File::create(&two).unwrap());
+        publish(Some(first.as_fd()), None);
+        let number = LOG_FD.load(Ordering::Acquire);
+        publish(Some(second.as_fd()), None);
+        drop((first, second));
+        assert_eq!(LOG_FD.load(Ordering::Acquire), number);
+        put(number, b"to the second\n");
+        publish(None, None);
+        assert_eq!(LOG_FD.load(Ordering::Acquire), number);
+        put(number, b"to nothing\n");
+        assert_eq!((std::fs::read(&one).unwrap(), std::fs::read(&two).unwrap()), (b"".to_vec(), b"to the second\n".to_vec()));
+    }
 }
