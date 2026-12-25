@@ -162,10 +162,17 @@ pub fn draggable(source: El, paths: impl Fn(&Scout) -> Vec<PathBuf> + 'static) -
 
 /// A row, which takes the other marked files along if it is marked itself.
 pub fn draggable_row(row: El, slot: Slot, path: &Path) -> El {
-    let path = path.to_owned();
+    let (path, name) = (path.to_owned(), path.file_name().map(ToOwned::to_owned));
     row.drag_out(move |s: &Scout| s.row_drag(slot, &path))
         .drag_threshold(THRESHOLD)
-        .on_drag_start(|_: &mut Scout, _| ROW_DRAGGED.set(true))
+        .on_drag_start(move |s: &mut Scout, tx| {
+            ROW_DRAGGED.set(true);
+            let row = name.as_deref().filter(|_| slot == Slot::Current).and_then(|name| s.current.row_of(name));
+            if let Some(row) = row {
+                s.settle(tx);
+                s.set_cursor(row as i64, tx);
+            }
+        })
         .on_drag_end(|s: &mut Scout, _, _| {
             ROW_DRAGGED.set(false);
             s.drag_is_over();

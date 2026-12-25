@@ -85,8 +85,8 @@ fn rows_and_marks_are_dragged_out() {
     assert_eq!(picture.hotspot_point(), Some((-12.0, -12.0)));
     let (width, height) = picture.points().unwrap();
     assert!(width > 80.0 && width < 200.0 && height > 20.0, "{width}x{height}");
-    assert_eq!(w.under_cursor(), "alpha", "a drag doesn't move the cursor");
     end(&mut w, drag);
+    assert_eq!(w.under_cursor(), "file1.txt", "the cursor goes where the drag began");
 
     let both = [w.path("home/beta"), w.path("home/file2.txt")];
     w.rt.state.marks.add(both.clone());
