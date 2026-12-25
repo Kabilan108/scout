@@ -55,6 +55,10 @@ pub fn token(event: &KeyEvent) -> Option<String> {
 
 impl Scout {
     pub(crate) fn on_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.prompt.is_some() {
+            self.key_for_prompt(event, tx);
+            return true;
+        }
         if !self.current.loaded && tx.clock() - self.listing_since < PATIENCE {
             self.typed_ahead.push(event.clone());
             return true;
@@ -68,7 +72,7 @@ impl Scout {
         let mut waiting = std::mem::take(&mut self.typed_ahead).into_iter();
         for event in waiting.by_ref() {
             self.handle_key(&event, tx);
-            if !self.current.loaded {
+            if !self.current.loaded && self.prompt.is_none() {
                 break;
             }
         }
@@ -76,6 +80,10 @@ impl Scout {
     }
 
     fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.prompt.is_some() {
+            self.key_for_prompt(event, tx);
+            return true;
+        }
         let Some(token) = token(event) else { return false };
         if let Some(overlay) = self.overlays.open {
             self.handle_overlay_key(overlay, &token, tx);

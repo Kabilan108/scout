@@ -14,6 +14,7 @@ use scout_core::state::StateFile;
 use crate::folder::Folder;
 use crate::look::Look;
 use crate::overlays::Overlays;
+use crate::prompt::Prompt;
 use crate::status::{Message, count};
 use crate::tabs::Tabs;
 use crate::ui;
@@ -91,6 +92,9 @@ pub struct Scout {
     // Which-key, tasks, the key map and the failure card.
     pub overlays: Overlays,
 
+    // Prompts
+    pub prompt: Option<Prompt>,
+
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     /// Why the window is about to close.
@@ -161,6 +165,7 @@ impl Scout {
             never_opened: false,
             visual: None,
             overlays: Overlays::default(),
+            prompt: None,
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,

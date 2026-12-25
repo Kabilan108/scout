@@ -168,4 +168,34 @@ impl Window {
         self.rt.pointer_up(x, y);
         self.settle();
     }
+
+    /// Every key in one frame, as a fast typist or a slow machine gives them.
+    pub fn burst(&mut self, keys: &[(Key, Mods)]) {
+        for (key, mods) in keys {
+            self.rt.key(KeyEvent { key: key.clone(), mods: *mods });
+        }
+        self.settle();
+    }
+
+    pub fn ctrl(&mut self, c: char) {
+        self.press(Key::Command(c), CTRL);
+    }
+
+    pub fn shows_anywhere(&self, words: &str) -> bool {
+        self.rt.elements().iter().any(|e| e.text.as_deref() == Some(words))
+    }
+
+    /// What the open prompt holds.
+    pub fn typed(&self) -> &str {
+        self.rt.state.prompt.as_ref().expect("no prompt is open").text()
+    }
+}
+
+/// As Rune reports Ctrl on Linux.
+pub const CTRL: Mods = Mods { ctrl: true, cmd: true, ..Mods::NONE };
+pub const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
+
+/// A key that types `c`.
+pub fn plain(c: char) -> (Key, Mods) {
+    (Key::Text(c.into()), Mods::NONE)
 }
