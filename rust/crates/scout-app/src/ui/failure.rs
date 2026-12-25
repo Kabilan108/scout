@@ -1,12 +1,11 @@
 //! Why an action failed. Qt source: FailureCard in overlays.cpp.
 
 use rune::text::{RichLayoutOptions, measure_lines_with};
-use rune::{El, PointerPress, Tx, col, row};
+use rune::{El, col, row};
 
 use super::card::{self, Room};
 use crate::look::Look;
 use crate::overlays::Failure;
-use crate::window::Scout;
 
 const WIDEST: f32 = 520.0;
 
@@ -37,18 +36,15 @@ pub fn card(look: &Look, failure: &Failure, room: Room) -> El {
     }
     let output = lines.into_iter().map(|words| row().h(line).center_y().child(card::words(look, words, p.text)));
     let footer = row().h(card::footer_height(look)).px(card::PADDING).center_y().child(card::hint(look, "Esc close"));
-    let close = |s: &mut Scout, tx: &mut Tx| {
-        tx.instant();
-        s.overlays.failure = None;
-    };
-    card::frame(look)
+    let card = card::frame(look)
         .key("failure")
         .absolute(room.width - card::SHADOW_SIDE - width, room.bottom - card::SHADOW_BOTTOM - height)
         .size(width, height)
         .child(header)
         .child(col().px(card::PADDING).grow(1.0).min_h(0.0).children(output))
-        .child(footer)
-        .on_background_press(close)
-        .press_on_down()
-        .on_secondary_press(move |s: &mut Scout, _: PointerPress, tx: &mut Tx| close(s, tx))
+        .child(footer);
+    card::on_any_button(card, |s, tx| {
+        tx.instant();
+        s.overlays.failure = None;
+    })
 }
