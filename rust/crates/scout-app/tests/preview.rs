@@ -1,0 +1,430 @@
+//! The preview pane, as the user sees it.
+
+mod common;
+
+use std::fmt::Write as _;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use common::{Window, root};
+use rune::{KeyEvent, Mods, Pixels, WheelEvent};
+use scout_app::preview::Shown;
+
+/// Two 8×8 frames, red then blue, 50 ms each, looping.
+const GIF: &[u8] = b"\x47\x49\x46\x38\x39\x61\x08\x00\x08\x00\xf0\x00\x00\xff\x00\x00\x00\x00\x00\x21\xff\x0b\x4e\x45\x54\x53\x43\x41\x50\x45\x32\x2e\x30\x03\x01\x00\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x80\x00\x00\xff\x00\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x3b";
+
+const RED: [u8; 3] = [255, 0, 0];
+const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+
+fn tree() -> tempfile::TempDir {
+    let root = root();
+    let home = root.path().join("home");
+    fs::create_dir_all(home.join("alpha/deep")).unwrap();
+    fs::write(home.join("alpha/one.txt"), "1").unwrap();
+    fs::write(home.join("notes.md"), "# Notes\n\ttabbed\n").unwrap();
+    fs::write(home.join("blob.bin"), b"\x00\x01\x02\xff\xfe").unwrap();
+    root
+}
+
+fn svg(width: u32, height: u32, inside: &str) -> String {
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">{inside}</svg>"#)
+}
+
+/// One page of each color.
+fn pdf(path: &Path, pages: &[[u8; 3]]) {
+    let kids: String = (0..pages.len()).map(|i| format!("{} 0 R ", 3 + 2 * i)).collect();
+    let mut file = format!(
+        "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [{kids}] /Count {} >> endobj\n",
+        pages.len()
+    );
+    for (i, [r, g, b]) in pages.iter().enumerate() {
+        let (page, content) = (3 + 2 * i, 4 + 2 * i);
+        let drawing = format!("{} {} {} rg 0 0 300 200 re f", r / 255, g / 255, b / 255);
+        write!(
+            file,
+            "{page} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents {content} 0 R >> endobj\n\
+             {content} 0 obj << /Length {} >> stream\n{drawing}\nendstream endobj\n",
+            drawing.len()
+        )
+        .unwrap();
+    }
+    fs::write(path, file + "trailer << /Root 1 0 R >>\n%%EOF\n").unwrap();
+}
+
+fn has(program: &str) -> bool {
+    let found = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|p| p.join(program).is_file());
+    if !found {
+        println!("skipped: {program} is not on PATH");
+    }
+    found
+}
+
+fn image(w: &Window) -> Option<&Pixels> {
+    match &w.rt.state.preview.shown {
+        Shown::Image(image) => image.pixels.as_ref(),
+        _ => None,
+    }
+}
+
+fn center_is(w: &Window, color: [u8; 3]) -> bool {
+    let Some(pixels) = image(w) else { return false };
+    let Some((width, height, rgba)) = pixels.to_rgba() else { return false };
+    let at = ((height / 2 * width + width / 2) * 4) as usize;
+    rgba.get(at..at + 3).is_some_and(|c| c.iter().zip(color).all(|(a, b)| a.abs_diff(b) < 12))
+}
+
+fn caption(w: &Window) -> String {
+    let caption = w.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("caption"));
+    caption.and_then(|e| e.text).unwrap_or_default()
+}
+
+fn words(w: &Window) -> Vec<String> {
+    w.texts_in("preview").into_iter().map(|(text, _)| text).collect()
+}
+
+fn type_keys(w: &mut Window, keys: &str) {
+    for c in keys.chars() {
+        w.rt.key(KeyEvent { key: rune::Key::Text(c.into()), mods: Mods::NONE });
+    }
+}
+
+#[test]
+fn text_previews_show_line_numbers() {
+    let mut w = Window::open(tree(), "home/notes.md");
+    assert_eq!(words(&w), ["1", "# Notes", "2", "    tabbed", "3"]);
+    w.go("home/blob.bin");
+    let hex = words(&w);
+    assert!(hex[0].starts_with("00000000  00 01 02 ff fe "), "{hex:?}");
+    w.go("home/notes.md");
+    assert_eq!(words(&w)[0], "1");
+    w.run("set line-numbers false");
+    assert_eq!(words(&w), ["# Notes", "    tabbed"]);
+    w.run("set line-numbers toggle");
+    assert_eq!(words(&w)[0], "1");
+}
+
+#[test]
+fn switching_highlighted_previews_shows_the_last() {
+    let root = tree();
+    let lines = |line: &dyn Fn(usize) -> String| (0..200).map(line).collect::<String>();
+    let home = root.path().join("home");
+    fs::write(home.join("a.cpp"), lines(&|i| format!("/* comment {i}\nstill comment */ int x{i} = 1;\n"))).unwrap();
+    fs::write(home.join("b.md"), lines(&|i| format!("# Heading {i}\n\n```\ncode\n```\n"))).unwrap();
+    fs::write(home.join("c.py"), lines(&|i| format!("s = \"\"\"doc {i}\nmore\"\"\"\n"))).unwrap();
+    let mut w = Window::open(root, "home/a.cpp");
+    for round in 0..30 {
+        let path = w.path(["home/a.cpp", "home/b.md", "home/c.py"][round % 3]);
+        w.rt.update(move |s, tx| {
+            s.cd(&path, None, false, tx);
+        });
+        if round % 2 == 1 {
+            w.frame();
+        }
+    }
+    w.settle();
+    assert_eq!(w.under_cursor(), "c.py");
+    assert_eq!(words(&w)[1], "s = \"\"\"doc 0");
+}
+
+#[test]
+fn transparent_images_sit_on_a_checkerboard() {
+    let root = tree();
+    let home = root.path().join("home");
+    fs::write(home.join("clear.svg"), svg(64, 64, "")).unwrap();
+    fs::write(home.join("solid.svg"), svg(64, 64, r#"<rect width="64" height="64" fill="red"/>"#)).unwrap();
+    let mut w = Window::open(root, "home/clear.svg");
+    assert_eq!(w.rect("checkerboard"), w.rect("preview-image"));
+    assert!(w.rect("checkerboard").is_some());
+    w.go("home/solid.svg");
+    assert!(w.rect("preview-image").is_some());
+    assert_eq!(w.rect("checkerboard"), None);
+}
+
+#[test]
+fn small_images_keep_their_size_and_drawings_fill_the_pane() {
+    let root = tree();
+    let home = root.path().join("home");
+    let png = rune::image::encode_png_rgba8(40, 20, &[200; 40 * 20 * 4]).unwrap();
+    fs::write(home.join("small.png"), png).unwrap();
+    let png = rune::image::encode_png_rgba8(3000, 300, &[255; 3000 * 300 * 4]).unwrap();
+    fs::write(home.join("wide.png"), png).unwrap();
+    fs::write(home.join("tiny.svg"), svg(10, 10, "")).unwrap();
+    let mut w = Window::open(root, "home/small.png");
+    let [_, _, width, height] = w.rect("preview").unwrap();
+    let [_, _, iw, ih] = w.rect("preview-image").unwrap();
+    assert_eq!((iw, ih), (40.0, 20.0));
+    assert!(caption(&w).ends_with(" · 40×20"), "{}", caption(&w));
+    w.go("home/wide.png");
+    let [_, _, iw, ih] = w.rect("preview-image").unwrap();
+    assert!((iw - (width - 20.0)).abs() <= 1.0 && (ih - iw / 10.0).abs() <= 1.0, "{iw}×{ih}");
+    w.go("home/tiny.svg");
+    let [_, _, iw, ih] = w.rect("preview-image").unwrap();
+    assert!(iw == ih && iw > width.min(height) * 0.8, "{iw}×{ih} in {width}×{height}");
+}
+
+#[test]
+fn animated_gifs_play_while_previewed() {
+    let root = tree();
+    fs::write(root.path().join("home/two.gif"), GIF).unwrap();
+    let mut w = Window::open(root, "home/two.gif");
+    w.wait_for("it plays", |w| w.rt.state.preview.is_animating());
+    assert!(caption(&w).ends_with(" · 2 frames"), "{}", caption(&w));
+    for color in [RED, BLUE, RED, BLUE] {
+        w.wait_for("the next frame", |w| center_is(w, color));
+    }
+
+    w.run("set preview false");
+    assert!(!w.rt.state.preview.is_animating() && w.rect("preview").is_none());
+    w.run("set preview true");
+    w.wait_for("it plays again", |w| w.rt.state.preview.is_animating());
+
+    w.rt.set_live_visible(false);
+    w.frame();
+    assert!(!w.rt.state.preview.is_animating(), "nobody sees a hidden window");
+    w.rt.set_live_visible(true);
+    w.frame();
+    w.wait_for("it plays once the window is back", |w| w.rt.state.preview.is_animating());
+
+    w.go("home/notes.md");
+    assert!(!w.rt.state.preview.is_animating());
+    assert_eq!(words(&w)[1], "# Notes");
+}
+
+#[test]
+fn pdf_previews_turn_pages_with_j_and_k() {
+    if !has("pdftoppm") || !has("pdfinfo") {
+        return;
+    }
+    let root = tree();
+    pdf(&root.path().join("home/doc.pdf"), &[RED, GREEN, BLUE]);
+    let mut w = Window::open(root, "home/doc.pdf");
+    let page = |w: &Window| w.rt.state.preview.pdf().map(|pdf| (pdf.page, pdf.pages));
+    assert!(center_is(&w, RED));
+    assert_eq!(page(&w), Some((1, Some(3))));
+    assert!(caption(&w).ends_with(" · page 1 of 3"), "{}", caption(&w));
+
+    type_keys(&mut w, "J");
+    w.frame();
+    assert!(caption(&w).ends_with(" · page 2 of 3"), "the caption doesn't wait for the page");
+    assert!(center_is(&w, RED), "the old page stays until the new one is drawn");
+    w.settle();
+    assert!(center_is(&w, GREEN));
+    w.keys("5J");
+    assert_eq!(page(&w), Some((3, Some(3))));
+    assert!(center_is(&w, BLUE));
+    // Turned faster than pages are drawn: only the last one shows.
+    w.keys("KKJK");
+    assert_eq!(page(&w), Some((1, Some(3))));
+    assert!(center_is(&w, RED));
+
+    // Another file starts over, and coming back opens on page 1.
+    w.keys("J");
+    w.go("home/notes.md");
+    assert_eq!(page(&w), None);
+    w.keys("J");
+    w.go("home/doc.pdf");
+    assert_eq!(page(&w), Some((1, Some(3))));
+
+    // Fewer pages than the one shown.
+    w.keys("2J");
+    assert!(center_is(&w, BLUE));
+    pdf(&w.path("home/doc.pdf"), &[GREEN]);
+    w.wait_for("the shorter file", |w| page(w) == Some((1, Some(1))) && center_is(w, GREEN));
+}
+
+#[test]
+fn j_k_and_the_wheel_scroll_text() {
+    let root = tree();
+    let lines: String = (1..=500).map(|i| format!("line {i} {}\n", "x".repeat(200))).collect();
+    fs::write(root.path().join("home/long.txt"), lines).unwrap();
+    let mut w = Window::open(root, "home/long.txt");
+    let [x, y, _, height] = w.rect("preview").unwrap();
+    let line = w.rt.state.look.line_height();
+    // The number of the first line that isn't scrolled out.
+    let top = |w: &Window| {
+        let numbers = w.texts_in("preview").into_iter().filter(|(_, at)| at[1] >= y - 0.5);
+        numbers.filter_map(|(text, _)| text.parse::<u32>().ok()).min().unwrap()
+    };
+    assert_eq!(top(&w), 1);
+    w.keys("J");
+    assert_eq!(top(&w), 11);
+    w.keys("3J");
+    assert_eq!(top(&w), 41);
+    w.keys("JK2K");
+    assert_eq!(top(&w), 21);
+    let whole = |w: &Window| w.texts_in("preview").iter().any(|(_, at)| (at[1] - y).abs() < 0.5);
+    assert!(whole(&w), "a whole line is at the top");
+    w.keys("9K");
+    assert_eq!(top(&w), 1);
+    let notch = |w: &mut Window, ticks: f32, mods: Mods| {
+        let event = WheelEvent::new(0.0, ticks * 120.0).at(x + 200.0, y + 100.0).ticks(Some(ticks)).mods(mods);
+        w.rt.wheel_event(event);
+        w.frame();
+        w.frame();
+    };
+    notch(&mut w, -2.0, Mods::NONE);
+    assert_eq!(top(&w), 7);
+    w.keys("J");
+    assert_eq!(top(&w), 17, "keys go on from where the wheel stopped");
+
+    // Sideways the text moves and the numbers stay.
+    let place =
+        |w: &Window, found: &dyn Fn(&str) -> bool| w.texts_in("preview").into_iter().find(|(t, _)| found(t)).unwrap().1[0];
+    let (number, text) = (place(&w, &|t| t == "20"), place(&w, &|t| t.starts_with("line 20 ")));
+    notch(&mut w, -1.0, Mods { alt: true, ..Mods::NONE });
+    assert_eq!(place(&w, &|t| t == "20"), number);
+    assert_eq!(place(&w, &|t| t.starts_with("line 20 ")), text - 60.0);
+
+    w.keys("999J");
+    let last = w.texts_in("preview").into_iter().find(|(t, _)| t == "500").expect("the last line").1;
+    assert!(last[1] < y + height && last[1] + 3.0 * line > y + height, "{last:?}");
+    let drawn = w.texts_in("preview").len();
+    assert!(drawn < 400, "only lines near the view are laid out, not {drawn}");
+}
+
+#[test]
+fn a_very_long_line_is_drawn_in_parts() {
+    let root = tree();
+    let line: String = (0..20_000).map(|i| format!("{i:05} ")).collect();
+    fs::write(root.path().join("home/min.txt"), line).unwrap();
+    let mut w = Window::open(root, "home/min.txt");
+    let drawn = |w: &Window| words(w).iter().map(String::len).sum::<usize>();
+    assert!(drawn(&w) < 3000, "{}", drawn(&w));
+    let [x, y, width, _] = w.rect("preview").unwrap();
+    for _ in 0..200 {
+        // Five notches of 60 points.
+        w.rt.wheel_event(WheelEvent::new(-120.0, 0.0).at(x + 200.0, y + 10.0).ticks(Some(0.0)).ticks_x(Some(-5.0)));
+        w.frame();
+        let mut parts: Vec<_> = w.texts_in("preview").into_iter().filter(|(t, _)| t.len() > 5).collect();
+        parts.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+        // The parts follow each other in place and in words, and leave no hole in view.
+        let (first, last) = (parts.first().unwrap().1, parts.last().unwrap().1);
+        assert!(last[0] + last[2] >= x + width, "a hole on the right: {last:?}");
+        assert!(first[0] <= x + 60.0, "a hole on the left: {first:?}");
+        let together: String = parts.iter().map(|(t, _)| t.as_str()).collect();
+        let numbers: Vec<u32> = together.split(' ').skip(1).filter(|n| n.len() == 5).map(|n| n.parse().unwrap()).collect();
+        assert!(numbers.windows(2).all(|n| n[1] == n[0] + 1), "{numbers:?}");
+    }
+    assert!(!words(&w).iter().any(|t| t.starts_with("00000")), "it scrolled");
+    assert!(drawn(&w) < 3000, "{}", drawn(&w));
+}
+
+#[test]
+fn moving_on_drops_the_old_load_and_keeps_the_old_preview() {
+    let root = root();
+    for i in 0..60 {
+        fs::write(root.path().join(format!("home/{i:02}.txt")), format!("number {i}")).unwrap();
+    }
+    let mut w = Window::open(root, "home");
+    assert_eq!(words(&w)[1], "number 0");
+    for i in 1..60 {
+        type_keys(&mut w, "j");
+        w.frame();
+        let shown = words(&w);
+        let of = shown.get(1).unwrap_or_else(|| panic!("nothing shown at {i}")).strip_prefix("number ").unwrap();
+        assert!(of.parse::<usize>().unwrap() <= i);
+    }
+    w.settle();
+    assert_eq!(words(&w)[1], "number 59");
+}
+
+#[test]
+fn folders_and_files_replace_each_other_without_a_gap() {
+    let mut w = Window::open(tree(), "home");
+    let folder = |w: &Window| w.texts_in("inside").iter().any(|(t, _)| t == "one.txt");
+    assert!(folder(&w));
+    type_keys(&mut w, "G");
+    for _ in 0..500 {
+        w.frame();
+        let text = words(&w).iter().any(|t| t == "# Notes");
+        assert!(folder(&w) != text, "one or the other");
+        if text {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(!folder(&w));
+    assert!(w.rt.state.inside.path.as_os_str().is_empty());
+    w.keys("gg");
+    assert!(folder(&w));
+    // Into the folder: its listing stays until the new preview is there.
+    w.keys("ljj");
+    assert_eq!(words(&w)[1], "1");
+}
+
+#[test]
+fn info_cards_and_errors() {
+    let root = tree();
+    let home = root.path().join("home");
+    fs::write(home.join("empty.txt"), "").unwrap();
+    std::os::unix::fs::symlink("nowhere", home.join("broken")).unwrap();
+    fs::write(home.join("locked.txt"), "secret").unwrap();
+    fs::set_permissions(home.join("locked.txt"), PermissionsExt::from_mode(0o000)).unwrap();
+    let mut w = Window::open(root, "home/empty.txt");
+    let card = words(&w);
+    assert_eq!((card[0].as_str(), card.last().unwrap().as_str()), ("empty.txt", "empty file"));
+    assert!(card.contains(&"-rw-r--r--".into()) || card.iter().any(|t| t.starts_with("-rw")), "{card:?}");
+    w.go("home");
+    w.keys("G");
+    while w.under_cursor() != "broken" {
+        w.keys("k");
+    }
+    let card = words(&w);
+    assert!(card.contains(&"→ nowhere".into()) && card.contains(&"broken symbolic link".into()), "{card:?}");
+    if fs::read(w.path("home/locked.txt")).is_ok() {
+        println!("skipped: root can read any file");
+        return;
+    }
+    w.go("home/locked.txt");
+    assert_eq!(words(&w).last().unwrap(), "Permission denied");
+}
+
+#[test]
+fn an_empty_folder_shows_nothing() {
+    let root = tree();
+    fs::create_dir(root.path().join("home/empty")).unwrap();
+    let mut w = Window::open(root, "home/notes.md");
+    w.go("home/empty");
+    assert!(matches!(w.rt.state.preview.shown, Shown::Nothing));
+}
+
+#[test]
+fn a_file_that_changes_is_shown_again() {
+    let root = tree();
+    let lines: String = (0..200).map(|i| format!("line {i}\n")).collect();
+    fs::write(root.path().join("home/log.txt"), &lines).unwrap();
+    let mut w = Window::open(root, "home/log.txt");
+    w.keys("J");
+    // Long enough for the file's own watch to start.
+    let now = std::time::Instant::now();
+    w.wait_for("the watch", |_| now.elapsed().as_millis() > 600);
+    fs::write(w.path("home/log.txt"), lines.replace("line", "LINE")).unwrap();
+    w.wait_for("a write in place", |w| words(w).iter().any(|t| t == "LINE 12"));
+    let top = w.rect("preview").unwrap()[1];
+    assert!(!w.texts_in("preview").iter().any(|(t, at)| t == "LINE 2" && at[1] >= top), "it stays where it was scrolled to");
+    fs::write(w.path("home/new"), "replaced").unwrap();
+    fs::rename(w.path("home/new"), w.path("home/log.txt")).unwrap();
+    w.wait_for("a file put in its place", |w| words(w).iter().any(|t| t == "replaced"));
+    fs::write(w.path("home/log.txt"), "").unwrap();
+    w.wait_for("an emptied file", |w| words(w).iter().any(|t| t == "empty file"));
+}
+
+#[test]
+fn images_are_drawn_again_for_a_larger_pane() {
+    let root = tree();
+    let png = rune::image::encode_png_rgba8(3000, 3000, &vec![255; 3000 * 3000 * 4]).unwrap();
+    fs::write(root.path().join("home/big.png"), png).unwrap();
+    let mut w = Window::open(root, "home/big.png");
+    let before = image(&w).unwrap().size().0;
+    w.rt.set_viewport((1200.0, 720.0), 2.0);
+    w.wait_for("a sharper image", |w| image(w).unwrap().size().0 > before * 3 / 2);
+    let sharp = image(&w).unwrap().id();
+    w.rt.set_viewport((900.0, 600.0), 2.0);
+    for _ in 0..30 {
+        w.frame();
+    }
+    w.settle();
+    assert_eq!(image(&w).unwrap().id(), sharp, "a smaller pane needs no new one");
+}

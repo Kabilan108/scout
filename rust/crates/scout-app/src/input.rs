@@ -179,6 +179,8 @@ impl Scout {
         } else if !self.files.register.paths.is_empty() {
             self.files.register = ClipboardFiles::default();
             self.info("clipboard selection dropped", tx);
+        } else if self.shelf.is_open() {
+            self.toggle_properties(tx);
         } else {
             return false;
         }
