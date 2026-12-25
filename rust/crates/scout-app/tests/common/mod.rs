@@ -10,7 +10,6 @@ use scout_app::window::{Places, SIZE, Scout, app};
 pub struct Window {
     pub rt: Runtime<Scout>,
     pub root: tempfile::TempDir,
-    clock: f64,
 }
 
 pub fn root() -> tempfile::TempDir {
@@ -38,7 +37,7 @@ impl Window {
     pub fn open(root: tempfile::TempDir, start: &str) -> Self {
         let app = app(places(root.path()), &root.path().join(start));
         let rt = app.headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
-        let mut window = Self { rt, root, clock: 0.0 };
+        let mut window = Self { rt, root };
         window.settle();
         window
     }
@@ -48,8 +47,7 @@ impl Window {
     }
 
     pub fn frame(&mut self) {
-        self.clock += 0.016;
-        self.rt.frame(self.clock);
+        self.rt.frame(0.016);
     }
 
     /// Draws until every folder is listed.
@@ -76,6 +74,44 @@ impl Window {
     pub fn press(&mut self, key: Key, mods: Mods) {
         self.rt.key(KeyEvent { key, mods });
         self.settle();
+    }
+
+    /// Draws until it is so.
+    pub fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done(self) {
+            assert!(Instant::now() < deadline, "never happened: {what}");
+            std::thread::sleep(Duration::from_millis(2));
+            self.frame();
+        }
+    }
+
+    /// Goes to a file as the palette's `cd` does.
+    pub fn go(&mut self, below: &str) {
+        let path = self.path(below);
+        self.rt.update(move |s, tx| {
+            s.cd(&path, None, true, tx);
+        });
+        self.settle();
+    }
+
+    pub fn command(&mut self, line: &str) {
+        self.rt.update(|s, tx| {
+            s.run_line(line, None, tx);
+        });
+        self.settle();
+    }
+
+    /// The texts drawn inside the element with this key, top to bottom, and where they are.
+    pub fn texts(&self, key: &str) -> Vec<(String, [f32; 4])> {
+        let inside = format!("{key}/");
+        let elements = self.rt.elements();
+        let found = elements.into_iter().filter(|e| e.path.contains(&inside) || e.path.ends_with(key));
+        found.filter_map(|e| Some((e.text?, e.rect))).collect()
+    }
+
+    pub fn rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
     }
 
     pub fn under_cursor(&self) -> String {

@@ -60,7 +60,8 @@ impl Scout {
             Some(parent) => self.parent.open(parent),
             None => self.parent.close(),
         }
-        self.inside.close();
+        // What was previewed stays until this folder is listed.
+        self.preview.stop();
         self.list(Slot::Current);
         if !self.parent.path.as_os_str().is_empty() {
             self.list(Slot::Parent);
@@ -112,6 +113,7 @@ impl Scout {
         self.folder(slot).fill(listed, options);
         self.place_cursor(slot, tx);
         if matches!(slot, Slot::Current) {
+            self.preview_refreshed(tx);
             self.replay_keys(tx);
         }
         true
@@ -179,20 +181,11 @@ impl Scout {
     fn cursor_moved(&mut self, tx: &mut Tx) {
         tx.instant();
         self.scroll_to_cursor(Slot::Current, tx);
-        let under = self.current.at_cursor().filter(|e| e.is_dir).map(|e| e.path.clone());
         if let Some(name) = self.current.name_at_cursor() {
             self.last_selected.insert(self.current.path.clone(), name);
             self.last_row = self.current.cursor;
         }
-        match under {
-            Some(folder) if folder != self.inside.path => {
-                self.inside.open(&folder);
-                self.list(Slot::Inside);
-                self.watch();
-            }
-            Some(_) => {}
-            None => self.inside.close(),
-        }
+        self.preview_follows(tx);
     }
 
     /// From the watcher: some folders on screen changed.

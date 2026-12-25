@@ -13,6 +13,8 @@ use scout_core::state::StateFile;
 
 use crate::folder::Folder;
 use crate::look::Look;
+use crate::preview::Pane;
+use crate::properties::Shelf;
 use crate::status::Message;
 use crate::ui;
 
@@ -77,6 +79,10 @@ pub struct Scout {
     pub(crate) trigger: String,
     pub message: Option<Message>,
 
+    // The preview pane and the properties shelf.
+    pub preview: Pane,
+    pub shelf: Shelf,
+
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     pub(crate) closing: Option<String>,
@@ -138,6 +144,8 @@ impl Scout {
             keys,
             trigger: String::new(),
             message: None,
+            preview: Pane::new(handle.clone()),
+            shelf: Shelf::default(),
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,
@@ -154,7 +162,8 @@ impl Scout {
 
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let moved = self.settle(tx);
-        self.expire_message(now) | moved
+        let previewed = self.poll_preview(now, tx) | self.poll_properties();
+        self.expire_message(now) | moved | previewed
     }
 
     pub(crate) fn watch(&self) {
@@ -174,9 +183,10 @@ impl Scout {
         scout_core::logging::info(&format!("window closed by {reason}: {} (1 tab)", self.current.path.display()));
     }
 
-    /// Every folder on screen is listed and nothing waits to be applied.
+    /// Every folder on screen is listed, the preview is of the file under the cursor, and nothing waits to be applied.
     pub fn is_idle(&self) -> bool {
         let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded;
-        ready(&self.parent) && ready(&self.current) && ready(&self.inside) && self.pending_moves == 0
+        let listed = ready(&self.parent) && ready(&self.current) && ready(&self.inside);
+        listed && self.pending_moves == 0 && self.preview.is_idle()
     }
 }

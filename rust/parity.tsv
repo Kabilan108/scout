@@ -7,13 +7,13 @@ commandLineSplitting	C3	scout-core:commands::tests::splits_command_lines
 clipboardEncoding	C4	scout-core:clipboard::tests::files_are_encoded_for_nautilus_and_dolphin
 desktopExecExpansion	C4	scout-core:desktop::tests::exec_lines_expand_to_commands
 fileOperations	C1	
-textPreviewsShowLineNumbers	U3	
-switchingHighlightedPreviewsIsSafe	U3	
+textPreviewsShowLineNumbers	U3	scout-app:text_previews_show_line_numbers
+switchingHighlightedPreviewsIsSafe	U3	scout-app:switching_highlighted_previews_shows_the_last
 pdfPreviewRendersWithoutWritingFiles	C5	scout-preview:tests::pdf_preview_renders_without_writing_files
 svgPreviewsFillThePane	C5	scout-preview:tests::svg_previews_fill_the_pane
-transparentImagesSitOnACheckerboard	U3	
-animatedGifsPlayWhilePreviewed	U3	
-pdfPreviewsTurnPagesWithJK	U3	
+transparentImagesSitOnACheckerboard	U3	scout-app:transparent_images_sit_on_a_checkerboard,scout-app:ui::preview::tests::the_checkerboard_differs_from_the_background
+animatedGifsPlayWhilePreviewed	U3	scout-app:animated_gifs_play_while_previewed
+pdfPreviewsTurnPagesWithJK	U3	scout-app:pdf_previews_turn_pages_with_j_and_k
 navigationAndPreview	APP	
 copyPasteRenameCreate	APP	
 paletteMarksKeysFromConfig	U1	
@@ -31,7 +31,7 @@ filterTakesGlobs	U1
 searchBarCountsMatchesAndTakesGlobs	U1	
 paletteMergesHelpAndRunsArguments	U1	
 keyMapSheetFollowsTheBindings	U2	
-propertiesShelfFollowsTheCursor	U3	
+propertiesShelfFollowsTheCursor	U3	scout-app:properties_shelf_follows_the_cursor
 tabsShowEvenWhenThereIsOne	U4	
 crossDeviceMoveCopiesThenRemoves	C1	
 unreadableFolderCopyCleansUp	C1	

@@ -118,6 +118,8 @@ impl Scout {
             self.info("filter cleared", tx);
         } else if !self.marks.is_empty() {
             self.marks.clear();
+        } else if self.shelf.is_open() {
+            self.toggle_properties(tx);
         } else {
             return false;
         }
