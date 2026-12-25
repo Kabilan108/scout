@@ -9,6 +9,7 @@ use rustix::io::Errno;
 
 use super::copy::Copied;
 use super::run::{Run, Step};
+use super::staging::{self, STILL_COPYING};
 use super::sys::{self, Place, Stat};
 use super::walk::{Outcome, Visit, Visitor, walk};
 
@@ -25,17 +26,37 @@ pub(super) enum Which<'a> {
 
 /// False if anything is left. The errors have been reported.
 pub(super) fn remove(run: &Run<'_>, top: &Place, which: Which<'_>) -> bool {
-    walk(top, &mut Remover { run, which, levels: Vec::new() })
+    let above = match Stat::of(&top.folder) {
+        Ok(above) => above,
+        Err(error) => {
+            run.os_error(&top.path, error);
+            return false;
+        }
+    };
+    walk(top, &mut Remover { run, which, above, levels: Vec::new() })
 }
 
 struct Remover<'a> {
     run: &'a Run<'a>,
     which: Which<'a>,
+    /// The folder that the top of the tree is in. What is mounted below it isn't part of the tree.
+    above: Stat,
     /// The ids in `Copied` of the folders the walk is in.
     levels: Vec<usize>,
 }
 
 impl Remover<'_> {
+    /// Why an entry has to stay, whatever the user asked for.
+    fn protected(&self, stat: &Stat) -> Option<&'static str> {
+        if stat.is_mounted_below(&self.above) {
+            Some("is a mount point")
+        } else if !matches!(self.which, Which::Staged(_)) && staging::is_live(stat) {
+            Some(STILL_COPYING)
+        } else {
+            None
+        }
+    }
+
     fn failed(&self, path: &Path, error: Errno) -> Outcome {
         self.run.os_error(path, error);
         Outcome::Failed
@@ -65,6 +86,10 @@ impl Visitor for Remover<'_> {
             Ok(stat) => stat,
             Err(error) => return Visit::Done(self.failed(path, error)),
         };
+        if let Some(reason) = self.protected(&stat) {
+            self.run.error(path, reason);
+            return Visit::Done(Outcome::Failed);
+        }
         let mut id = 0;
         if let Which::Copied(copied) = self.which {
             let Some(found) = copied.unchanged(self.levels.last().copied().unwrap_or(0), name, &stat) else {
@@ -82,6 +107,10 @@ impl Visitor for Remover<'_> {
             Which::Everything | Which::Copied(_) => sys::open_folder(parent, name),
         };
         match opened.and_then(|folder| Ok((Stat::of(&folder)?, folder))) {
+            Ok((_, folder)) if !matches!(self.which, Which::Staged(_)) && staging::is_locked(&folder, name) => {
+                self.run.error(path, STILL_COPYING);
+                Visit::Done(Outcome::Failed)
+            }
             Ok((opened, folder)) if opened.same_file(&stat) => {
                 self.levels.push(id);
                 Visit::Enter(folder, opened)

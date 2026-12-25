@@ -1,4 +1,6 @@
+mod across;
 mod faults;
+mod other_jobs;
 mod random;
 mod trashing;
 
@@ -12,7 +14,7 @@ use rustix::fs::{CWD, Mode, OFlags};
 use rustix::io::Errno;
 use tempfile::TempDir;
 
-use super::rename::{rename_by_reservation, rename_over};
+use super::rename::{rename_by_reservation, rename_in_order, rename_over};
 use super::run::Step;
 use super::*;
 
@@ -77,14 +79,31 @@ fn is_root() -> bool {
 
 const LIMIT: Duration = Duration::from_secs(60);
 
+/// Without a trash for other mounts, which could be a real one, and without waiting for a disk that others use too.
+fn host(step: impl Fn(Step, &Path, &Cancel) + Send + 'static) -> Host {
+    Host { mount_top: Box::new(|_| None), step: Box::new(step), sync: Box::new(|_| Ok(())) }
+}
+
 fn run(job: Job) -> Progress {
-    Task::start(job, || {}).wait(LIMIT).expect("the task ends")
+    run_with(job, |_, _, _| {})
 }
 
 /// Runs a job while `step` plays the other program.
 fn run_with(job: Job, step: impl Fn(Step, &Path, &Cancel) + Send + 'static) -> Progress {
-    let host = Host { step: Box::new(step), mount_top: Box::new(|_| None) };
+    run_on(host(step), job)
+}
+
+fn run_on(host: Host, job: Job) -> Progress {
     Task::start_on(host, job, || {}).wait(LIMIT).expect("the task ends")
+}
+
+/// Runs a job here and now, whatever others are running. `changed` gets the progress at each change.
+fn run_unqueued(host: Host, job: Job, changed: impl Fn(&Progress)) -> Progress {
+    let (cancel, progress) = (Cancel::default(), Mutex::new(Progress::default()));
+    let shared = Shared { id: TaskId(0), job, cancel, progress, ended: Condvar::new() };
+    Run::new(&shared, host, &|| changed(&shared.progress().clone())).job(&shared.job);
+    shared.end(None);
+    shared.progress().clone()
 }
 
 fn copy(sources: &[PathBuf], into: PathBuf) -> Job {
@@ -336,6 +355,10 @@ fn cross_device_move_copies_then_removes() {
     assert_eq!(read(base.join("beta/pkg/two.txt")), "two\n");
     assert_eq!(names(other.path()), [""; 0]);
     assert_eq!(names(base.join("beta")), ["pkg"]);
+    // This way it really waits for the disk, which takes no time in memory.
+    let back = Task::start(move_to(&[base.join("beta/pkg")], other.path().to_owned()), || {}).wait(LIMIT);
+    assert_eq!(back.expect("the task ends").errors, [""; 0]);
+    assert_eq!((names(base.join("beta")), names(other.path())), (vec![], vec!["pkg".to_owned()]));
 }
 
 #[test]
@@ -527,23 +550,55 @@ fn rename_all_handles_swaps_and_refuses_collisions() {
 fn failed_renames_are_put_back() {
     let tree = tree();
     let base = tree.path();
-    let good = (base.join("file2.txt"), base.join("two.txt"));
-    // This one fails only after everything has been staged.
-    let bad = (base.join("notes.md"), base.join("missing/notes.md"));
-    let (done, errors) = rename_all(&[bad, good.clone()]);
-    assert_eq!(done, [good]);
-    assert_eq!(errors, ["notes.md → notes.md: No such file or directory"]);
-    assert_eq!(names(base), ["alpha", "beta", "file10.txt", "notes.md", "two.txt"]);
+    let pair = |from: &str, to: &str| (base.join(from), base.join(to));
+    let before = ["alpha", "beta", "file10.txt", "file2.txt", "notes.md"];
+    let too_long = "x".repeat(300);
+    // The others have been renamed by the time this fails, the two that swap through a hidden name.
+    let all =
+        [pair("file2.txt", "file10.txt"), pair("file10.txt", "file2.txt"), pair("notes.md", &too_long), pair("beta", "gamma")];
+    for all in [all.clone(), [all[3].clone(), all[0].clone(), all[1].clone(), all[2].clone()]] {
+        let (done, errors) = rename_all(&all);
+        assert_eq!((done, errors), (vec![], vec![format!("notes.md → {too_long}: File name too long")]));
+        assert_eq!(names(base), before);
+        assert_eq!(read(base.join("file2.txt")), "two\n");
+    }
     if is_root() {
         return;
     }
-    // This one can't be staged, so nothing is renamed.
     chmod(base.join("alpha"), 0o500);
-    let all = [(base.join("two.txt"), base.join("2")), (base.join("alpha/one.md"), base.join("alpha/1"))];
-    let (done, errors) = rename_all(&all);
+    let (done, errors) = rename_all(&[pair("notes.md", "2"), pair("alpha/one.md", "alpha/1")]);
     chmod(base.join("alpha"), 0o700);
-    assert_eq!((done, errors), (vec![], vec!["one.md: Permission denied".to_owned()]));
-    assert_eq!(names(base), ["alpha", "beta", "file10.txt", "notes.md", "two.txt"]);
+    assert_eq!((done, errors), (vec![], vec!["one.md → 1: Permission denied".to_owned()]));
+    assert_eq!(names(base), before);
+}
+
+#[test]
+fn renaming_hides_one_name_at_a_time_at_most() {
+    let tree = tree();
+    let path = |i: usize| tree.path().join(format!("beta/{i:02}"));
+    (0..30).for_each(|i| write(path(i), &i.to_string()));
+    let hidden = |path: &Path| path.file_name().unwrap().as_bytes().starts_with(b".");
+    let run = |renames: &[(PathBuf, PathBuf)]| {
+        let mut steps = Vec::new();
+        rename_in_order(&renames.iter().collect::<Vec<_>>(), &mut steps).unwrap();
+        let at_once = steps.iter().scan(0, |now, (from, to)| {
+            *now += i32::from(hidden(to)) - i32::from(hidden(from));
+            Some(*now)
+        });
+        at_once.max().unwrap()
+    };
+    // Everything moves up by one: a free name is always found at the end.
+    let up: Vec<_> = (0..30).map(|i| (path(i), path(i + 1))).collect();
+    assert_eq!(run(&up), 0);
+    assert_eq!((read(path(1)), read(path(30))), ("0".into(), "29".into()));
+    // One long circle, and many short ones.
+    let round: Vec<_> = (1..=30).map(|i| (path(i), path(i % 30 + 1))).collect();
+    assert_eq!(run(&round), 1);
+    assert_eq!((read(path(1)), read(path(2))), ("29".into(), "0".into()));
+    let pairs: Vec<_> = (1..=30).map(|i| (path(i), path(((i - 1) ^ 1) + 1))).collect();
+    assert_eq!(run(&pairs), 1);
+    assert_eq!((read(path(1)), read(path(2))), ("0".into(), "29".into()));
+    assert_eq!(names(tree.path().join("beta")).len(), 30);
 }
 
 #[test]
@@ -584,8 +639,16 @@ fn titles_and_summaries() {
     assert_eq!(task.summary(), format!("moving failed: {}: No such file or directory (+2 more, see tasks: w)", first.display()));
 }
 
+/// For tests whose tasks stand still in their turn until another task has had its own. Two of these at once could
+/// take one place each and wait forever for the second.
+fn hold_up_the_queue() -> MutexGuard<'static, ()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[test]
 fn two_tasks_run_at_once_in_order() {
+    let _alone = hold_up_the_queue();
     let tree = tree();
     let (sender, started) = std::sync::mpsc::channel();
     let gate = Arc::new((Mutex::new(false), Condvar::new()));
@@ -601,7 +664,7 @@ fn two_tasks_run_at_once_in_order() {
                 drop(gate.1.wait_while(gate.0.lock().unwrap(), |open| !*open).unwrap());
             }
         };
-        let host = Host { step: Box::new(step), mount_top: Box::new(|_| None) };
+        let host = host(step);
         let changed = move || {
             calls.fetch_add(u64::from(name == "4"), Ordering::SeqCst);
         };

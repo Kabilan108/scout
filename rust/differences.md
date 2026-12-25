@@ -45,6 +45,17 @@ File operations (C1):
 - A file that reports size 0 but has contents is always read to its end. The Qt build trusts `copy_file_range` when that says there
   is nothing to copy. Both copy /proc/version whole on Linux 6.18.
 - A symlink given with a trailing slash is copied or moved as the symlink. The Qt build copies the folder behind it.
+- Deleting never empties a file system that is mounted inside the folder. The mount and the folders above it stay, with "is a mount
+  point". The same goes for the source of a move to another file system. The Qt build deletes what is on the mount.
+- A move to another file system waits until the copies are on the disk before it removes the originals, and shows "writing to the
+  disk…". If the disk reports an error, or the move is cancelled meanwhile, nothing is moved. The Qt build removes the originals at
+  once, and a power cut or an unplugged disk can then lose the files.
+- Such a move handles up to 64 items, or 3 seconds' worth of them, together. Cancelling takes back the items that aren't done yet.
+- Two tasks that work on the same files take turns. The Qt build runs them together, and deleting a folder while something is being
+  moved into it can lose files for good. No task, in this process or another scout, touches a copy that is still being made: it says
+  "is still being copied".
+- Copies have exactly the original's mode, except setuid and setgid on files. The Qt build applies the umask to files.
+- Copies keep the user's extended attributes and access lists where the file system has them. The Qt build drops them.
 - Copying "/" is refused as copying a folder into itself, and linking to it as "Invalid argument". The Qt build links it as " (2)".
 
 Trash (C1). Where these differ, it is from Qt's library:
@@ -62,6 +73,10 @@ Trash (C1). Where these differ, it is from Qt's library:
 
 Bulk rename (C1):
 
+- When one name can't be changed, all names stay as they were, and the message gives the old and the new one. The Qt build keeps the
+  renames that worked.
+- Names are only hidden for a moment to break up a circle, such as two files that swap names, and one at a time. The Qt build hides
+  all of them first, and leaves them so if it is killed.
 - Renaming a folder together with something inside it is refused, also when a symlink leads there. The Qt build can leave the inner
   file under a hidden name.
 - Names and edited lines that aren't UTF-8 are refused, where the Qt build puts U+FFFD into the new names. A line with a NUL is
@@ -69,3 +84,11 @@ Bulk rename (C1):
 - A byte order mark at the start is ignored as in the Qt build, unless the first name really starts with one.
 - A carriage return at the end of a name is kept. The Qt build strips it when it reads the edited file, and offers to rename such
   files.
+
+The same as in the Qt build, and listed here because it can surprise (C1):
+
+- Hard links become separate copies, holes in sparse files are filled, and copied symlinks get new times.
+- Files can still change unnoticed in the instant between scout's last look and their removal, or through a memory mapping.
+- Trashing never copies. A file on a mount where the user can't create a trash stays where it is, with "could not move to trash".
+- Undo can't tell a file from one that replaced it within the same few milliseconds.
+- Names longer than 245 bytes can't be trashed.

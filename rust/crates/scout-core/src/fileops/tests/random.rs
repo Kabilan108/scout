@@ -229,6 +229,7 @@ impl World {
         let cancel_at = if may_cancel && self.random.below(6) == 0 { self.random.below(12) } else { usize::MAX };
         let count = AtomicUsize::new(0);
         let tops = self.tops.clone();
+        let base = host(|_, _, _| {});
         let host = Host {
             mount_top: Box::new(move |path| tops.iter().find(|top| path.starts_with(top)).cloned()),
             step: Box::new(move |_, _, cancel| {
@@ -236,6 +237,7 @@ impl World {
                     cancel.cancel();
                 }
             }),
+            ..base
         };
         let task = Task::start_on(host, job.clone(), || {});
         let progress = task.wait(LIMIT).expect("the task ends");

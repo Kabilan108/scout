@@ -75,6 +75,14 @@ impl Stat {
     pub fn same_mount(&self, other: &Self) -> bool {
         (self.stamp.dev, self.mount) == (other.stamp.dev, other.mount)
     }
+    /// Whether a mount begins somewhere between `above` and this. Subvolumes belong to the mount they are in, as far
+    /// as the kernel tells the two apart.
+    pub fn is_mounted_below(&self, above: &Self) -> bool {
+        match (self.mount, above.mount) {
+            (Some(here), Some(there)) => here != there,
+            _ => self.stamp.dev != above.stamp.dev,
+        }
+    }
     pub fn times(&self) -> Timestamps {
         Timestamps { last_access: self.accessed, last_modification: self.modified }
     }
@@ -100,6 +108,17 @@ impl Place {
         let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         Ok(Self { folder: open_path(parent)?, name: name.to_owned(), path: path.to_owned() })
     }
+}
+
+/// With symlinks resolved, as far as the path exists.
+pub(crate) fn resolved(path: &Path) -> PathBuf {
+    let known = path.ancestors().find_map(|above| Some((above.canonicalize().ok()?, path.strip_prefix(above).ok()?)));
+    known.map_or_else(|| path.to_owned(), |(real, rest)| real.join(rest))
+}
+
+/// One path for each entry, however it is reached. The entry itself may be a symlink.
+pub(crate) fn resolved_entry(path: &Path) -> PathBuf {
+    path.parent().zip(path.file_name()).map_or_else(|| path.to_owned(), |(parent, name)| resolved(parent).join(name))
 }
 
 /// Follows symlinks. The result is only good for reaching entries, and needs no read permission.

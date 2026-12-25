@@ -87,90 +87,93 @@ pub(super) fn move_to_unique(run: &Run<'_>, from: &Place, folder: impl AsFd, int
     Err(Errno::EXIST)
 }
 
-/// Renames every pair, staging so that swaps and cycles work. Never replaces a path that isn't
-/// itself being renamed away. Returns the applied pairs and the problems.
+/// Renames every pair, also when they swap names or pass them on in a circle. Never replaces a path that isn't
+/// itself being renamed away. Returns the applied pairs and the problems. After a problem, everything is as before.
 pub fn rename_all(renames: &[(PathBuf, PathBuf)]) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
-    match staged(renames) {
-        Ok(staged) => finish(staged),
-        Err(errors) => (Vec::new(), errors),
+    if let Err(problem) = check(renames) {
+        return (Vec::new(), vec![problem]);
+    }
+    let moves: Vec<&(PathBuf, PathBuf)> = renames.iter().filter(|(from, to)| from != to).collect();
+    let mut steps = Vec::new();
+    match rename_in_order(&moves, &mut steps) {
+        Ok(()) => (moves.into_iter().cloned().collect(), Vec::new()),
+        Err(problem) => {
+            let put_back = |(from, to): &(PathBuf, PathBuf)| {
+                let failed = rename_no_replace(to, from).is_err();
+                failed.then(|| format!("{} was left as {}", base_name(from), base_name(to)))
+            };
+            (Vec::new(), std::iter::once(problem).chain(steps.iter().rev().filter_map(put_back)).collect())
+        }
     }
 }
 
-struct Staged<'a> {
-    from: &'a Path,
-    temp: PathBuf,
-    to: &'a Path,
-}
-
-/// Moves everything out of the way, or puts it all back.
-fn staged(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<Vec<Staged<'_>>, Vec<String>> {
+fn check(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<(), String> {
     let sources: HashSet<&Path> = renames.iter().map(|(from, _)| from.as_path()).collect();
     let moving: HashMap<PathBuf, &Path> =
-        renames.iter().filter(|(from, to)| from != to).map(|(from, _)| (with_real_parent(from), from.as_path())).collect();
+        renames.iter().filter(|(from, to)| from != to).map(|(from, _)| (sys::resolved_entry(from), from.as_path())).collect();
     let mut targets = HashSet::new();
     for (from, to) in renames {
         if let Err(error) = from.symlink_metadata() {
-            return Err(vec![format!("{}: {}", base_name(from), os_message(&error))]);
+            return Err(format!("{}: {}", base_name(from), os_message(&error)));
         }
         if !targets.insert(to.as_path()) {
-            return Err(vec![format!("two entries would be named {}", base_name(to))]);
+            return Err(format!("two entries would be named {}", base_name(to)));
         }
         if !sources.contains(to.as_path()) && to.symlink_metadata().is_ok() {
-            return Err(vec![format!("{} already exists", base_name(to))]);
+            return Err(format!("{} already exists", base_name(to)));
         }
-        // Its staged name would stop working once the folder around it is renamed.
+        // Its path would stop working once the folder around it is renamed.
         if from != to
-            && let Some(folder) = with_real_parent(from).ancestors().skip(1).find_map(|folder| moving.get(folder))
+            && let Some(folder) = sys::resolved_entry(from).ancestors().skip(1).find_map(|folder| moving.get(folder))
         {
-            return Err(vec![format!("{} is inside {}, which is being renamed too", base_name(from), base_name(folder))]);
+            return Err(format!("{} is inside {}, which is being renamed too", base_name(from), base_name(folder)));
         }
     }
+    Ok(())
+}
 
-    let mut staged: Vec<Staged<'_>> = Vec::new();
-    for (from, to) in renames.iter().filter(|(from, to)| from != to) {
-        let temp = from.file_name().zip(from.parent());
-        let temp = temp.and_then(|(name, folder)| unique_destination(folder, &sys::hidden_name(name, "rename")));
-        let result = match &temp {
-            Some(temp) => rename_no_replace(from, temp),
-            None => Err(Errno::EXIST.into()),
-        };
-        match (result, temp) {
-            (Ok(()), Some(temp)) => staged.push(Staged { from, temp, to }),
-            (result, _) => {
-                let problem = result.err().map(|e| os_message(&e)).unwrap_or_default();
-                let mut errors = vec![format!("{}: {problem}", base_name(from))];
-                errors.extend(staged.iter().rev().filter_map(put_back));
-                return Err(errors);
+/// Each rename waits until its new name is free. Only a circle needs a hidden name, and only one at a time, so
+/// little is left out of sight if scout is killed. `steps` gets every rename that was made.
+pub(super) fn rename_in_order(
+    moves: &[&(PathBuf, PathBuf)],
+    steps: &mut Vec<(PathBuf, PathBuf)>,
+) -> std::result::Result<(), String> {
+    let mut rename = |from: &Path, to: &Path, problem: &dyn Fn(&str) -> String| match rename_no_replace(from, to) {
+        Ok(()) => {
+            steps.push((from.to_owned(), to.to_owned()));
+            Ok(())
+        }
+        Err(error) => Err(problem(&os_message(&error))),
+    };
+    let heir: HashMap<&Path, usize> = moves.iter().enumerate().map(|(i, (_, to))| (to.as_path(), i)).collect();
+    let mut taken: HashSet<&Path> = moves.iter().map(|(from, _)| from.as_path()).collect();
+    let mut left: Vec<bool> = vec![true; moves.len()];
+    // Where an entry of a circle waits meanwhile.
+    let mut hidden: Option<(usize, PathBuf)> = None;
+    let mut ready: Vec<usize> = (0..moves.len()).rev().filter(|&i| !taken.contains(moves[i].1.as_path())).collect();
+    let mut first_left = 0;
+    loop {
+        while let Some(i) = ready.pop() {
+            let (from, to) = moves[i];
+            let now = hidden.take_if(|(waiting, _)| *waiting == i).map(|(_, path)| path);
+            rename(now.as_deref().unwrap_or(from), to, &|e| format!("{} → {}: {e}", base_name(from), base_name(to)))?;
+            left[i] = false;
+            if taken.remove(from.as_path()) {
+                ready.extend(heir.get(from.as_path()));
             }
         }
-    }
-    Ok(staged)
-}
-
-/// One path for each entry, however it is reached. The entry itself may be a symlink.
-fn with_real_parent(path: &Path) -> PathBuf {
-    let parent = path.parent().and_then(|parent| parent.canonicalize().ok());
-    parent.zip(path.file_name()).map_or_else(|| path.to_owned(), |(parent, name)| parent.join(name))
-}
-
-fn finish(staged: Vec<Staged<'_>>) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
-    let mut done = Vec::new();
-    let mut errors = Vec::new();
-    for item in staged {
-        match rename_no_replace(&item.temp, item.to) {
-            Ok(()) => done.push((item.from.to_owned(), item.to.to_owned())),
-            Err(error) => {
-                errors.push(format!("{} → {}: {}", base_name(item.from), base_name(item.to), os_message(&error)));
-                errors.extend(put_back(&item));
-            }
+        while left.get(first_left) == Some(&false) {
+            first_left += 1;
         }
+        let Some((from, _)) = moves.get(first_left) else { return Ok(()) };
+        let name = from.file_name().zip(from.parent());
+        let temp = name.and_then(|(name, folder)| unique_destination(folder, &sys::hidden_name(name, "rename")));
+        let temp = temp.ok_or_else(|| format!("{}: {}", base_name(from), os_message(&Errno::EXIST.into())))?;
+        rename(from, &temp, &|e| format!("{}: {e}", base_name(from)))?;
+        hidden = Some((first_left, temp));
+        taken.remove(from.as_path());
+        ready.extend(heir.get(from.as_path()));
     }
-    (done, errors)
-}
-
-fn put_back(item: &Staged<'_>) -> Option<String> {
-    let failed = rename_no_replace(&item.temp, item.from).is_err();
-    failed.then(|| format!("{} was left as {}", base_name(item.from), base_name(&item.temp)))
 }
 
 /// Creates a file or a folder, and its missing parents. Fails with `AlreadyExists` for anything already

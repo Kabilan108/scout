@@ -1,18 +1,20 @@
 //! Copy, move, trash, delete and restore. Owner: C1. Qt source: fileops.cpp.
 //! This is where user data can be lost: see "Invariants" in CLAUDE.md.
 
+mod across;
 mod copy;
+mod metadata;
 mod queue;
 mod remove;
 mod rename;
 mod run;
+mod staging;
 mod sys;
 #[cfg(test)]
 mod tests;
 mod trash;
 mod walk;
 
-use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -148,6 +150,7 @@ pub struct Progress {
     pub done_bytes: u64,
     pub total_items: usize,
     pub done_items: usize,
+    /// The path being worked on, or "writing to the disk…".
     pub current: String,
     pub errors: Vec<String>,
     /// Where copied, moved, linked and restored items ended up.
@@ -181,8 +184,9 @@ impl Shared {
 }
 
 impl Task {
-    /// Starts `job` on its own thread. At most two run at once; the others wait their turn. `changed`
-    /// is called from that thread, at most every 100 ms while running and once more after the last change.
+    /// Starts `job` on its own thread. At most two run at once, and never two that work on the same files;
+    /// the others wait their turn. `changed` is called from that thread, about every 100 ms while there are
+    /// changes, and once more after the last one.
     pub fn start(job: Job, changed: impl Fn() + Send + Sync + 'static) -> Self {
         Self::start_on(Host::default(), job, changed)
     }
@@ -193,14 +197,14 @@ impl Task {
         let progress = Progress { total_items: job.sources().len(), ..Progress::default() };
         let inner =
             Arc::new(Shared { id, job, cancel: Cancel::default(), progress: Mutex::new(progress), ended: Condvar::new() });
-        let mut turn = queue::Turn::queue(id);
+        let mut turn = queue::Turn::queue(id, &inner.job);
         let changed = Arc::new(changed);
         let work = {
             let (shared, changed) = (Arc::clone(&inner), Arc::clone(&changed));
             move || {
                 let mut panicked = false;
-                if turn.wait(&shared.cancel) {
-                    let run = Run { shared: &shared, host, changed: &*changed, told: Cell::new(None) };
+                if turn.wait(&shared.job, &shared.cancel) {
+                    let run = Run::new(&shared, host, &*changed);
                     panicked = catch_unwind(AssertUnwindSafe(|| run.job(&shared.job))).is_err();
                 }
                 drop(turn);
