@@ -11,10 +11,11 @@ use scout_core::matcher::NameMatcher;
 
 type Accept = Rc<dyn Fn(&FileEntry) -> bool>;
 
-/// Written while drawing, read by the next key: how tall the list is and how far it is scrolled.
+/// Written while drawing, read by the next key: how big the list is and how far it is scrolled.
 #[derive(Default)]
 pub struct Viewport {
     pub height: Cell<f32>,
+    pub width: Cell<f32>,
     pub offset: Cell<f32>,
 }
 

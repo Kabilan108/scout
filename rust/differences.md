@@ -60,3 +60,5 @@ Each needs Tony's approval before the switch.
   with the keyboard which keys are held. Qt copies there.
 - Under a drag, folders are listed again only after it ends, so that rows don't move under the pointer.
 - A folder dropped on itself is refused. Qt starts a task that fails.
+- Lists on cards scroll with a touchpad. Qt drops steps smaller than a wheel's notch, so they stay put.
+- Finder results with the same score and length keep the order they were found in. Qt's order among them is arbitrary.

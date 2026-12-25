@@ -87,67 +87,6 @@ impl Window {
         self.rt.state.current.rows().map(|e| e.name.to_string_lossy().into_owned()).collect()
     }
 
-    /// Every key in one frame, as a fast typist or a slow machine gives them.
-    pub fn burst(&mut self, keys: &[(Key, Mods)]) {
-        for (key, mods) in keys {
-            self.rt.key(KeyEvent { key: key.clone(), mods: *mods });
-        }
-        self.settle();
-    }
-
-    pub fn ctrl(&mut self, c: char) {
-        self.press(Key::Command(c), CTRL);
-    }
-
-    /// Where the element with this key is: left, top, width and height.
-    pub fn rect_of(&self, key: &str) -> [f32; 4] {
-        let found = self.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key));
-        found.unwrap_or_else(|| panic!("no element {key}")).rect
-    }
-
-    pub fn shows_anywhere(&self, words: &str) -> bool {
-        self.rt.elements().iter().any(|e| e.text.as_deref() == Some(words))
-    }
-
-    pub fn right_click(&mut self, x: f32, y: f32) {
-        self.rt.pointer_move(x, y);
-        self.rt.secondary_down(x, y);
-        self.rt.secondary_up(x, y);
-        self.settle();
-    }
-
-    /// The middle of a row of the middle column.
-    pub fn row_at(&self, name: &str) -> (f32, f32) {
-        let row = self.names().iter().position(|n| n == name).unwrap_or_else(|| panic!("no row {name}"));
-        let [x, y, w, _] = self.rect_of("current");
-        let height = self.rt.state.look.row_height();
-        (x + w / 2.0, y + (row as f32 + 0.5) * height - self.rt.state.current.viewport.offset.get())
-    }
-
-    pub fn message(&self) -> &str {
-        self.rt.state.message.as_ref().map_or("", |m| m.text.as_str())
-    }
-
-    /// Draws until it happens.
-    pub fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !done(self) {
-            assert!(Instant::now() < deadline, "never happened: {what} (message: {})", self.message());
-            std::thread::sleep(Duration::from_millis(2));
-            self.frame();
-        }
-    }
-
-    pub fn click_on(&mut self, key: &str) {
-        let [x, y, w, h] = self.rect_of(key);
-        self.click(x + w / 2.0, y + h / 2.0);
-    }
-
-    /// What the open prompt holds.
-    pub fn typed(&self) -> &str {
-        self.rt.state.prompt.as_ref().expect("no prompt is open").text()
-    }
-
     /// Lets time pass, a frame at a time.
     pub fn wait(&mut self, seconds: f64) {
         for _ in 0..(seconds / FRAME).ceil() as usize {
@@ -191,6 +130,57 @@ impl Window {
         self.frame();
         self.rt.pointer_up(x, y);
         self.settle();
+    }
+
+    /// Every key in one frame, as a fast typist or a slow machine gives them.
+    pub fn burst(&mut self, keys: &[(Key, Mods)]) {
+        for (key, mods) in keys {
+            self.rt.key(KeyEvent { key: key.clone(), mods: *mods });
+        }
+        self.settle();
+    }
+
+    pub fn ctrl(&mut self, c: char) {
+        self.press(Key::Command(c), CTRL);
+    }
+
+    pub fn click_on(&mut self, key: &str) {
+        let [x, y, w, h] = self.rect(key).unwrap();
+        self.click(x + w / 2.0, y + h / 2.0);
+    }
+
+    /// What the open prompt holds.
+    pub fn typed(&self) -> &str {
+        self.rt.state.prompt.as_ref().expect("no prompt is open").text()
+    }
+
+    pub fn right_click(&mut self, x: f32, y: f32) {
+        self.rt.pointer_move(x, y);
+        self.rt.secondary_down(x, y);
+        self.rt.secondary_up(x, y);
+        self.settle();
+    }
+
+    /// The middle of a row of the middle column.
+    pub fn row_at(&self, name: &str) -> (f32, f32) {
+        let row = self.names().iter().position(|n| n == name).unwrap_or_else(|| panic!("no row {name}"));
+        let [x, y, w, _] = self.rect("current").unwrap();
+        let height = self.rt.state.look.row_height();
+        (x + w / 2.0, y + (row as f32 + 0.5) * height - self.rt.state.current.viewport.offset.get())
+    }
+
+    pub fn message(&self) -> &str {
+        self.rt.state.message.as_ref().map_or("", |m| m.text.as_str())
+    }
+
+    /// Draws until it happens.
+    pub fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(self) {
+            assert!(Instant::now() < deadline, "never happened: {what} (message: {})", self.message());
+            std::thread::sleep(Duration::from_millis(2));
+            self.frame();
+        }
     }
 }
 

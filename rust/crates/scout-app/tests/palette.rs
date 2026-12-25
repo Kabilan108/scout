@@ -116,6 +116,10 @@ fn typed_lines_run_and_rows_that_need_more_ask_for_it() {
     w.press(Key::Enter, Mods::NONE);
     assert!(w.rt.state.prompt.is_none());
     assert_eq!(w.rt.state.options.sort, SortKey::Extension);
+    let beta = w.path("home/beta");
+    w.run(&format!("map gw 'cd {}'", beta.display()));
+    w.keys("gw");
+    assert_eq!(w.rt.state.current.path, beta);
 }
 
 #[test]
@@ -123,7 +127,7 @@ fn a_search_without_a_match_runs_nothing() {
     let mut w = window();
     command(&mut w, "qqxqz");
     assert!(items(&w).is_empty());
-    assert!(w.shows_anywhere("No commands match “qqxqz”"));
+    assert!(w.shows("card", "No commands match “qqxqz”"));
     w.press(Key::Escape, Mods::NONE);
     command(&mut w, "toggle-hidden xyz");
     assert!(items(&w).is_empty());
@@ -195,7 +199,7 @@ fn the_finder_goes_to_what_it_found() {
     let mut w = window();
     w.ctrl('f');
     assert_eq!(items(&w).len(), 7);
-    assert!(w.shows_anywhere("7 of 7 files and folders in ~"));
+    assert!(w.shows("card", "7 of 7 files and folders in ~"));
     w.keys("deep");
     assert_eq!(texts(&w), ["alpha/inner/deep.txt"]);
     w.press(Key::Enter, Mods::NONE);
@@ -209,7 +213,7 @@ fn the_finder_goes_to_what_it_found() {
     w.keys("H");
     w.ctrl('f');
     w.keys("zzz");
-    assert!(w.shows_anywhere("Nothing matches “zzz”"));
+    assert!(w.shows("card", "Nothing matches “zzz”"));
     w.press(Key::Enter, Mods::NONE);
     assert_eq!((w.rt.state.prompt.is_none(), w.rt.state.current.path.clone()), (true, w.path("home")));
 }
@@ -268,17 +272,17 @@ fn open_with_puts_the_apps_that_fit_first() {
     });
     let mut w = with_apps(tree());
     w.keys("Go");
-    assert!(w.shows_anywhere("Open notes.md with") && w.shows_anywhere("3 apps"));
+    assert!(w.shows("card", "Open notes.md with") && w.shows("card", "3 apps"));
     let rows: Vec<_> = items(&w).iter().map(|i| (i.text.as_str(), i.description.as_str(), i.hint.as_str())).collect();
     assert_eq!(
         rows,
         [("Zed", "default", "a.desktop"), ("Writer", "recommended", "b.desktop"), ("Image Viewer", "", "c.desktop")]
     );
     w.keys("e");
-    assert!(w.shows_anywhere("3 of 3"));
+    assert!(w.shows("card", "3 of 3"));
     assert_eq!(texts(&w)[2], "Image Viewer", "a fitting app stays ahead");
     w.keys("xx");
-    assert!(w.shows_anywhere("No applications match “exx”"));
+    assert!(w.shows("card", "No applications match “exx”"));
     w.press(Key::Escape, Mods::NONE);
     // All in one frame, before the apps are read.
     let mut keys: Vec<_> = "owri".chars().map(plain).collect();

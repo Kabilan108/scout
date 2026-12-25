@@ -2,7 +2,7 @@
 //! Qt source: PickerList and Prompt in prompt.cpp, positionOverlays in mainwindow.cpp.
 
 use rune::text::Span;
-use rune::{CaretStyle, Cx, El, KeyEvent, SelectionStyle, Tx, WheelEvent, col, el, rich, row, text_input};
+use rune::{CaretStyle, Cx, El, KeyEvent, PointerPress, SelectionStyle, Tx, WheelEvent, col, el, rich, row, text_input};
 use scout_core::entry::EntryKind;
 use scout_core::theme::Rgb;
 
@@ -18,8 +18,6 @@ pub const FIELD: &str = "prompt-field";
 const MAX_ROWS: usize = 12;
 /// Between the header and a palette.
 const DROP: f32 = 28.0;
-/// Kept free around a card by its shadow, above and below.
-const SHADOW: [f32; 2] = [8.0, 18.0];
 
 fn field(look: &Look, prompt: &Prompt) -> El {
     let p = look.palette();
@@ -30,7 +28,7 @@ fn field(look: &Look, prompt: &Prompt) -> El {
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .px(2.0)
+        .pl(3.0)
         .color(color(p.text))
         .placeholder(prompt.spec.placeholder.clone(), color(p.muted))
         .caret_color(color(p.text))
@@ -62,7 +60,7 @@ pub fn bar(s: &Scout) -> Option<El> {
     if !prompt.spec.hint.is_empty() {
         line = line.child(card::hint(look, &prompt.spec.hint).pl(16.0));
     }
-    Some(col().w_full().child(card::rule(look)).child(line))
+    Some(col().key("prompt-bar").w_full().child(card::rule(look)).child(line))
 }
 
 /// The dimmed window and the card on it.
@@ -85,7 +83,7 @@ pub fn overlay(s: &Scout, cx: &Cx<Scout>) -> Option<[El; 2]> {
         0 => 2,
         n => n.min(MAX_ROWS),
     };
-    let most = bottom - top - 24.0 - SHADOW[0] - SHADOW[1];
+    let most = bottom - top - 24.0 - card::SHADOW_TOP - card::SHADOW_BOTTOM;
     let card_height = (around + rows as f32 * row_height + 4.0).min(most).max(around);
     let visible = (((card_height - around) / row_height) as usize).max(1);
     picker.visible.set(visible);
@@ -93,7 +91,8 @@ pub fn overlay(s: &Scout, cx: &Cx<Scout>) -> Option<[El; 2]> {
     let card_width = (if asking { 580.0_f32 } else { 760.0 }).min(width - 2.0 * card::SIDE);
     let left = ((width - card_width) / 2.0).floor();
     let y = if asking {
-        (top + ((bottom - top - card_height - SHADOW[0] - SHADOW[1]) / 2.0).floor()).max(top) + SHADOW[0]
+        let free = bottom - top - card_height - card::SHADOW_TOP - card::SHADOW_BOTTOM;
+        top + (free / 2.0).floor().max(0.0) + card::SHADOW_TOP
     } else {
         top + DROP
     };
@@ -105,9 +104,13 @@ pub fn overlay(s: &Scout, cx: &Cx<Scout>) -> Option<[El; 2]> {
     let shown = picker.items().iter().enumerate().skip(picker.scroll).take(visible);
     list = list.children(shown.map(|(i, item)| {
         let selected = !picker.inert && i == picker.selected_row();
-        item_row(look, item, selected).key(format!("item-{i}")).on_background_press(move |s: &mut Scout, tx: &mut Tx| {
-            s.picker_pressed(i, tx);
-        })
+        item_row(look, item, selected)
+            .key(format!("item-{i}"))
+            .on_background_press(move |s: &mut Scout, tx: &mut Tx| {
+                s.picker_pressed(i, tx);
+            })
+            .press_on_down()
+            .preserve_focus_on_press(true)
     }));
 
     let mut card = card::frame(look).key("card").w(card_width).h(card_height);
@@ -115,23 +118,26 @@ pub fn overlay(s: &Scout, cx: &Cx<Scout>) -> Option<[El; 2]> {
         let input = row().w_full().h(input_height - 1.0).px(14.0).center_y();
         card = card.child(input.children(label(look, prompt)).child(field(look, prompt))).child(card::rule(look));
     }
-    card = card.child(if titled { card::header(look, &picker.header, &picker.meta, "") } else { el().h(6.0) });
+    card = card.child(if titled {
+        card::header(look, &picker.header, &picker.meta, "").h(header_height - 6.0).mt(2.0).mb(4.0)
+    } else {
+        el().h(6.0)
+    });
     card = card.child(list);
     if !picker.footer.is_empty() {
-        let hint = card::hint(look, &picker.footer).h(footer_height - 5.0).px(card::PADDING).clip_x();
-        card = card.child(card::rule(look)).child(hint);
+        card = card.child(card::footer(look, &picker.footer).mb(1.0));
     }
-    let card = card.absolute(left, y).on_background_press(|_: &mut Scout, _: &mut Tx| {}).on_wheel(
-        |s: &mut Scout, event: WheelEvent, tx: &mut Tx| {
-            s.picker_wheel(&event, tx);
-            true
-        },
-    );
+    let card = card.absolute(left, y).on_wheel(|s: &mut Scout, event: WheelEvent, tx: &mut Tx| {
+        s.picker_wheel(&event, tx);
+        true
+    });
     let scrim = card::scrim(look)
         .key("scrim")
         .h(bottom)
         .absolute(0.0, 0.0)
         .on_background_press(|s: &mut Scout, tx: &mut Tx| s.close_prompt(tx))
+        .press_on_down()
+        .on_secondary_press(|s: &mut Scout, _: PointerPress, tx: &mut Tx| s.close_prompt(tx))
         .on_wheel(|_: &mut Scout, _: WheelEvent, _: &mut Tx| true);
     Some([scrim, card])
 }
@@ -139,7 +145,7 @@ pub fn overlay(s: &Scout, cx: &Cx<Scout>) -> Option<[El; 2]> {
 fn empty_rows(look: &Look, picker: &Picker) -> Vec<El> {
     let p = look.palette();
     let line = |words: &str, c: Rgb| {
-        let words = card::words(look, words, c).grow(1.0).min_w(0.0);
+        let words = card::words(look, words, c).grow(1.0).truncate_middle();
         row().w_full().h(card::row_height(look)).px(card::PADDING - 6.0).center_y().child(words)
     };
     let mut lines = Vec::new();
