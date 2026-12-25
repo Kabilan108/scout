@@ -25,7 +25,9 @@ Tony decides on the first section before the switch. The others are for referenc
 11. **While a preview loads, the last one stays** for 0.15 seconds at most. Then the caption or "reading archive…" shows.
     `J` and `K` do nothing until the new preview is there.
 12. **Going back to a tab shows its files at once**, then lists the folder again.
-13. **Memory:** about 56 to 102 MB for a window, where the Qt build takes 31.
+13. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
+    about 210 MB and the Qt build 65; with 100,000 files 260 and 100. Holding `j` at 120 keys a second takes about half of one
+    core, and the Qt build a twentieth. Both keep up with the keys.
 
 ## Safer with files
 
