@@ -282,7 +282,13 @@ fn a_double_click_and_the_button_choose() {
     let (x, y) = row(&d, "file2.txt");
     d.w.click(x, y);
     d.is_open();
+    d.w.wait(1.0);
     let file = d.home("file2.txt");
+    // Without settling in between, which can take longer than a double click may.
+    d.w.rt.pointer_down(x, y);
+    d.w.frame();
+    d.w.rt.pointer_up(x, y);
+    d.w.frame();
     d.w.click(x, y);
     assert_eq!(d.paths(), [file]);
 
