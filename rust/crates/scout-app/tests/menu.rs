@@ -283,7 +283,7 @@ fn the_menu_fits_any_window() {
         w.rt.set_viewport((width, height), 1.0);
         w.settle();
         let [x, y, columns, rows] = w.rect("current-column").unwrap();
-        for (at_x, at_y) in [(x + 2.0, y + 2.0), (x + columns - 2.0, y + rows - 2.0)] {
+        for (at_x, at_y) in [(x + 4.0, y + 2.0), (x + columns - 4.0, y + rows - 2.0)] {
             w.right_click(at_x, at_y);
             for _ in 0..20 {
                 w.keys("j");

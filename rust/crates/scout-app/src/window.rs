@@ -28,7 +28,7 @@ use crate::prompt::Prompt;
 use crate::properties::Shelf;
 use crate::search::Search;
 use crate::status::Message;
-use crate::ui;
+use crate::ui::{self, splits::Splits};
 
 /// Where the user's things are. Tests point every one at a temporary folder.
 #[derive(Clone, Debug)]
@@ -63,6 +63,7 @@ pub struct Scout {
     pub look: Look,
     pub options: ViewOptions,
     pub show_preview: bool,
+    pub splits: Splits,
     pub line_numbers: bool,
     pub editor: String,
 
@@ -183,6 +184,7 @@ impl Scout {
             look,
             options: ViewOptions::default(),
             show_preview: true,
+            splits: Splits::default(),
             line_numbers: true,
             editor: String::new(),
             parent: Folder::default(),

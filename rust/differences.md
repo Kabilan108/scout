@@ -152,3 +152,5 @@ The same as in the Qt build, and listed here because it can surprise (C1):
   so "photos" becomes `/photos` and fails with "could not create /photos".
 - Copying or cutting text in a prompt drops files cut or copied before, as copying in another program does. The Qt build keeps them.
 - A card's hint that is wider than the card is cut at its edge. In Qt it runs on past it.
+- The parent column has the darker shade the Qt build asks for but only shows after a change of theme: its stylesheet
+  overrides the color when the window opens.
