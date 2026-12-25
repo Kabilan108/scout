@@ -167,6 +167,8 @@ impl Scout {
     }
 
     fn show_tab(&mut self, index: usize, tx: &mut Tx) {
+        // Before the filter goes, or the range would stretch over the rows it hid.
+        self.end_visual(tx);
         self.tabs.active = index;
         let tab = self.tabs.all[index].clone();
         self.back = tab.back;

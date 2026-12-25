@@ -92,6 +92,18 @@ pub fn status(s: &Scout) -> El {
         None => el(),
     };
     bar = bar.child(message.grow(1.0).min_w(0.0).pl(if has_left { 24.0 } else { 0.0 }).pr(12.0));
+    if s.is_visual() {
+        let badge = row()
+            .key("mode")
+            .h(s.look.bar_height() - 7.0)
+            .px(8.0)
+            .mr(16.0)
+            .radius(5.0)
+            .center_y()
+            .fill(color(p.badge_tint(p.base, p.magenta)))
+            .child(text("VISUAL").font(s.look.bold()).color(color(p.magenta)).nowrap());
+        bar = bar.child(badge);
+    }
     let right = s.status_right();
     bar = bar.child(row().gap(16.0).children(right.into_iter().map(|(t, c)| words(t, c))));
     col().w_full().child(rule(s)).child(bar)

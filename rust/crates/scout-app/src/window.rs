@@ -16,6 +16,7 @@ use crate::look::Look;
 use crate::status::{Message, count};
 use crate::tabs::Tabs;
 use crate::ui;
+use crate::visual::Visual;
 
 /// Where the user's things are. Tests point every one at a temporary folder.
 #[derive(Clone, Debug)]
@@ -83,6 +84,9 @@ pub struct Scout {
     /// No window ever showed, so there is no session to save.
     never_opened: bool,
 
+    // Visual mode.
+    pub(crate) visual: Option<Visual>,
+
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     /// Why the window is about to close.
@@ -148,6 +152,7 @@ impl Scout {
             message: None,
             tabs: Tabs::default(),
             never_opened: false,
+            visual: None,
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,

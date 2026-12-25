@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, PhysicalInput, Runtime};
 use scout_app::window::{Places, SIZE, Scout, app};
 
 pub struct Window {
@@ -93,6 +93,41 @@ impl Window {
     pub fn press(&mut self, key: Key, mods: Mods) {
         self.rt.key(KeyEvent { key, mods });
         self.settle();
+    }
+
+    /// Runs a command line as the palette would.
+    pub fn command(&mut self, line: &str) {
+        self.command_now(line);
+        self.settle();
+    }
+
+    /// The same, without drawing afterwards.
+    pub fn command_now(&mut self, line: &str) {
+        self.rt.update(|s, tx| {
+            s.run_line(line, None, tx);
+        });
+    }
+
+    /// Where the element with this key was drawn, below the one keyed `within` if that isn't empty.
+    pub fn rect(&self, within: &str, key: &str) -> Option<[f32; 4]> {
+        let inside = |path: &str| within.is_empty() || path.split('/').any(|part| part == within);
+        let elements = self.rt.elements();
+        elements.into_iter().find(|e| e.key.as_deref() == Some(key) && inside(&e.path)).map(|e| e.rect)
+    }
+
+    pub fn click(&mut self, within: &str, key: &str, mods: Mods) {
+        let [x, y, width, height] = self.rect(within, key).unwrap_or_else(|| panic!("no {key} in {within}"));
+        let (x, y) = (x + width / 2.0, y + height / 2.0);
+        self.rt.physical_input(PhysicalInput::Modifiers(mods));
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.rt.pointer_up(x, y);
+        self.rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+        self.settle();
+    }
+
+    pub fn message(&self) -> &str {
+        self.rt.state.message.as_ref().map_or("", |m| &m.text)
     }
 
     pub fn under_cursor(&self) -> String {

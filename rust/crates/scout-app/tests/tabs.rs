@@ -20,33 +20,8 @@ fn tree() -> tempfile::TempDir {
     root
 }
 
-fn command(w: &mut Window, line: &str) {
-    let line = line.to_owned();
-    w.rt.update(move |s, tx| {
-        s.run_line(&line, None, tx);
-    });
-    w.settle();
-}
-
 fn here(w: &Window) -> PathBuf {
     w.rt.state.current.path.strip_prefix(w.root.path()).unwrap().to_owned()
-}
-
-fn message(w: &Window) -> &str {
-    w.rt.state.message.as_ref().map_or("", |m| &m.text)
-}
-
-fn rect(w: &Window, key: &str) -> Option<[f32; 4]> {
-    w.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
-}
-
-fn click(w: &mut Window, key: &str) {
-    let [x, y, width, height] = rect(w, key).unwrap();
-    let (x, y) = (x + width / 2.0, y + height / 2.0);
-    w.rt.pointer_move(x, y);
-    w.rt.pointer_down(x, y);
-    w.rt.pointer_up(x, y);
-    w.settle();
 }
 
 fn state(w: &tempfile::TempDir) -> StateFile {
@@ -62,16 +37,16 @@ fn close(mut w: Window) -> tempfile::TempDir {
 #[test]
 fn the_strip_shows_even_one_tab_and_takes_clicks() {
     let mut w = Window::open(tree(), "tree");
-    assert!(rect(&w, "tab-1").is_some() && rect(&w, "tab-2").is_none());
+    assert!(w.rect("", "tab-1").is_some() && w.rect("", "tab-2").is_none());
     let alpha = w.path("tree/alpha");
-    command(&mut w, &format!("new-tab {}", alpha.display()));
-    let (first, second) = (rect(&w, "tab-1").unwrap(), rect(&w, "tab-2").unwrap());
+    w.command(&format!("new-tab {}", alpha.display()));
+    let (first, second) = (w.rect("", "tab-1").unwrap(), w.rect("", "tab-2").unwrap());
     assert!(first[0] + first[2] < second[0]);
     assert_eq!(second[0] + second[2], 1200.0 - 8.0);
     assert_eq!(w.rt.state.tab_labels(), ["tree", "alpha"]);
     // A key sequence begun before the click is over.
     w.keys("g");
-    click(&mut w, "tab-1");
+    w.click("", "tab-1", Mods::NONE);
     assert_eq!((w.rt.state.tabs.active(), here(&w)), (0, "tree".into()));
     assert!(!w.rt.state.keys.is_pending());
     w.keys(" ");
@@ -84,7 +59,7 @@ fn tabs_keep_their_own_place() {
     w.keys("G");
     assert_eq!(w.under_cursor(), "notes.md");
     let alpha = w.path("tree/alpha");
-    command(&mut w, &format!("new-tab {}", alpha.display()));
+    w.command(&format!("new-tab {}", alpha.display()));
     assert_eq!((w.rt.state.tabs.count(), w.rt.state.tabs.active(), here(&w)), (2, 1, "tree/alpha".into()));
     w.keys("gt");
     assert_eq!((here(&w), w.under_cursor()), ("tree".into(), "notes.md".into()));
@@ -101,7 +76,7 @@ fn tabs_keep_their_own_place() {
     w.keys("uq");
     assert_eq!((w.rt.state.tabs.count(), w.rt.state.tabs.active(), w.under_cursor()), (3, 1, "notes.md".into()));
     w.keys("uq");
-    assert_eq!(message(&w), "no closed tabs");
+    assert_eq!(w.message(), "no closed tabs");
 }
 
 #[test]
@@ -139,7 +114,7 @@ fn keys_go_around_the_tabs_and_to_one_by_number() {
     w.press(Key::Tab, Mods { shift: true, ..ctrl });
     assert_eq!(w.rt.state.tabs.active(), 2);
     w.press(Key::Command('7'), Mods { alt: true, ..Mods::NONE });
-    assert_eq!((message(&w), w.rt.state.tabs.active()), ("no tab 7", 2));
+    assert_eq!((w.message(), w.rt.state.tabs.active()), ("no tab 7", 2));
 }
 
 #[test]
@@ -147,19 +122,14 @@ fn a_tab_seen_before_shows_its_files_at_once() {
     let mut w = Window::open(tree(), "tree");
     w.keys("j");
     let alpha = w.path("tree/alpha");
-    command(&mut w, &format!("new-tab {}", alpha.display()));
+    w.command(&format!("new-tab {}", alpha.display()));
     w.keys("G");
     // Another tab in the same folder must not take the first one's listing away.
     w.keys("gn");
     fs::write(w.path("tree/new"), "").unwrap();
     for (tab, folder, cursor, rows) in [("1", "tree", "beta", 5), ("2", "tree/alpha", "two.md", 3), ("1", "tree", "beta", 6)] {
         // No frame in between, so these are the first rows drawn.
-        w.rt.update({
-            let line = format!("tab {tab}");
-            move |s, tx| {
-                s.run_line(&line, None, tx);
-            }
-        });
+        w.command_now(&format!("tab {tab}"));
         assert_eq!((here(&w), w.under_cursor(), w.names().len()), (folder.into(), cursor.into(), rows));
         assert_eq!(w.rt.state.parent.at_cursor().map(|e| e.path.clone()), Some(w.path(folder)));
         let listed = if folder == "tree" { 6 } else { 3 };
@@ -175,21 +145,21 @@ fn a_folder_that_is_gone_sends_its_tab_home() {
     fs::remove_dir(w.path("tree/beta")).unwrap();
     w.keys("gt");
     assert_eq!(here(&w), PathBuf::from("home"));
-    assert!(message(&w).starts_with("no such directory: "), "{}", message(&w));
+    assert!(w.message().starts_with("no such directory: "), "{}", w.message());
 
     // A tab that can't open its folder stays where it was opened from.
     w.keys("gt");
     assert_eq!(here(&w), PathBuf::from("tree"));
     let names = w.names();
-    command(&mut w, "new-tab /nowhere/at/all");
-    assert_eq!((w.rt.state.tabs.count(), here(&w), message(&w)), (3, "tree".into(), "no such directory: /nowhere/at/all"));
+    w.command("new-tab /nowhere/at/all");
+    assert_eq!((w.rt.state.tabs.count(), here(&w), w.message()), (3, "tree".into(), "no such directory: /nowhere/at/all"));
     assert_eq!(w.names(), names);
 }
 
 #[test]
 fn switching_clears_the_filter_and_a_new_tab_here_keeps_it() {
     let mut w = Window::open(tree(), "tree");
-    command(&mut w, "filter file");
+    w.command("filter file");
     w.keys("gn");
     assert_eq!(w.names(), ["file2.txt", "file10.txt"]);
     w.keys("gt");
@@ -215,9 +185,9 @@ fn tabs_are_restored_only_without_a_path() {
     let mut w = Window::open_at(root, None);
     assert_eq!((w.rt.state.tabs.count(), w.rt.state.tabs.active()), (2, 1));
     assert_eq!(w.rt.state.current.path, beta);
-    command(&mut w, "tab 1");
+    w.command("tab 1");
     assert_eq!(w.rt.state.current.path, alpha);
-    command(&mut w, &format!("new-tab {}", base.display()));
+    w.command(&format!("new-tab {}", base.display()));
     assert_eq!(w.rt.state.tabs.active(), 1);
     let root = close(w);
     let saved = Session { tabs: vec![alpha.clone(), base, beta.clone()], active: 1 };
@@ -255,12 +225,12 @@ fn more_tabs_than_fit_leave_room_for_the_path() {
     let long = "a folder with a name that is much too long for the strip";
     fs::create_dir(root.path().join("tree").join(long)).unwrap();
     let mut w = Window::open(root, &format!("tree/{long}"));
-    let [_, _, width, _] = rect(&w, "tab-1").unwrap();
+    let [_, _, width, _] = w.rect("", "tab-1").unwrap();
     assert!((140.0..190.0).contains(&width), "{width}");
     for _ in 0..12 {
         w.keys("gn");
     }
-    let (path, strip, last) = (rect(&w, "path").unwrap(), rect(&w, "tabs").unwrap(), rect(&w, "tab-13").unwrap());
+    let (path, strip, last) = (w.rect("", "path").unwrap(), w.rect("", "tabs").unwrap(), w.rect("", "tab-13").unwrap());
     assert!(path[2] >= 60.0 && path[0] + path[2] <= strip[0], "{path:?} {strip:?}");
     assert_eq!(last[0] + last[2], 1200.0 - 8.0, "the last tab is in view");
 }

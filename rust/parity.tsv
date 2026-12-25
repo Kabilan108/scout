@@ -38,8 +38,9 @@ unreadableFolderCopyCleansUp	C1
 dropCopiesIntoFolder	U5	
 tabsKeepTheirOwnPlace	U4	scout-app:tabs_keep_their_own_place
 whichKeySkipsCountsAndFitsSmallWindows	U2	
-visualModeMarksARange	U4	
-visualModeSurvivesRandomUse	U4	
+# The Qt test also right-clicks another row, which ends visual mode with the range it had. U5 adds that with the menu.
+visualModeMarksARange	U4	scout-app:visual_mode_marks_a_range, scout-app:clicks_with_ctrl_shift_or_twice_end_visual_mode
+visualModeSurvivesRandomUse	U4	scout-app:visual_mode_survives_random_use
 undoTrashMoveRenameAndCopy	C1	
 undoDoesNotReplaceANewFile	C1	
 restoreFromTrashFolder	C1	

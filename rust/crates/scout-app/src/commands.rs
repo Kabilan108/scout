@@ -7,6 +7,7 @@ use scout_core::config::{Setting, map_command, parse_option, parse_sort};
 use scout_core::state::StateFile;
 
 use crate::programs::TextOf;
+use crate::visual::keeps_visual;
 use crate::window::Scout;
 
 impl Scout {
@@ -22,6 +23,9 @@ impl Scout {
             self.error(format!("unknown command: {name}"), tx);
             return false;
         };
+        if !keeps_visual(command.id) {
+            self.end_visual(tx);
+        }
         self.run(command.id, &words, count, tx);
         true
     }

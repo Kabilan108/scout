@@ -46,6 +46,7 @@ impl Scout {
             }
             return true;
         }
+        self.end_visual(tx);
         if record && !self.current.path.as_os_str().is_empty() {
             self.back.push(self.current.path.clone());
             self.forward.clear();
@@ -184,6 +185,7 @@ impl Scout {
             self.last_selected.insert(self.current.path.clone(), name);
             self.last_row = self.current.cursor;
         }
+        self.update_visual();
         match under {
             Some(folder) if folder != self.inside.path => {
                 self.inside.open(&folder);
@@ -206,7 +208,7 @@ impl Scout {
     }
 
     /// Sorts and filters every column again after an option changed.
-    pub(crate) fn rearrange(&mut self, tx: &mut Tx) {
+    pub fn rearrange(&mut self, tx: &mut Tx) {
         self.settle(tx);
         let options = self.options;
         for slot in [Slot::Parent, Slot::Current, Slot::Inside] {
