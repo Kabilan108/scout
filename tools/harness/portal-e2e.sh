@@ -45,6 +45,7 @@ FOLDER=$(bytes "$E/files")
 # gdbus hangs up once a call returns, and the portal withdraws the dialogs of a program that has gone. An app stays,
 # so these calls go through a proxy that keeps each connection open.
 socat "UNIX-LISTEN:$E/proxy,fork,ignoreeof" "UNIX-CONNECT:$(sed 's/^unix:path=//; s/,.*//' <<< "$DBUS_SESSION_BUS_ADDRESS")" 8>&- 9<&- &
+PROXY=$!
 until_true 5 test -S "$E/proxy" || fail "the proxy did not start"
 has_window() { swaymsg -t get_tree | grep -q "\"name\": \"$1"; }
 no_window() { ! has_window "$1"; }
@@ -90,6 +91,9 @@ await_change 400
 shot portal-3-show-in-folder
 all_answered() { [ "$(answers "$E/bus.log" | wc -l)" -ge 5 ]; }
 until_true 5 all_answered || fail "not every dialog was answered"
+# The connections it holds have processes of their own.
+pkill -P "$PROXY"
+kill "$PROXY"
 echo "FAILED=$FAILED" > "$E/result"
 EOF
 mark_log
