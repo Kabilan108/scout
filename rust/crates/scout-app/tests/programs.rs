@@ -64,6 +64,8 @@ fn actions_run_on_the_selection() {
     let home = w.path("home");
     let odd = home.join("$(touch pwned) 'a' \"b\".txt");
     fs::write(&odd, "").unwrap();
+    // Or its row could come in under a click meant for another.
+    w.until("the new file shows", |w| w.names().len() == 4);
     let seen = w.path("seen");
     let show = format!("pwd > '{0}'; printf '%s\\n' \"$@\" >> '{0}'\n", seen.display());
     let show = script(&w, "show", &show);

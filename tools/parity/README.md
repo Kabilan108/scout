@@ -204,4 +204,5 @@ other. It doesn't compare owners, extended attributes, access, change and birth
 times, or sparseness: a file with holes equals one full of zeros. With
 `--since-a SECONDS --since-b SECONDS`, times between then and now count as
 "during the run" and equal each other. So do the dates in trash info files, read
-as UTC, and any other date there is a difference even if both sides have it.
+as UTC, and any other date there is a difference even if both sides have it. Info
+files may be 0644 in A and 0600 in B.

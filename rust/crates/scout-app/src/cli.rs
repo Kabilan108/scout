@@ -86,7 +86,7 @@ pub fn main(arguments: Vec<OsString>) -> u8 {
         Command::Help => print!("{USAGE}"),
         Command::Version => println!("scout {}", logging::version()),
         Command::CheckConfig(path) => return check_config(path.as_deref()),
-        Command::Report => println!("{}", debug_report(&platform())),
+        Command::Report => print!("{}", debug_report(&platform())),
         Command::Service | Command::Window { .. } => {
             start_log(&command, &arguments);
             if let Err(e) = prepared {

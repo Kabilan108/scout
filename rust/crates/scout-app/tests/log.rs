@@ -44,7 +44,7 @@ fn errors_tasks_and_closes_are_logged() {
     w.run("quit");
     let root = closed(w);
     logged("window closed by quit (command)");
-    closed(Window::open(root, "home"));
+    let _root = closed(Window::open(root, "home"));
     logged("window closed by the window manager");
     logging::close();
 }

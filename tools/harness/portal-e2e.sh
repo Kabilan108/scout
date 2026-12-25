@@ -42,10 +42,14 @@ until_true 5 test -s "$E/bus.log" || fail "dbus-monitor did not start"
 # Portal paths are byte strings ("ay"); a bare b'...' in gdbus loses all but two bytes.
 bytes() { printf '%s\0' "$1" | od -An -tx1 -v | tr -s ' \n' ' ' | sed 's/^ //; s/ $//; s/ /, 0x/g; s/^/[byte 0x/; s/$/]/'; }
 FOLDER=$(bytes "$E/files")
+# gdbus hangs up once a call returns, and the portal withdraws the dialogs of a program that has gone. An app stays,
+# so these calls go through a proxy that keeps each connection open.
+socat "UNIX-LISTEN:$E/proxy,fork,ignoreeof" "UNIX-CONNECT:$(sed 's/^unix:path=//; s/,.*//' <<< "$DBUS_SESSION_BUS_ADDRESS")" 8>&- 9<&- &
+until_true 5 test -S "$E/proxy" || fail "the proxy did not start"
 has_window() { swaymsg -t get_tree | grep -q "\"name\": \"$1"; }
 no_window() { ! has_window "$1"; }
 open_dialog() { # METHOD TITLE OPTIONS
-    gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=$E/proxy gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop \
         -m "org.freedesktop.portal.FileChooser.$1" "" "$2" "$3" > /dev/null
     until_true 12 has_window "$2" || fail "no window titled $2"
     await_change 400

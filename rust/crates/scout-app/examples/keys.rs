@@ -42,8 +42,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let launched = record_launches();
 
     let app = app(Places::of_user(), start.as_deref());
-    let mut player =
-        Player { rt: app.headless_runtime((WIDTH, 600.0), Env { system_dark: true, scale: 1.0 }), launched, at: Instant::now() };
+    let mut player = Player {
+        rt: app.headless_runtime((WIDTH, 600.0), Env { system_dark: true, scale: 1.0 }),
+        launched,
+        at: Instant::now(),
+        closed: false,
+    };
     player.rt.use_clipboard(&rune::clipboard::memory());
     player.rt.window_focus(true);
     player.frame();
@@ -55,9 +59,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         player.play(step)?;
         player.print()?;
     }
-    if player.rt.state.closing.is_none() {
-        player.rt.update(|s, tx| s.on_close(tx));
-    }
+    player.close();
     Ok(())
 }
 
@@ -94,6 +96,7 @@ struct Player {
     rt: Runtime<Scout>,
     launched: Launched,
     at: Instant,
+    closed: bool,
 }
 
 impl Player {
@@ -103,6 +106,14 @@ impl Player {
         // How long a message shows is not part of the comparison.
         self.rt.state.keep_message();
         self.rt.frame(passed.max(0.001));
+    }
+
+    /// What Rune does once a window has asked to be closed, or the window manager has.
+    fn close(&mut self) {
+        if !self.closed {
+            self.closed = true;
+            self.rt.update(|s, tx| s.on_close(tx));
+        }
     }
 
     fn play(&mut self, step: &Value) -> Result<(), Box<dyn Error>> {
@@ -125,11 +136,14 @@ impl Player {
             std::fs::write(done, "0")?;
         }
         for token in parse_sequence(step["keys"].as_str().unwrap_or_default()) {
-            if self.rt.state.closing.is_some() {
+            if self.closed {
                 return Err("a key after the window closed".into());
             }
             self.rt.key(event(&token).ok_or_else(|| format!("unknown key {token}"))?);
             self.frame();
+            if self.rt.state.closing.is_some() {
+                self.close();
+            }
         }
         Ok(())
     }
@@ -142,7 +156,7 @@ impl Player {
             std::thread::sleep(Duration::from_millis(5));
             self.frame();
             let now = self.state();
-            let busy = self.rt.state.closing.is_none().then(|| self.rt.state.busy_with()).flatten();
+            let busy = self.rt.state.busy_with().filter(|_| !self.closed);
             if now != last || busy.is_some() {
                 still = Instant::now();
                 last = now;
@@ -198,7 +212,7 @@ impl Player {
 
     fn mode(&self) -> String {
         let s = &self.rt.state;
-        if s.closing.is_some() {
+        if self.closed {
             return "closed".into();
         }
         if s.menu.open.is_some() {
@@ -231,6 +245,7 @@ impl Player {
         let s = &self.rt.state;
         let field = self.rt.presented_focus_key();
         match () {
+            () if self.closed => "nowhere",
             () if s.menu.open.is_some() => "menu",
             () if s.prompt.as_ref().is_some_and(|p| p.style() == Style::Confirm) => "prompt",
             () if field.is_some() => "prompt",
@@ -253,9 +268,9 @@ impl Player {
     fn preview(&self) -> Value {
         let s = &self.rt.state;
         let nothing = json!({
-            "shown": s.show_preview, "kind": null, "name": null, "page": null, "pages": null, "line": null, "text": null,
+            "shown": s.show_preview && !self.closed, "kind": null, "name": null, "page": null, "pages": null, "line": null, "text": null,
         });
-        if !s.show_preview {
+        if !s.show_preview || self.closed {
             return nothing;
         }
         let mut out = nothing;

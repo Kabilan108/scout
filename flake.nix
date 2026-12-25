@@ -61,6 +61,7 @@
             (lib.getBin glib)
             grim
             poppler-utils
+            socat
             sway
             wtype
           ];
