@@ -144,3 +144,4 @@ The same as in the Qt build, and listed here because it can surprise (C1):
 - `A` puts the cursor before the "/" that makes it a folder, so typing a name creates that folder here. The Qt build puts it after,
   so "photos" becomes `/photos` and fails with "could not create /photos".
 - Copying or cutting text in a prompt drops files cut or copied before, as copying in another program does. The Qt build keeps them.
+- A card's hint that is wider than the card is cut at its edge. In Qt it runs on past it.
