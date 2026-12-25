@@ -1,6 +1,6 @@
 //! The cards over the window, and what is behind them. Qt source: positionOverlays in mainwindow.cpp.
 
-use rune::{Cx, El, PointerButton, PointerEvent, PointerPress, Tx, el};
+use rune::{Cx, El, PointerButton, PointerEvent, Tx, el};
 
 use super::card::{self, Room};
 use super::{failure, keysheet, tasks, whichkey};
@@ -26,7 +26,7 @@ pub fn cards(s: &Scout, cx: &Cx<Scout>) -> Vec<El> {
         );
     }
     if s.overlays.which_key {
-        cards.push(whichkey::card(&s.look, &s.keys, room));
+        cards.extend(whichkey::card(&s.look, &s.keys, room));
     }
     cards.extend(s.overlays.open.map(|overlay| match overlay {
         Overlay::Tasks => tasks::card(&s.look, &s.overlays.tasks, s.overlays.selected_task(), room),
@@ -36,12 +36,6 @@ pub fn cards(s: &Scout, cx: &Cx<Scout>) -> Vec<El> {
 }
 
 fn scrim(s: &Scout, room: Room) -> El {
-    card::scrim(&s.look)
-        .key("scrim")
-        .absolute(0.0, 0.0)
-        .w(room.width)
-        .h(room.bottom)
-        .on_background_press(|s: &mut Scout, tx: &mut Tx| s.close_overlay(tx))
-        .press_on_down()
-        .on_secondary_press(|s: &mut Scout, _: PointerPress, tx: &mut Tx| s.close_overlay(tx))
+    let scrim = card::scrim(&s.look).key("scrim").absolute(0.0, 0.0).w(room.width).h(room.bottom.max(0.0));
+    card::on_any_button(scrim, |s, tx| s.close_overlay(tx))
 }

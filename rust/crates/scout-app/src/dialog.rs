@@ -51,7 +51,9 @@ impl Dialog {
         let filter = request.filters.len().checked_sub(1).map(|last| request.current_filter.unwrap_or(0).min(last));
         let choices = request.choices.iter().map(|choice| match choice.options.first() {
             None => (choice.selected == "true").to_string(),
-            Some((first, _)) => choice.options.iter().map(|(id, _)| id).find(|id| **id == choice.selected).unwrap_or(first).clone(),
+            Some((first, _)) => {
+                choice.options.iter().map(|(id, _)| id).find(|id| **id == choice.selected).unwrap_or(first).clone()
+            }
         });
         Self { filter, choices: choices.collect(), request, reply: Some(reply), name: None, naming: false, list: None }
     }
@@ -336,12 +338,17 @@ impl Scout {
         tx.blur();
     }
 
+    pub(crate) fn name_pressed(&mut self) {
+        if let Some(dialog) = &mut self.dialog {
+            dialog.naming = true;
+        }
+    }
+
     pub(crate) fn name_focus_changed(&mut self, focused: bool, tx: &mut Tx) {
-        if focused {
-            if let Some(dialog) = self.dialog.as_mut().filter(|_| self.prompt.is_none()) {
-                dialog.naming = true;
-            }
-        } else if self.naming() {
+        if focused && !self.naming() {
+            // Rune gives the focus back when a prompt closes; the keys belong to the files then.
+            tx.blur();
+        } else if !focused && self.naming() {
             // A click on a row or a button leaves the keys where they were, as in Qt.
             tx.focus(NAME, false);
         }
@@ -359,6 +366,11 @@ impl Scout {
         }
         if dialog.list.is_some() {
             self.list_key(event, tx);
+            return true;
+        }
+        // Leaving needs no listing, which may never come.
+        if event.key == Key::Escape && !self.naming() && self.typed_ahead.is_empty() && self.keys_wait(tx.clock()) {
+            self.handle_key(event, tx);
             return true;
         }
         let plain_tab = event.key == Key::Tab && !event.mods.ctrl && !event.mods.alt;

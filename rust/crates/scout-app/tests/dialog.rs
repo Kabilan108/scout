@@ -306,7 +306,8 @@ fn file_types_go_around() {
 }
 
 fn choices() -> Vec<Choice> {
-    let options = [("utf8", "Unicode"), ("l1", "Latin 1"), ("l2", "Latin 2")].map(|(id, label)| (id.into(), label.into())).to_vec();
+    let options =
+        [("utf8", "Unicode"), ("l1", "Latin 1"), ("l2", "Latin 2")].map(|(id, label)| (id.into(), label.into())).to_vec();
     let list = |id: &str, selected: &str| Choice {
         id: id.into(),
         label: "Encoding".into(),
@@ -456,7 +457,8 @@ fn keys_in_one_frame_land_where_the_user_meant_them() {
 
     let mut d = ask(save("x"));
     let new = d.home("alpha/new.md");
-    let keys = [vec![(Key::Command('a'), CTRL)], text("alpha"), vec![(Key::Enter, NONE), (Key::Command('a'), CTRL)], text("new.md")];
+    let keys =
+        [vec![(Key::Command('a'), CTRL)], text("alpha"), vec![(Key::Enter, NONE), (Key::Command('a'), CTRL)], text("new.md")];
     d.w.burst(&keys.concat());
     assert_eq!(d.typed(), "new.md");
     d.enter();
@@ -487,7 +489,11 @@ fn keys_typed_before_the_first_frame_count() {
 #[test]
 fn names_with_folders_in_them() {
     let mut d = ask(save("report.txt"));
-    let steps = [("  ", "type a file name"), ("nope/x", "no such folder: ~/nope"), ("../../../../../../../../../../nope/x", "no such folder: /nope")];
+    let steps = [
+        ("  ", "type a file name"),
+        ("nope/x", "no such folder: ~/nope"),
+        ("../../../../../../../../../../nope/x", "no such folder: /nope"),
+    ];
     for (name, problem) in steps {
         d.retype(name);
         d.enter();
@@ -629,7 +635,9 @@ fn everything_fits_in_a_small_window() {
         for width in [480.0, 640.0, 1200.0] {
             d.w.resize(width, 400.0);
             let mut at = 0.0;
-            for key in ["dialog-name-box", "dialog-filter", "dialog-choice-0", "dialog-choice-3", "dialog-cancel", "dialog-accept"] {
+            for key in
+                ["dialog-name-box", "dialog-filter", "dialog-choice-0", "dialog-choice-3", "dialog-cancel", "dialog-accept"]
+            {
                 let Some([x, _, w, _]) = d.w.rect(key) else { continue };
                 assert!(x >= at && x + w <= width, "{key} at {x}, {w} wide, in a window of {width}");
                 at = x + w;
@@ -666,6 +674,19 @@ fn a_list_too_long_for_the_window_scrolls() {
 fn the_buttons_are_readable() {
     for p in [Palette::mocha(), Palette::latte()] {
         assert!(contrast(p.crust, p.accent) >= 4.5, "{}", p.name);
-        assert!(contrast(p.text, p.overlay) >= 4.5, "{} under the pointer", p.name);
+        assert!(contrast(p.text, p.surface) >= 4.5, "{}", p.name);
     }
+}
+
+#[test]
+fn escape_does_not_wait_for_a_listing() {
+    let mut d = ask(ChooserRequest::default());
+    d.w.rt.update(|s, tx| {
+        s.current.loaded = false;
+        tx.instant();
+    });
+    d.w.rt.key(rune::KeyEvent { key: Key::Escape, mods: NONE });
+    d.w.frame();
+    assert!(!d.w.rt.state.current.loaded);
+    assert_eq!(d.answers.try_recv(), Ok(Answer::Cancelled));
 }

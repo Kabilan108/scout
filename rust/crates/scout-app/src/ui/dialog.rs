@@ -1,8 +1,8 @@
 //! The bar of a file dialog, under the columns. Owner: U6. Qt source: ChooserBar in chooser.cpp.
 
 use rune::{
-    Align, CaretStyle, Cursor, Cx, El, KeyEvent, PointerPress, ScrollSpec, SelectionStyle, Shape, Side, Tx, WheelEvent, canvas, col, el,
-    row, text_input,
+    Align, CaretStyle, Cursor, Cx, El, InputPress, KeyEvent, PointerPress, ScrollSpec, SelectionStyle, Shape, Side, Tx,
+    WheelEvent, canvas, col, el, row, text_input,
 };
 use scout_core::chooser;
 use scout_core::theme::{Palette, Rgb, mix};
@@ -44,7 +44,7 @@ pub fn bar(s: &Scout) -> Option<El> {
     let hint = card::words(look, hint, p.subtext).key("dialog-hint").min_w(0.0).shrink_by(FIRST).truncate();
     line = match &dialog.name {
         Some(name) => {
-            let label = card::words(look, "Name", p.text).pl(16.0);
+            let label = card::words(look, "Name", p.text).pl(16.0).min_w(16.0).shrink();
             line.child(hint).child(label).child(name_field(look, dialog, name))
         }
         None => line.child(hint.grow(1.0)),
@@ -63,7 +63,12 @@ pub fn bar(s: &Scout) -> Option<El> {
         }
     }
     let cancel = button(look, "Cancel", false).key("dialog-cancel").on_press(|s: &mut Scout, tx: &mut Tx| s.cancel_dialog(tx));
-    let accept = button(look, &accept, true).key("dialog-accept").on_press(|s: &mut Scout, tx: &mut Tx| s.accept(false, tx));
+    let accept_width = card::width(look, &accept) + 28.0;
+    let accept = button(look, &accept, true)
+        .key("dialog-accept")
+        .min_w(accept_width.min(100.0))
+        .shrink()
+        .on_press(|s: &mut Scout, tx: &mut Tx| s.accept(false, tx));
     Some(line.child(cancel).child(accept))
 }
 
@@ -84,12 +89,16 @@ fn name_field(look: &Look, dialog: &Dialog, name: &rune::TextEdit) -> El {
         .selection_style(SelectionStyle::new(color(p.accent)).ink(color(p.base)))
         .on_edit_opt(|s: &mut Scout| s.dialog.as_mut().and_then(|d| d.name.as_mut()))
         .on_input_key(|s: &mut Scout, event: &KeyEvent, tx: &mut Tx| s.name_key(event, tx))
+        .on_input_press(|s: &mut Scout, _: &InputPress, _: &mut Tx| {
+            s.name_pressed();
+            false
+        })
         .on_focus_change(|s: &mut Scout, focused, tx: &mut Tx| s.name_focus_changed(focused, tx));
     let edge = if dialog.has_keys() { p.accent } else { p.overlay };
     row()
         .key("dialog-name-box")
         .grow(1.0)
-        .min_w(80.0)
+        .min_w(if dialog.request.choices.is_empty() { 140.0 } else { 80.0 })
         .h(look.line_height() + 10.0)
         .px(9.0)
         .center_y()
@@ -107,8 +116,6 @@ fn button(look: &Look, label: &str, accepts: bool) -> El {
         .h(look.line_height() + 8.0)
         .px(14.0)
         .center_y()
-        .min_w(60.0)
-        .shrink()
         .fill(color(bg))
         .hover_fill(color(hover))
         .radius(RADIUS)
@@ -119,7 +126,7 @@ fn button(look: &Look, label: &str, accepts: bool) -> El {
         .child(words.min_w(0.0).shrink().truncate_middle())
 }
 
-/// A little nearer to white. Qt source: QColor::lighter(115), which the eye can't tell from this.
+/// Under the pointer. Qt source: QColor::lighter(115), which looks nearly the same.
 fn lighter(c: Rgb) -> Rgb {
     mix(c, Rgb::WHITE, 0.15)
 }
@@ -138,7 +145,6 @@ fn drop_down(look: &Look, dialog: &Dialog, picks: Picks) -> El {
         .px(LIST_PADDING)
         .center_y()
         .fill(color(p.surface))
-        .hover_fill(color(p.overlay))
         .border(1.0, color(p.overlay))
         .radius(2.0)
         .role("combobox")

@@ -137,6 +137,8 @@ pub struct Overlays {
     pub tasks: Vec<TaskRow>,
     pub task_hooks: TaskHooks,
     selected_task: usize,
+    /// Keys that waited for a listing run together and share one redraw.
+    pub(crate) running_together: bool,
     tasks_read: f64,
     which_key_timer: Timer,
     pub(crate) ambiguity_timer: Timer,
@@ -153,6 +155,7 @@ impl Default for Overlays {
             tasks: Vec::new(),
             task_hooks: TaskHooks::default(),
             selected_task: 0,
+            running_together: false,
             tasks_read: 0.0,
             which_key_timer: Timer::new(20),
             ambiguity_timer: Timer::new(21),
@@ -190,8 +193,9 @@ impl Scout {
     }
 
     fn open_overlay(&mut self, overlay: Overlay, tx: &mut Tx) {
-        tx.instant();
-        self.hide_which_key(tx);
+        // A binding that still waits must not run behind the card.
+        self.cancel_pending_keys(tx);
+        self.close_overlay(tx);
         self.overlays.open = Some(overlay);
     }
 
@@ -231,8 +235,7 @@ impl Scout {
     pub(crate) fn poll_overlays(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
         if self.overlays.which_key_timer.fired(now) {
-            self.show_which_key(tx);
-            changed = true;
+            changed |= self.show_which_key(tx);
         }
         if self.overlays.ambiguity_timer.fired(now) {
             self.flush_keys(tx);
@@ -241,58 +244,65 @@ impl Scout {
         if self.overlays.tasks_timer.fired(now) {
             changed |= self.read_tasks(now);
         }
+        if changed {
+            tx.instant();
+        }
         changed
     }
 
     /// After a key that waits for more keys.
     pub(crate) fn await_more_keys(&mut self, tx: &mut Tx) {
+        tx.instant();
         if self.keys.has_ambiguous_exact() {
             self.overlays.ambiguity_timer.start(AMBIGUITY_DELAY, tx);
         }
         // A bare count ("12") would list every binding; the status bar shows it instead.
         if self.overlays.which_key {
             self.show_which_key(tx);
-        } else if !self.keys.pending_keys().is_empty() {
+        } else if self.has_continuations() {
             self.overlays.which_key_timer.start(WHICH_KEY_DELAY, tx);
         }
     }
 
-    fn show_which_key(&mut self, tx: &mut Tx) {
+    fn has_continuations(&self) -> bool {
+        !self.keys.pending_keys().is_empty() && !self.keys.continuations().is_empty()
+    }
+
+    /// Hides it when nothing can follow. True when it came or went.
+    fn show_which_key(&mut self, tx: &mut Tx) -> bool {
         tx.instant();
-        self.overlays.which_key = !self.keys.pending_keys().is_empty();
+        let show = self.has_continuations();
+        std::mem::replace(&mut self.overlays.which_key, show) != show
     }
 
     pub(crate) fn hide_which_key(&mut self, tx: &mut Tx) {
         self.overlays.which_key_timer.stop(tx);
-        if std::mem::take(&mut self.overlays.which_key) {
-            tx.instant();
-        }
+        self.overlays.which_key = false;
     }
 
     /// Drops a half-typed sequence.
     pub(crate) fn cancel_pending_keys(&mut self, tx: &mut Tx) {
+        tx.instant();
         self.keys.reset();
         self.overlays.ambiguity_timer.stop(tx);
         self.hide_which_key(tx);
     }
 
     pub(crate) fn on_focus(&mut self, focused: bool, tx: &mut Tx) {
-        if !focused {
+        if !focused && self.keys.is_pending() {
             self.cancel_pending_keys(tx);
+        } else {
+            tx.live_only();
         }
     }
 
-    pub(crate) fn handle_overlay_key(&mut self, overlay: Overlay, token: &str, tx: &mut Tx) {
+    /// False when the view stays as it is.
+    pub(crate) fn handle_overlay_key(&mut self, overlay: Overlay, token: &str, tx: &mut Tx) -> bool {
         tx.instant();
         match (overlay, token) {
             (_, "<Esc>" | "q") | (Overlay::Tasks, "w") => self.close_overlay(tx),
-            (Overlay::Tasks, "j" | "<Down>") => {
-                let last = self.overlays.tasks.len().saturating_sub(1);
-                self.overlays.selected_task = (self.overlays.selected_task() + 1).min(last);
-            }
-            (Overlay::Tasks, "k" | "<Up>") => {
-                self.overlays.selected_task = self.overlays.selected_task().saturating_sub(1);
-            }
+            (Overlay::Tasks, "j" | "<Down>") => return self.select_task(self.overlays.selected_task() + 1),
+            (Overlay::Tasks, "k" | "<Up>") => return self.select_task(self.overlays.selected_task().saturating_sub(1)),
             (Overlay::Tasks, "x") => {
                 if let Some(id) = self.overlays.tasks.get(self.overlays.selected_task()).map(|t| t.id) {
                     (self.overlays.task_hooks.cancel.clone())(self, id, tx);
@@ -303,12 +313,20 @@ impl Scout {
                 (self.overlays.task_hooks.clear_finished.clone())(self, tx);
                 self.read_tasks(tx.clock());
             }
-            (Overlay::KeyMap, "j" | "<Down>") => self.scroll_sheet(1.0, tx),
-            (Overlay::KeyMap, "k" | "<Up>") => self.scroll_sheet(-1.0, tx),
-            (Overlay::KeyMap, "<C-d>" | "<PageDown>" | "<Space>") => self.scroll_sheet(self.sheet_page(), tx),
-            (Overlay::KeyMap, "<C-u>" | "<PageUp>") => self.scroll_sheet(-self.sheet_page(), tx),
-            _ => {}
+            (Overlay::KeyMap, "j" | "<Down>") => return self.scroll_sheet(1.0, tx),
+            (Overlay::KeyMap, "k" | "<Up>") => return self.scroll_sheet(-1.0, tx),
+            (Overlay::KeyMap, "<C-d>" | "<PageDown>" | "<Space>") => return self.scroll_sheet(self.sheet_page(), tx),
+            (Overlay::KeyMap, "<C-u>" | "<PageUp>") => return self.scroll_sheet(-self.sheet_page(), tx),
+            _ => return false,
         }
+        true
+    }
+
+    fn select_task(&mut self, row: usize) -> bool {
+        let before = self.overlays.selected_task();
+        self.overlays.selected_task = row;
+        self.overlays.selected_task = self.overlays.selected_task();
+        self.overlays.selected_task != before
     }
 
     /// A little less than the sheet's height, in rows.
@@ -319,11 +337,13 @@ impl Scout {
         })
     }
 
-    fn scroll_sheet(&mut self, rows: f32, tx: &mut Tx) {
+    /// True until the sheet was drawn: only then can it scroll without a new view.
+    fn scroll_sheet(&mut self, rows: f32, tx: &mut Tx) -> bool {
         let sheet = &self.overlays.sheet;
         let end = sheet.seen.get().map_or(f32::INFINITY, |at| at.max[1]);
         let to = (sheet.offset.get() + rows * card::row_height(&self.look)).clamp(0.0, end.max(0.0));
         sheet.offset.set(to);
-        tx.scroll_to_instant(keysheet::SCROLLER, 0.0, to);
+        tx.scroll_to_y(keysheet::SCROLLER, to);
+        sheet.seen.get().is_none()
     }
 }

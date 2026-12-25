@@ -17,7 +17,6 @@ pub mod programs;
 pub mod prompt;
 pub mod properties;
 pub mod rename;
-pub mod scheme;
 pub mod search;
 pub mod service;
 pub mod status;

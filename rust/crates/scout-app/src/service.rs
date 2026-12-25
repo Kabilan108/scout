@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use rune::{App, AppHandle, AppSpec, CpuFirst, TransientParent, Tx, WindowSpec, col};
 use scout_core::chooser::ChooserRequest;
-use scout_core::logging::{self, Level};
 use scout_core::launcher;
+use scout_core::logging::{self, Level};
 use scout_service::{Reply, Show, Windows};
 
 use crate::dialog::dialog_app;
-use crate::scheme;
+use crate::look::watch_desktop;
 use crate::window::{Places, Scout, app_with};
 
 /// As long as the Qt service stays without a window.
@@ -151,7 +151,7 @@ impl Service {
     fn open(&mut self, app: App<Scout>, number: u64, activation_token: String) -> bool {
         let handle = app.handle();
         if let Some(dark) = self.dark {
-            handle.update_if(move |s, _| s.set_system_dark(dark));
+            handle.update_if(move |s, tx| s.recolor(tx, |look| look.system_dark = Some(dark)));
         }
         self.windows.insert(number, handle);
         // Opening and closing GPU windows leaks about 5 MiB each time in the driver.
@@ -164,7 +164,7 @@ impl Service {
     pub fn set_system_dark(&mut self, dark: bool) {
         self.dark = Some(dark);
         for window in self.windows.values() {
-            window.update_if(move |s, _| s.set_system_dark(dark));
+            window.update_if(move |s, tx| s.recolor(tx, |look| look.system_dark = Some(dark)));
         }
     }
 }
@@ -188,9 +188,11 @@ fn on_screen(opening: Opening) {
 
 /// Runs the service and returns the program's exit status.
 pub fn run(places: Places) -> u8 {
+    // Otherwise the process ends inside `try_run`, before the last answers are out.
+    rune::orderly_exit();
     let (app, desk, status) = app(places, Box::new(on_screen));
     let service = app.handle();
-    let _scheme = scheme::follow({
+    let _colors = watch_desktop({
         let service = service.clone();
         move |dark| {
             service.update_if(move |s: &mut Service, _| {

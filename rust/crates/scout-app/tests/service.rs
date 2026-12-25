@@ -127,7 +127,10 @@ impl Desktop {
             let options = HashMap::from([("current_folder", Value::from(folder)), ("current_name", Value::from("a.md"))]);
             let body = (ObjectPath::try_from(handle).unwrap(), "app", "", title, options);
             let chooser = "org.freedesktop.impl.portal.FileChooser";
-            client.call_method(Some(PORTAL), "/org/freedesktop/portal/desktop", Some(chooser), method, &body)?.body().deserialize()
+            client
+                .call_method(Some(PORTAL), "/org/freedesktop/portal/desktop", Some(chooser), method, &body)?
+                .body()
+                .deserialize()
         })
     }
 

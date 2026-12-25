@@ -120,10 +120,11 @@ pub struct Scout {
     /// A command to run once the current folder is listed.
     pub(crate) when_listed: Option<&'static str>,
     /// Tells the service that this window is still there.
-    pub(crate) ticket: Option<Ticket>,
+    _ticket: Option<Ticket>,
 
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
+    _stylix_watcher: Option<FolderWatcher>,
     pub(crate) closing: Option<String>,
 }
 
@@ -152,11 +153,8 @@ pub(crate) fn app_with(
     let app = App::new(spec).app_id("scout");
     let handle = app.handle();
     handle.update(begin);
-    let state = Scout { in_chooser: dialog.is_some(), dialog, ticket, ..Scout::new(places, handle) };
-    app.with_state(state)
-        .on_open_failed(Scout::open_failed)
-        .on_close(Scout::on_close)
-        .on_focus(Scout::on_focus)
+    let state = Scout { in_chooser: dialog.is_some(), dialog, _ticket: ticket, ..Scout::new(places, handle) };
+    app.with_state(state).on_open_failed(Scout::open_failed).on_close(Scout::on_close).on_focus(Scout::on_focus)
 }
 
 pub fn default_keymap(downloads: &Path) -> KeyMap {
@@ -176,6 +174,11 @@ impl Scout {
         let undo_stack = UndoStack::with_trash(places.trash.clone());
         let changed = handle.clone();
         let watcher = FolderWatcher::new(move |folders| changed.update_if(move |s, _| s.folders_changed(&folders)));
+        let recolored = handle.clone();
+        let stylix_watcher = FolderWatcher::new(move |_| recolored.update_if(Self::stylix_changed)).ok();
+        if let (Some(watcher), Some(folder)) = (&stylix_watcher, places.stylix.parent()) {
+            watcher.watch(&[folder.to_owned()]);
+        }
         Self {
             places,
             look,
@@ -215,9 +218,10 @@ impl Scout {
             in_chooser: false,
             dialog: None,
             when_listed: None,
-            ticket: None,
+            _ticket: None,
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
+            _stylix_watcher: stylix_watcher,
             closing: None,
         }
     }

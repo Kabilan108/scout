@@ -4,11 +4,13 @@ use std::cell::Cell;
 
 use rune::text::{LineHeightMode, RichLayoutOptions, measure_line_metrics_with};
 use rune::{
-    Color,
+    AppHandle, Color, DesktopSettingWatch, Tx,
     tok::{Family, TextStyle},
 };
 use scout_core::state::Zoom;
 use scout_core::theme::{self, Palette, Rgb, ThemeMode};
+
+use crate::window::Scout;
 
 /// What Qt gives a desktop that asks for nothing else.
 pub const DEFAULT_POINTS: f64 = 9.0;
@@ -27,6 +29,37 @@ pub struct Look {
 pub fn color(c: Rgb) -> Color {
     let [r, g, b] = c.bytes();
     Color::srgb(u32::from_be_bytes([0, r, g, b]))
+}
+
+/// Follows the desktop's light or dark setting while the returned watch lives. Asks on the session bus, so tests leave it out.
+pub fn follow_desktop(window: AppHandle<Scout>) -> DesktopSettingWatch {
+    watch_desktop(move |dark| window.update_if(move |s, tx| s.recolor(tx, |look| look.system_dark = Some(dark))))
+}
+
+/// Calls `on_change` on a thread of its own with whether the desktop is dark, now and with every change. Never
+/// waits for D-Bus: xdg-desktop-portal may be waiting for this process.
+pub fn watch_desktop(mut on_change: impl FnMut(bool) + Send + 'static) -> DesktopSettingWatch {
+    rune::desktop_setting("org.freedesktop.appearance", "color-scheme", move |scheme| {
+        const LIGHT: i64 = 2;
+        on_change(scheme.as_i64() != Some(LIGHT));
+    })
+}
+
+impl Scout {
+    /// Reads stylix' colors again, after its folder changed.
+    pub(crate) fn stylix_changed(&mut self, tx: &mut Tx) -> bool {
+        let stylix = std::fs::read_to_string(&self.places.stylix).ok();
+        self.recolor(tx, |look| look.stylix = stylix)
+    }
+
+    /// True when the colors are others now.
+    pub(crate) fn recolor(&mut self, tx: &mut Tx, change: impl FnOnce(&mut Look)) -> bool {
+        let before = self.look.palette.clone();
+        change(&mut self.look);
+        self.look.refresh();
+        tx.instant();
+        self.look.palette != before
+    }
 }
 
 impl Look {

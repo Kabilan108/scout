@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use scout_core::{config, launcher, logging, report};
 
+use crate::look::follow_desktop;
+use crate::service;
 use crate::window::{Places, app, default_keymap};
-use crate::{scheme, service};
 
 const USAGE: &str = "\
 Usage: scout [options] path
@@ -108,10 +109,9 @@ fn window(path: Option<PathBuf>, config: bool) -> u8 {
         places.config = None;
     }
     let start = path.unwrap_or_else(|| ".".into());
-    let app = app(places, &start).args([]);
-    let window = app.handle();
-    let _scheme = scheme::follow(move |dark| window.update_if(move |s, _| s.set_system_dark(dark)));
-    match app.try_run() {
+    let app = app(places, &start);
+    let _colors = follow_desktop(app.handle());
+    match app.args([]).try_run() {
         Ok(()) => 0,
         Err(e) => {
             logging::error(&format!("the window failed: {e}"));
