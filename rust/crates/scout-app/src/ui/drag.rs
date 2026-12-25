@@ -15,6 +15,9 @@ use crate::window::Scout;
 /// The longest name shown, in points.
 const LONGEST: f32 = 320.0;
 const PICTURE: &str = "drag-picture";
+/// The card keeps this far from the pointer, down and to the right. It is part of the picture, since
+/// compositors ignore where a drag's picture says it wants to start.
+const APART: f32 = 12.0;
 
 struct Picture {
     label: String,
@@ -34,13 +37,15 @@ impl Picture {
 fn view(s: &Picture, _: &mut Cx<Picture>) -> El {
     let (width, height) = s.size();
     let words = text(s.label.as_str()).font(s.font).color(color(s.palette.text)).w(s.words).truncate_middle();
-    el().key(PICTURE)
+    let card = el()
+        .absolute(APART, APART)
         .size(width, height)
         .radius(6.0)
         .fill(color(s.palette.mantle))
         .border(1.0, color(s.palette.accent))
         .child(icon(s.kind, s.line, &s.palette).absolute(8.0, 7.0))
-        .child(words.absolute(s.line + 16.0, 7.0))
+        .child(words.absolute(s.line + 16.0, 7.0));
+    el().key(PICTURE).size(width + APART, height + APART).child(card)
 }
 
 /// The card that follows the pointer. Drawn here because Rune takes a picture of the dragged element only
@@ -56,12 +61,13 @@ pub fn picture(look: &Look, label: &str, kind: EntryKind, scale: f32) -> Option<
         words: words.ceil().min(LONGEST),
     };
     let size = picture.size();
+    let size = (size.0 + APART, size.1 + APART);
     let mut runtime = Runtime::new(picture, view, size, Env::new(look.palette().dark, scale.max(1.0)));
     runtime.frame(0.0);
     let pixels = CpuPainter::new(1).capture_subtree(&mut runtime, PICTURE);
     let png = pixels.and_then(|p| p.to_png().map_err(|e| e.to_string()));
     match png {
-        Ok(png) => Some(DragImage::png(png).size(size.0, size.1).hotspot(-12.0, -12.0)),
+        Ok(png) => Some(DragImage::png(png).size(size.0, size.1).hotspot(0.0, 0.0)),
         Err(e) => {
             logging::warning(&format!("can't draw the drag picture: {e}"));
             None

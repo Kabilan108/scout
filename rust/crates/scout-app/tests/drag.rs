@@ -75,14 +75,14 @@ fn rows_and_marks_are_dragged_out() {
     let at = w.row_at("file1.txt");
     let (item, drag) = pull(&mut w, at).unwrap();
     let file = w.path("home/file1.txt");
-    assert_eq!(item.paths(), [file.clone()]);
+    assert_eq!(item.paths(), std::slice::from_ref(&file));
     assert!(item.offers(DragOperation::Copy) && item.offers(DragOperation::Move) && item.drops_within_app());
     assert_eq!(item.data_for(PLAIN).unwrap(), file.display().to_string().as_bytes());
     assert_eq!(item.data_for("text/plain;charset=utf-8"), item.data_for(PLAIN));
     assert_eq!(item.data_for(GNOME_COPIED).unwrap(), format!("copy\nfile://{}", file.display()).as_bytes());
     assert_eq!(item.data_for(URI_LIST), None, "Rune's own list keeps the portal working");
     let picture = item.drag_image().unwrap();
-    assert_eq!(picture.hotspot_point(), Some((-12.0, -12.0)));
+    assert_eq!(picture.hotspot_point(), Some((0.0, 0.0)));
     let (width, height) = picture.points().unwrap();
     assert!(width > 80.0 && width < 200.0 && height > 20.0, "{width}x{height}");
     end(&mut w, drag);
