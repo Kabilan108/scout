@@ -170,7 +170,11 @@ fn enter_runs_the_row_and_the_next_keys_go_to_what_it_opened() {
 
     w.press(Key::Escape, Mods::NONE);
     w.run("properties");
-    assert!(menu_on(&mut w, "file1.txt").contains(&"Hide Properties".into()));
+    let (x, y) = w.row_at("file1.txt");
+    w.right_click(x, y);
+    assert!(labels(&w).contains(&"Hide Properties".into()));
+    w.press(Key::Escape, Mods::NONE);
+    assert!(w.rt.state.shelf.is_open(), "Esc closed only the menu");
 
     // An action that asks first, answered in the same frame.
     w.press(Key::Escape, Mods::NONE);
