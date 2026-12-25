@@ -75,7 +75,7 @@ CONF
         sway -V -c "$RUN/sway.conf" > "$RUN/sway.log" 2>&1 &
     SWAY_PID=$!
     trap stop_sway EXIT
-    until_true 10 test -s "$RUN/sock"
+    until_true 40 test -s "$RUN/sock"
     WAYLAND_DISPLAY=$(cat "$RUN/wl" 2> /dev/null || true)
     SWAYSOCK=$(cat "$RUN/sock" 2> /dev/null || true)
     export WAYLAND_DISPLAY SWAYSOCK
@@ -120,9 +120,15 @@ stop_sway() {
 }
 
 # until_true SECONDS CMD...: retry CMD until it succeeds.
+# CMD is run again each time, but a <(...) in it isn't: it would be empty after the
+# first try. Pass a function instead.
 until_true() {
     local tries=$(($1 * 10))
     shift
+    if [[ " $* " == *" /dev/fd/"* || " $* " == *" /proc/self/fd/"* ]]; then
+        fail "until_true $*: a pipe can only be read once"
+        return 1
+    fi
     for _ in $(seq "$tries"); do
         "$@" && return 0
         sleep 0.1
@@ -168,6 +174,7 @@ mark_log() {
     LOG=$XDG_STATE_HOME/scout/scout.log
     LOG_FILE=$(stat -c %i -- "$LOG" 2> /dev/null)
     LOG_BYTES=$(stat -c %s -- "$LOG" 2> /dev/null || echo 0)
+    STDERR_BYTES=$(stat -c %s -- "$OUT/scout.stderr" 2> /dev/null || echo 0)
 }
 log_since_mark() {
     if [ -z "$LOG_FILE" ]; then
@@ -180,6 +187,14 @@ log_since_mark() {
     else
         echo "crash: unknown, since scout.log rotated twice"
     fi
+}
+
+# stray_errors: what sounds like an error on scout's stderr since mark_log and isn't
+# in the log, which gets everything scout itself reports. Libraries print here.
+stray_errors() {
+    tail -c +$((STDERR_BYTES + 1)) "$OUT/scout.stderr" 2> /dev/null |
+        grep -aiE "error|warning|critical|panick|fatal|fail|abort|assert|can'?t |cannot|could not|unable to|invalid|overflow" |
+        grep -avxFf <(log_since_mark)
 }
 
 # launch [--settle MS] BIN [ARGS...]: start scout and wait for its window; its
@@ -256,7 +271,8 @@ shot() {
 
 scout_is_gone() { ! kill -0 "$SCOUT_PID" 2> /dev/null; }
 
-# quit_scout: Ctrl-q, then check the exit status, and the log for a clean exit and no crash.
+# quit_scout: Ctrl-q, then check the exit status, the log for a clean exit and no
+# crash, and stderr for errors that aren't in the log.
 quit_scout() {
     keys --any --settle 0 -M ctrl q -m ctrl
     if ! until_true 5 scout_is_gone; then
@@ -271,33 +287,41 @@ quit_scout() {
     run=$(log_since_mark)
     grep -q "crash:" <<< "$run" && fail "scout.log has a crash trace"
     grep -q "exit status 0" <<< "$run" || fail "scout.log has no clean exit"
+    run=$(stray_errors) && fail "on stderr, but not in scout.log:"$'\n'"$run"
     SCOUT_PID=
 }
 
-# answers BUS_LOG: "title<Tab>response" for each dialog the portal asked scout
-# for, in order, from what dbus-monitor printed.
+# answers BUS_LOG: what each dialog the portal asked scout for answered, in order,
+# from what dbus-monitor printed: "title<Tab>response<Tab>current_filter<Tab>writable",
+# with "-" for what the answer leaves out.
 answers() {
     awk '
-        /^method call/ {
-            call = ""
-            if (/interface=org.freedesktop.impl.portal.FileChooser;/) {
-                match($0, /sender=[^ ]+/); sender = substr($0, RSTART + 7, RLENGTH - 7)
-                match($0, / serial=[0-9]+/); call = sender " " substr($0, RSTART + 8, RLENGTH - 8)
-                strings = 0
-            }
-            reply = ""
-            next
+        function finish() {
+            if (code != "") print title[reply] "\t" code "\t" filter "\t" writable
+            call = reply = code = key = ""
+            filter = writable = "-"
+        }
+        BEGIN { finish() }
+        /^(method|signal|error)/ { finish() }
+        /^method call/ && /interface=org.freedesktop.impl.portal.FileChooser;/ {
+            match($0, /sender=[^ ]+/); sender = substr($0, RSTART + 7, RLENGTH - 7)
+            match($0, / serial=[0-9]+/); call = sender " " substr($0, RSTART + 8, RLENGTH - 8)
+            strings = 0
         }
         /^(method return|error)/ {
             match($0, /destination=[^ ]+/); to = substr($0, RSTART + 12, RLENGTH - 12)
             match($0, /reply_serial=[0-9]+/); reply = to " " substr($0, RSTART + 13, RLENGTH - 13)
-            call = ""
-            if (/^error/ && reply in title) { print title[reply] "\terror"; reply = "" }
-            next
+            if (!(reply in title)) reply = ""
+            else if (/^error/) code = "error"
         }
-        /^signal/ { call = reply = ""; next }
         # Of the arguments (handle, app, parent window, title, options), the title is the third string.
-        call != "" && /^   string "/ && ++strings == 3 { sub(/^   string "/, ""); sub(/"$/, ""); title[call] = $0 }
-        reply != "" && reply in title && /^   uint32 / { print title[reply] "\t" $2; reply = "" }
+        call != "" && /^   string "/ && ++strings == 3 { title[call] = text() }
+        reply != "" && /^   uint32 / { code = $2 }
+        # The keys of the results are indented by nine, their values by more.
+        reply != "" && /^         string "/ { key = text(); next }
+        reply != "" && key == "current_filter" && filter == "-" && /string "/ { filter = text() }
+        reply != "" && key == "writable" && /boolean/ { writable = $NF }
+        function text(  line) { line = $0; sub(/^ *(variant *)?string "/, "", line); sub(/"$/, "", line); return line }
+        END { finish() }
     ' "$1"
 }

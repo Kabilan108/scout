@@ -68,7 +68,9 @@ open_dialog OpenFile "Choose folder" "{'handle_token': <'t3'>, 'directory': <tru
 keys l
 keys -M ctrl -k Return -m ctrl
 closes "Choose folder"
-open_dialog OpenFile "Find one" "{'handle_token': <'t4'>, 'current_folder': <$FOLDER>}"
+# With the second filter, so that an answer that always names the first one shows.
+open_dialog OpenFile "Find one" "{'handle_token': <'t4'>, 'current_folder': <$FOLDER>, 'filters': <[('Markdown', [(uint32 0, '*.md')]), ('All', [(uint32 0, '*')])]>}"
+keys -M alt f -m alt
 keys -M ctrl f -m ctrl
 keys --settle 500 b.t
 keys -k Return
@@ -82,7 +84,8 @@ gdbus call --session -d org.freedesktop.FileManager1 -o /org/freedesktop/FileMan
 until_true 12 has_window "scout — " || fail "Show in folder opened no window"
 await_change 400
 shot portal-3-show-in-folder
-until_true 5 grep -q . <(answers "$E/bus.log" | tail -n +5)
+all_answered() { [ "$(answers "$E/bus.log" | wc -l)" -ge 5 ]; }
+until_true 5 all_answered || fail "not every dialog was answered"
 echo "FAILED=$FAILED" > "$E/result"
 EOF
 mark_log
@@ -98,14 +101,20 @@ for pid in $(pgrep -f -- "$BIN --service"); do
 done
 # D-Bus starts the service again after a crash, so only the log tells.
 [ "$SERVICES" = 1 ] || fail "$SERVICES services were running at the end, not 1"
-until_true 5 grep -q "terminated by signal 15" <(log_since_mark)
+service_ended() { log_since_mark | grep "terminated by signal 15" > /dev/null; }
+until_true 5 service_ended || fail "scout.log doesn't say that the service was ended"
 service_log=$(log_since_mark)
 grep "crash:" <<< "$service_log" >&2 && fail "scout.log has a crash trace"
 starts=$(grep -c "starting: mode service" <<< "$service_log")
 [ "$starts" = 1 ] || fail "the service started $starts times"
 
-# 0 is a choice, 1 cancelled by the user, 2 ended some other way.
-want=$'Pick a note\t0\nSave report\t0\nChoose folder\t0\nFind one\t0\nCancel me\t1'
+# 0 is a choice, 1 cancelled by the user, 2 ended some other way. Then the
+# filter that was chosen, and whether the app may write to the file.
+want=$'Pick a note\t0\tMarkdown\ttrue
+Save report\t0\t-\t-
+Choose folder\t0\t-\ttrue
+Find one\t0\tAll\ttrue
+Cancel me\t1\t-\t-'
 got=$(answers "$E/bus.log")
 [ "$got" = "$want" ] || fail "the dialogs answered:"$'\n'"$got"
 grep -q "FAILED=0" "$E/result" 2> /dev/null || FAILED=1

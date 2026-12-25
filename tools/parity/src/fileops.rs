@@ -94,21 +94,25 @@ pub fn compare(options: &Options, a: &OsString, b: &OsString, lists: &[OsString]
     run::all(&inputs, |list| check(options, &programs, list))
 }
 
-/// A cancelled operation has to be caught halfway. If the machine was too slow for that, it is tried again.
+/// A cancelled operation has to be caught halfway. If the machine was too slow for that, it is tried
+/// again. An operation that always finishes was never cancelled, so there is nothing to compare.
 fn check(options: &Options, programs: &[Program; 2], list: &List) -> Result<Report> {
-    let mut report = try_list(options, programs, list)?;
-    for _ in 0..2 {
-        if !report.missed_a_cancel {
-            break;
+    const TRIES: usize = 3;
+    let mut missed = Vec::new();
+    for _ in 0..TRIES {
+        let attempt = try_list(options, programs, list)?;
+        if attempt.missed_a_cancel.is_empty() {
+            return Ok(attempt.report);
         }
-        report = try_list(options, programs, list)?;
+        missed = attempt.missed_a_cancel;
     }
-    Ok(report.report)
+    Err(format!("finished before it could be cancelled, {TRIES} times: {}", missed.join(", ")).into())
 }
 
 struct Attempt {
     report: Report,
-    missed_a_cancel: bool,
+    /// "operation 2 in program A"
+    missed_a_cancel: Vec<String>,
 }
 
 fn try_list(options: &Options, programs: &[Program; 2], list: &List) -> Result<Attempt> {
@@ -153,8 +157,12 @@ fn try_list(options: &Options, programs: &[Program; 2], list: &List) -> Result<A
     }
     let [(a, during_a), (b, during_b)] = runs.as_slice() else { return Err("two runs".into()) };
     let cancels = |o: &Operation| matches!(o, Operation::Copy(i) | Operation::Move(i) if i.cancel_at_bytes.is_some());
-    let missed_a_cancel =
-        list.operations.iter().zip(a.iter().zip(b)).any(|(o, (x, y))| cancels(o) && (x.state == "done" || y.state == "done"));
+    let finished = |program: &'static str, outcomes: &[Outcome]| -> Vec<String> {
+        let all = list.operations.iter().zip(outcomes).enumerate();
+        let done = all.filter(|(_, (operation, outcome))| cancels(operation) && outcome.state == "done");
+        done.map(|(i, _)| format!("operation {} in program {program}", i + 1)).collect()
+    };
+    let missed_a_cancel = [finished("A", a), finished("B", b)].concat();
     let mut out = Vec::new();
     for (i, (one, two)) in a.iter().zip(b).enumerate().filter(|(_, (one, two))| one != two) {
         let operation = serde_json::to_string(&list.operations[i])?;

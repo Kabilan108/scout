@@ -76,6 +76,8 @@ quits() { # LIAR: a whole run that only quitting can find fault with
     quit_scout
 }
 liar honest <<< "'$BIN' \"\$@\""
+liar complains <<< "echo 'libfoo: ERROR: no such surface' >&2; '$BIN' \"\$@\""
+liar chats <<< "echo 'libfoo: using the fast path' >&2; '$BIN' \"\$@\""
 liar exits-42 <<< "'$BIN' \"\$@\"; exit 42"
 liar crashes-and-rotates <<EOF
 '$BIN' "\$@"
@@ -87,6 +89,8 @@ EOF
 expect pass "a clean exit" quits honest
 expect fail "an exit status of 42" quits exits-42
 expect fail "a crash that rotation moved away" quits crashes-and-rotates
+expect fail "an error that only stderr has" quits complains
+expect pass "other words on stderr" quits chats
 launch "$BIN" --no-config "$FILES"
 expect fail "a lost key after Escape" keys v -k Escape -k F9
 keys --any -k Escape
@@ -100,6 +104,61 @@ no_session() {
     [ -z "${NIRI_SOCKET:-}${DISPLAY:-}${WAYLAND_SOCKET:-}" ] || fail "a compositor's socket"
 }
 expect pass "nothing leads to the caller's session" no_session
+
+# What a wait is for may come after the first try.
+rm -f "${RUN:?}/late"
+(sleep 0.5; echo here > "$RUN/late") &
+late() { grep -q here "$RUN/late" 2> /dev/null; }
+waits() { until_true 3 late || fail "gave up"; }
+waits_on_a_pipe() { until_true 1 grep -q here <(cat "$RUN/late") || fail "gave up"; }
+expect pass "waiting for something that comes later" waits
+expect fail "waiting on a pipe, which is empty after the first try" waits_on_a_pipe
+
+# One dialog as dbus-monitor shows it, with what the portal passes on to the app.
+bus_log() { # FILTER WRITABLE
+    cat <<EOF
+method call time=1.1 sender=:1.2 -> destination=:1.5 serial=53 path=/org/freedesktop/portal/desktop; interface=org.freedesktop.impl.portal.FileChooser; member=OpenFile
+   object path "/org/freedesktop/portal/desktop/request/1_6/t1"
+   string ""
+   string ""
+   string "Pick a note"
+   array [
+      dict entry(
+         string "current_filter"
+         variant             struct {
+               string "Asked for"
+            }
+      )
+   ]
+method return time=1.2 sender=:1.5 -> destination=:1.2 serial=23 reply_serial=53
+   uint32 0
+   array [
+      dict entry(
+         string "current_filter"
+         variant             struct {
+               string "$1"
+               array [
+                  struct {
+                     uint32 0
+                     string "*.md"
+                  }
+               ]
+            }
+      )
+      dict entry(
+         string "writable"
+         variant             boolean $2
+      )
+   ]
+EOF
+}
+answer_is() { # FILTER WRITABLE
+    bus_log "$1" "$2" > "$RUN/bus.log"
+    [ "$(answers "$RUN/bus.log")" = $'Pick a note\t0\tMarkdown\ttrue' ] || fail "$(answers "$RUN/bus.log")"
+}
+expect pass "a dialog's answer" answer_is Markdown true
+expect fail "a dialog that names another filter" answer_is All true
+expect fail "a dialog that forbids writing" answer_is Markdown false
 
 # A service that dies after its first dialog, which D-Bus starts again.
 if [ -n "${SCOUT_INSTALLED:-}" ]; then
