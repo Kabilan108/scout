@@ -123,6 +123,20 @@ fn typed_lines_run_and_rows_that_need_more_ask_for_it() {
 }
 
 #[test]
+fn one_palette_after_another_loses_no_key() {
+    let mut w = window();
+    let reopen = [(Key::Escape, Mods::NONE), (Key::Command('k'), CTRL), plain('s'), plain('e'), plain('t'), plain(' ')];
+    command(&mut w, "x");
+    w.burst(&reopen);
+    assert_eq!(w.typed(), "set ");
+    for (key, mods) in reopen {
+        w.rt.key(rune::KeyEvent { key, mods });
+        w.frame();
+    }
+    assert_eq!(w.typed(), "set ");
+}
+
+#[test]
 fn a_search_without_a_match_runs_nothing() {
     let mut w = window();
     command(&mut w, "qqxqz");
@@ -299,4 +313,59 @@ fn open_with_puts_the_apps_that_fit_first() {
     assert_eq!(launched.len(), 1);
     assert_eq!(launched[0].arguments, [w.path("home/notes.md")]);
     assert_eq!(launched[0].folder, w.path("home"));
+}
+
+/// `cargo test --release -p scout-app --test palette -- --ignored --nocapture typing_over`
+#[test]
+#[ignore = "measures"]
+fn typing_over_300_000_paths() {
+    use std::time::{Duration, Instant};
+    let root = root();
+    for folder in 0..300 {
+        let folder = root.path().join(format!("home/project-{}/module_{folder}", folder % 17));
+        fs::create_dir_all(&folder).unwrap();
+        for file in 0..1000 {
+            fs::File::create(folder.join(format!("source_file_{file}.rs"))).unwrap();
+        }
+    }
+    let mut w = Window::open(root, "home");
+    let mut slowest = Duration::ZERO;
+    // One letter, then frames until its rows are shown, as at a screen's 60 Hz.
+    let mut type_letter = |w: &mut Window, key: Key, mods: Mods| {
+        let typed = Instant::now();
+        w.rt.key(rune::KeyEvent { key, mods });
+        loop {
+            let frame = Instant::now();
+            w.frame();
+            slowest = slowest.max(frame.elapsed());
+            let query = w.typed().to_owned();
+            let picker = &w.rt.state.prompt.as_ref().unwrap().picker;
+            if picker.empty.contains(&format!("“{query}”")) || picker.items().iter().any(|i| !i.highlights.is_empty()) {
+                let looks_current = picker.items().iter().all(|i| i.highlights.len() == query.chars().count());
+                if looks_current {
+                    return (typed.elapsed(), picker.header.clone(), picker.meta.clone());
+                }
+            }
+            assert!(typed.elapsed() < Duration::from_secs(20), "{query}: {}", picker.header);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let opened = Instant::now();
+    w.rt.key(rune::KeyEvent { key: Key::Command('f'), mods: CTRL });
+    w.frame();
+    for c in "source29".chars() {
+        let (took, header, meta) = type_letter(&mut w, Key::Text(c.to_string()), Mods::NONE);
+        println!("{c}: {took:?}, {header} {meta}");
+    }
+    while !w.rt.state.is_idle() {
+        w.frame();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    println!("walked in {:?}: {}", opened.elapsed(), w.rt.state.prompt.as_ref().unwrap().picker.header);
+    clear(&mut w);
+    for c in "module_299file".chars() {
+        let (took, header, _) = type_letter(&mut w, Key::Text(c.to_string()), Mods::NONE);
+        println!("{c}: {took:?}, {header}");
+    }
+    println!("slowest frame while typing: {slowest:?}");
 }
