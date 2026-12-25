@@ -239,3 +239,15 @@ fn the_preview_image_is_dragged_out() {
     let beta = w.row_at("beta");
     assert_eq!(drop_at(&mut w, &[image], beta, Mods::NONE, BOTH).0, TaskKind::Copy);
 }
+
+#[test]
+fn a_drag_ends_visual_mode_with_the_range_it_had() {
+    let mut w = window();
+    w.keys("vj");
+    let range = w.rt.state.marks.paths();
+    let at = w.row_at("file2.txt");
+    let (_, drag) = pull(&mut w, at).unwrap();
+    end(&mut w, drag);
+    assert!(!w.rt.state.is_visual());
+    assert_eq!((w.rt.state.marks.paths(), w.under_cursor()), (range, "file2.txt".into()));
+}

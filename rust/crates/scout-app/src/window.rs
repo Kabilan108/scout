@@ -344,6 +344,7 @@ impl Scout {
             () if !self.is_idle() => Some("a listing, a preview, a file task or the finder"),
             () if self.overlays.ambiguity_timer.is_running() => Some("keys that could go on"),
             () if !self.typed_ahead.is_empty() => Some("keys that wait"),
+            () if self.programs.opening > 0 => Some("opening files"),
             () if !self.programs.running.is_empty() || scout_core::launcher::running_count() > 0 => Some("an action"),
             () => None,
         }

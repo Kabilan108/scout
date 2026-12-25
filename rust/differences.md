@@ -225,3 +225,9 @@ File dialogs and the service (U6):
 - In a dialog too narrow for a useful piece of the hint, there is none.
 - A line separates a dialog's bar from the columns, since both have the same color on the left.
 - Closing a window of the service while it copies or deletes doesn't wait for that to stop. The service stays until it has.
+- Keys typed right after changing folders wait until the new folder is listed, for a second at most. The Qt build applies them to
+  the folder before.
+- After zooming, the list scrolls so that the cursor stays in sight.
+- `new-tab some/folder` counts from the folder on screen. In the Qt build it counts from the one scout was started in.
+- Dragging a row ends visual mode and leaves the marked range as it was.
+- A click on the tab that is already on screen does nothing, and a click on another one closes an open prompt first.

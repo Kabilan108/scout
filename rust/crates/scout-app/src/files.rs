@@ -83,7 +83,7 @@ impl Reading {
         let unread = |format: &'static str| {
             (self.offered.iter().any(|o| o == format) && !self.read.contains_key(format)).then_some(format)
         };
-        if let Some(format) = unread(OWN).or_else(|| unread(GNOME_COPIED)) {
+        if let Some(format) = unread(GNOME_COPIED) {
             return Some(format);
         }
         if self.files_in(&[GNOME_COPIED]).is_some() {
@@ -95,8 +95,9 @@ impl Reading {
         match self.files_in(&[URI_LIST, KDE_CUT]) {
             Some(files) if files.cut && !self.confirmed => Some(URI_LIST),
             Some(_) => unread(KDE_CUT),
-            None if self.has(PLAIN_UTF8).is_some() => None,
-            None => unread(PLAIN_UTF8).or_else(|| unread(PLAIN)),
+            None if self.files().is_some() => None,
+            None if self.has(PLAIN_UTF8).is_some() => unread(OWN),
+            None => unread(PLAIN_UTF8).or_else(|| unread(PLAIN)).or_else(|| unread(OWN)),
         }
     }
 }
@@ -244,11 +245,12 @@ impl Scout {
         if reading.id != self.files.paste {
             return;
         }
-        let own = self.files.own_mark.is_some_and(|mark| reading.has(OWN) == Some(&mark));
-        if own && !self.files.register.paths.is_empty() {
-            return self.paste_read(Some(self.files.register.clone()), &reading, tx);
-        }
-        let Some(format) = reading.next() else { return self.paste_read(reading.files(), &reading, tx) };
+        let Some(format) = reading.next() else {
+            // Text of ours that names no file, such as a file's name, leaves what was cut or copied before.
+            let own = self.files.own_mark.is_some_and(|mark| reading.has(OWN) == Some(&mark));
+            let register = Some(self.files.register.clone()).filter(|r| own && !r.paths.is_empty());
+            return self.paste_read(reading.files().or(register), &reading, tx);
+        };
         tx.read_clipboard_format(format, move |s: &mut Self, bytes, tx| {
             match reading.read.insert(format, bytes.clone()) {
                 None => {}

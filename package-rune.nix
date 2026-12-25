@@ -71,12 +71,14 @@ rustPlatform.buildRustPackage {
   # Crash backtraces in scout.log need the function names.
   dontStrip = true;
 
+  cargoTestFlags = [ "--no-fail-fast" ];
   nativeCheckInputs = [
     dbus
     poppler-utils
   ];
   preCheck = ''
-    export HOME=$(mktemp -d) LD_LIBRARY_PATH=${libraries} SCOUT_MIME_DIR=${shared-mime-info}/share
+    export HOME=$(mktemp -d) LD_LIBRARY_PATH=${libraries}
+    export SCOUT_MIME_DIR=${shared-mime-info}/share XDG_DATA_DIRS=${shared-mime-info}/share
   '';
 
   postInstall = ''
