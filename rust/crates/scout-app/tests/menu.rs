@@ -293,14 +293,16 @@ fn the_menu_fits_any_window() {
 #[test]
 fn a_menu_over_the_filter_bar_gets_the_keys() {
     let mut w = window();
-    w.keys("zf");
-    if w.rt.state.prompt.is_none() {
-        println!("skipped: the filter bar is not there yet");
-        return;
-    }
-    menu_on(&mut w, "file1.txt");
+    w.keys("zffile");
+    assert_eq!(w.typed(), "file");
+    let (x, y) = w.row_at("file2.txt");
+    w.right_click(x, y);
     w.keys("j");
-    assert_eq!((selected(&w), w.typed()), (Some("Open"), ""));
+    assert_eq!((selected(&w), w.typed()), (Some("Open"), "file"));
+    w.press(Key::Escape, Mods::NONE);
+    assert!(!is_open(&w));
+    w.keys("2");
+    assert_eq!(w.typed(), "file2", "then the bar hears them again");
 }
 
 #[test]

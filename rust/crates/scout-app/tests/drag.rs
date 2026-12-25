@@ -157,12 +157,15 @@ fn a_row_dropped_inside_scout_moves() {
     let beta = w.row_at("beta");
     w.rt.drag_files_with(file.to_vec(), Some(beta), Mods::NONE, BOTH);
     w.frame();
-    // The compositor may tell the source first.
+    // As on Wayland: the drag leaves before it drops, and may end for its source first.
     end(&mut w, drag);
+    w.rt.drag_files_leave();
+    w.frame();
     w.rt.drop_files_with(file.to_vec(), Some(beta), Mods::NONE, BOTH, None);
     w.settle();
     assert_eq!(w.rt.state.drag.transfers.pop().unwrap().kind, TaskKind::Move);
-    assert_eq!(drop_at(&mut w, &file, beta, Mods::NONE, BOTH).unwrap().kind, TaskKind::Copy, "the next one is another's");
+    let another = [w.path("home/file2.txt")];
+    assert_eq!(drop_at(&mut w, &another, beta, Mods::NONE, BOTH).unwrap().kind, TaskKind::Copy, "not a row's drag");
 }
 
 #[test]

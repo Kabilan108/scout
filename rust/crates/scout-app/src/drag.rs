@@ -1,9 +1,10 @@
 //! Dragging files out, and taking drops. Owner: U5. Qt source: startFileDrag and ColumnView's drag and drop in columnview.cpp.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use rune::{DragItem, DragOperation, DragOperations, DropFeedback, El, FileDragId, Mods, Tx};
+use rune::{DragItem, DragOperation, DragOperations, DropFeedback, El, Mods, Tx};
 use scout_core::clipboard::{ClipboardFiles, PLAIN, URI_LIST};
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry};
@@ -19,9 +20,26 @@ use crate::window::Scout;
 /// How far the pointer moves before a press becomes a drag.
 const THRESHOLD: f32 = 10.0;
 
+/// A drag's source can hear of its end before the window under it hears of the drop.
+const LATEST_DROP: Duration = Duration::from_secs(2);
+
+/// The last drag of rows in any of this program's windows.
+struct RowDrag {
+    paths: Vec<PathBuf>,
+    ended: Option<Instant>,
+}
+
 thread_local! {
-    /// A row of some scout window on this thread is being dragged.
-    static ROW_DRAGGED: Cell<bool> = const { Cell::new(false) };
+    static ROW_DRAG: RefCell<Option<RowDrag>> = const { RefCell::new(None) };
+}
+
+/// Whether these files come from rows of scout. A drop inside the window it began in counts for Rune as a
+/// drag of its own, so only the files tell.
+fn from_rows(files: &[PathBuf]) -> bool {
+    ROW_DRAG.with_borrow(|drag| {
+        let recent = |drag: &&RowDrag| drag.ended.is_none_or(|ended| ended.elapsed() < LATEST_DROP);
+        drag.as_ref().filter(recent).is_some_and(|drag| drag.paths == files)
+    })
 }
 
 /// What a drop asked for.
@@ -36,9 +54,6 @@ pub struct Transfer {
 pub struct Drag {
     /// The folder row that would take the drop.
     pub over: Option<(Slot, PathBuf)>,
-    /// The drag over the window, and whether it came from a scout row. A drag that ends inside the window
-    /// may end for its source first, so this is settled when it comes in.
-    inside: Option<(FileDragId, bool)>,
     hovering: bool,
     /// Held in this window.
     pub(crate) mods: Mods,
@@ -49,12 +64,12 @@ pub struct Drag {
 }
 
 /// Shift moves, Ctrl copies and both link. Otherwise rows move inside scout, and the rest copies.
-fn wanted(mods: Mods, from_row: bool) -> TaskKind {
+fn wanted(mods: Mods, from_rows: bool) -> TaskKind {
     match (mods.ctrl, mods.shift) {
         (true, true) => TaskKind::Link,
         (false, true) => TaskKind::Move,
         (true, false) => TaskKind::Copy,
-        (false, false) if from_row => TaskKind::Move,
+        (false, false) if from_rows => TaskKind::Move,
         (false, false) => TaskKind::Copy,
     }
 }
@@ -83,8 +98,12 @@ impl Scout {
         if matches!(slot, Slot::Current) && (self.drag.mods.ctrl || self.drag.mods.shift) {
             return None;
         }
-        let paths = if self.marks.contains(path) { self.marks.paths() } else { vec![path.into()] };
-        self.drag_item(&paths)
+        self.drag_item(&self.row_paths(path))
+    }
+
+    /// The other marked files come along with a marked one.
+    fn row_paths(&self, path: &Path) -> Vec<PathBuf> {
+        if self.marks.contains(path) { self.marks.paths() } else { vec![path.into()] }
     }
 
     fn drag_item(&self, paths: &[PathBuf]) -> Option<DragItem> {
@@ -114,11 +133,9 @@ impl Scout {
     }
 
     /// From the window: some drag came in, or it left or dropped.
-    pub(crate) fn file_drag(&mut self, inside: bool, tx: &mut Tx) {
+    pub(crate) fn file_drag(&mut self, inside: bool, _: &mut Tx) {
         self.drag.hovering = inside;
-        if inside {
-            self.drag.inside = tx.drag_id().map(|id| (id, ROW_DRAGGED.get()));
-        } else {
+        if !inside {
             self.drag_is_over();
         }
     }
@@ -142,15 +159,11 @@ impl Scout {
         self.drag.hovering
     }
 
-    fn from_row(&self, id: Option<FileDragId>) -> bool {
-        self.drag.inside.is_some_and(|(inside, from_row)| from_row && Some(inside) == id)
-    }
-
     fn dropped(&mut self, files: &[PathBuf], into: &Path, tx: &mut Tx) {
         self.settle(tx);
         self.drag.over = None;
         // The keys held at the release decide. What the compositor settled on can lag behind them.
-        let kind = allowed(wanted(tx.drag_mods(), self.from_row(tx.drag_id())), tx.drag_operations());
+        let kind = allowed(wanted(tx.drag_mods(), from_rows(files)), tx.drag_operations());
         self.start_transfer(kind, files.to_vec(), into, tx);
     }
 }
@@ -162,19 +175,24 @@ pub fn draggable(source: El, paths: impl Fn(&Scout) -> Vec<PathBuf> + 'static) -
 
 /// A row, which takes the other marked files along if it is marked itself.
 pub fn draggable_row(row: El, slot: Slot, path: &Path) -> El {
-    let (path, name) = (path.to_owned(), path.file_name().map(ToOwned::to_owned));
+    let (path, started) = (path.to_owned(), path.to_owned());
     row.drag_out(move |s: &Scout| s.row_drag(slot, &path))
         .drag_threshold(THRESHOLD)
         .on_drag_start(move |s: &mut Scout, tx| {
-            ROW_DRAGGED.set(true);
-            let row = name.as_deref().filter(|_| slot == Slot::Current).and_then(|name| s.current.row_of(name));
+            ROW_DRAG.set(Some(RowDrag { paths: s.row_paths(&started), ended: None }));
+            let name = started.file_name().filter(|_| slot == Slot::Current);
+            let row = name.and_then(|name| s.current.row_of(name));
             if let Some(row) = row {
                 s.settle(tx);
                 s.set_cursor(row as i64, tx);
             }
         })
         .on_drag_end(|s: &mut Scout, _, _| {
-            ROW_DRAGGED.set(false);
+            ROW_DRAG.with_borrow_mut(|drag| {
+                if let Some(drag) = drag {
+                    drag.ended = Some(Instant::now());
+                }
+            });
             s.drag_is_over();
         })
 }
@@ -185,8 +203,8 @@ pub fn takes_drops(target: El, into: &Path) -> El {
     target
         .on_drop_files(move |s: &mut Scout, files, tx| s.dropped(files, &into, tx))
         .accepts_drag(move |_: &Scout, files| !files.contains(&itself))
-        .drop_feedback(|s: &Scout, info| {
-            let kind = allowed(wanted(info.mods(), s.from_row(Some(info.drag_id()))), info.allowed());
+        .drop_feedback(|_: &Scout, info| {
+            let kind = allowed(wanted(info.mods(), from_rows(info.paths())), info.allowed());
             DropFeedback::from(announced(kind))
         })
 }

@@ -56,8 +56,9 @@ Each needs Tony's approval before the switch.
   like the arrows, and Space like Enter.
 - Rune tells programs it starts no activation token: it has them for global shortcuts only, not for a key pressed in a window.
   Qt gives none either.
-- A drop from another program with Shift moves the files, though the cursor shows a copy until the drop: compositors tell only the window
-  with the keyboard which keys are held. Qt copies there.
+- With Shift, Ctrl or both pressed during a drag, the keys held at the drop decide. The cursor can still show the operation without
+  them: sway tells no window about keys during a drag, niri only the one with the keyboard, so not scout for another program's
+  drag. In those cases Qt also does what the cursor shows, a copy for Shift over files from another program.
 - Under a drag, folders are listed again only after it ends, so that rows don't move under the pointer.
 - A folder dropped on itself is refused. Qt starts a task that fails.
 - Lists on cards scroll with a touchpad. Qt drops steps smaller than a wheel's notch, so they stay put.

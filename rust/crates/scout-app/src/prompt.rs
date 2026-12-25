@@ -362,6 +362,10 @@ impl Scout {
 
     /// What a key does before the text field sees it. False leaves it to the field.
     pub(crate) fn prompt_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.menu.open.is_some() {
+            self.menu_key(event, tx);
+            return true;
+        }
         if self.release_held_keys(tx.clock(), tx) && self.prompt.is_none() {
             return self.on_key(event, tx);
         }
