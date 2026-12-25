@@ -46,6 +46,7 @@ Tony decides on the first section before the switch. The others are for referenc
 - Very deep trees, and names of up to 255 bytes, can be copied and deleted.
 - Failed copies, restores and trashings leave nothing behind: no hidden copy, no empty folders, no empty trash.
 - Errors name the file as it will be called, not the hidden name it has while it is copied.
+- When the target folder is gone, the error says "No such file or directory" where the Qt build says "no such folder".
 - Creating something where a dangling symlink is says "already exists".
 - A symlink given with a trailing slash is copied as the symlink. A file that claims to be empty but isn't is copied whole.
 - Copying "/" is refused as copying a folder into itself.
