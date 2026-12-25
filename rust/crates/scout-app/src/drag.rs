@@ -9,10 +9,9 @@ use scout_core::clipboard::{ClipboardFiles, PLAIN, URI_LIST};
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry};
 use scout_core::fileops::TaskKind;
-use scout_core::logging;
 
+use crate::files::PLAIN_UTF8;
 use crate::navigation::Slot;
-use crate::programs::PLAIN_UTF8;
 use crate::status::count;
 use crate::ui;
 use crate::window::Scout;
@@ -42,14 +41,6 @@ fn from_rows(files: &[PathBuf]) -> bool {
     })
 }
 
-/// What a drop asked for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Transfer {
-    pub kind: TaskKind,
-    pub sources: Vec<PathBuf>,
-    pub into: PathBuf,
-}
-
 #[derive(Default)]
 pub struct Drag {
     /// The folder row that would take the drop.
@@ -59,8 +50,6 @@ pub struct Drag {
     pub(crate) mods: Mods,
     /// Folders that changed while a drag hovered. Listing them then would move the rows under it.
     changed: Vec<PathBuf>,
-    /// Kept for tests.
-    pub transfers: Vec<Transfer>,
 }
 
 /// Shift moves, Ctrl copies and both link. Otherwise rows move inside scout, and the rest copies.
@@ -85,14 +74,6 @@ fn announced(kind: TaskKind) -> DragOperation {
 }
 
 impl Scout {
-    /// Starts copying, moving or linking what was dropped.
-    pub fn start_transfer(&mut self, kind: TaskKind, sources: Vec<PathBuf>, into: &Path, tx: &mut Tx) {
-        let what = count(sources.len(), "item");
-        logging::info(&format!("dropped {what} into {}: {kind:?}", into.display()));
-        self.drag.transfers.push(Transfer { kind, sources, into: into.into() });
-        self.unported("dropping files", tx);
-    }
-
     fn row_drag(&self, slot: Slot, path: &Path) -> Option<DragItem> {
         // There, a press with these held marks files.
         if matches!(slot, Slot::Current) && (self.drag.mods.ctrl || self.drag.mods.shift) {

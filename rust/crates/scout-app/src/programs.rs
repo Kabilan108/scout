@@ -10,15 +10,13 @@ use scout_core::actions::{self, Action};
 use scout_core::clipboard::PLAIN;
 use scout_core::commands::split;
 use scout_core::desktop;
-use scout_core::entry::{EntryKind, FileEntry};
 use scout_core::launcher::{self, RunResult};
 use scout_core::{config, display_name, logging, os_message, report};
 
-use crate::prompt::{Item, Question};
+use crate::files::PLAIN_UTF8;
+use crate::prompt::Question;
 use crate::status::{Level, count};
 use crate::window::Scout;
-
-pub(crate) const PLAIN_UTF8: &str = "text/plain;charset=utf-8";
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum TextOf {
@@ -134,18 +132,11 @@ impl Scout {
     }
 
     fn confirm_action(&mut self, action: Action, paths: Vec<PathBuf>, tx: &mut Tx) {
-        let item = |path: &PathBuf| Item {
-            text: display_name(base_name(path)),
-            icon: Some(FileEntry::stat(path).map_or(EntryKind::File, |e| EntryKind::of(&e))),
-            description: path.parent().filter(|p| *p != self.current.path).map(|p| self.tilde(p)).unwrap_or_default(),
-            data: path.clone().into(),
-            ..Item::default()
-        };
         let cancelled = format!("{} cancelled", action.label);
         let question = Question {
             title: format!("{}?", action.label),
             meta: count(paths.len(), "item"),
-            items: paths.iter().map(item).collect(),
+            items: paths.iter().map(|p| self.item_about(p)).collect(),
             body: String::new(),
             yes: "run".into(),
             accept: Rc::new(move |s, tx| s.start_action(action.clone(), paths.clone(), tx)),
@@ -201,7 +192,7 @@ impl Scout {
 
     fn copy_action_output(&mut self, label: &str, text: String, tx: &mut Tx) {
         let link = !text.contains('\n') && (text.starts_with("https://") || text.starts_with("http://"));
-        set_clipboard_text(text.into_bytes(), tx);
+        self.set_clipboard_text(text.into_bytes(), tx);
         self.say(Level::Success, format!("{label}: {} copied", if link { "link" } else { "output" }), tx);
     }
 
@@ -254,18 +245,18 @@ impl Scout {
         let targets = self.targets();
         let said = match what {
             TextOf::Paths => {
-                set_clipboard_text(joined(targets.iter().map(|p| p.as_os_str())), tx);
+                self.set_clipboard_text(joined(targets.iter().map(|p| p.as_os_str())), tx);
                 match targets.as_slice() {
                     [only] => self.tilde(only),
                     several => count(several.len(), "path"),
                 }
             }
             TextOf::Names => {
-                set_clipboard_text(joined(targets.iter().map(|p| base_name(p))), tx);
+                self.set_clipboard_text(joined(targets.iter().map(|p| base_name(p))), tx);
                 targets.iter().map(|p| display_name(base_name(p))).collect::<Vec<_>>().join(", ")
             }
             TextOf::Folder => {
-                set_clipboard_text(self.current.path.as_os_str().as_bytes().to_vec(), tx);
+                self.set_clipboard_text(self.current.path.as_os_str().as_bytes().to_vec(), tx);
                 self.tilde(&self.current.path)
             }
             TextOf::DebugReport => {
@@ -274,6 +265,11 @@ impl Scout {
             }
         };
         self.info(format!("copied {said}"), tx);
+    }
+
+    /// Bytes, because a file name may not be valid UTF-8.
+    fn set_clipboard_text(&mut self, text: Vec<u8>, tx: &mut Tx) {
+        self.offer_clipboard(ClipboardOffer::new().mime(PLAIN_UTF8, text.clone()).mime(PLAIN, text), tx);
     }
 
     fn copy_debug_report(&self) {
@@ -288,14 +284,9 @@ impl Scout {
             let home = environment.home.clone();
             let text = report::build(&environment, |text| config::analyze(text, &keys, &home));
             handle.update(move |s, tx| {
-                set_clipboard_text(text.into_bytes(), tx);
+                s.set_clipboard_text(text.into_bytes(), tx);
                 s.info("copied the debug report; paste it into a bug report", tx);
             });
         });
     }
-}
-
-/// Bytes, because a file name may not be valid UTF-8.
-fn set_clipboard_text(text: Vec<u8>, tx: &mut Tx) {
-    tx.copy_formats(ClipboardOffer::new().mime(PLAIN_UTF8, text.clone()).mime(PLAIN, text));
 }

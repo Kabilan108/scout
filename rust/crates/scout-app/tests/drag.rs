@@ -5,9 +5,8 @@ use std::path::PathBuf;
 
 use common::{CTRL, SHIFT, Window, root};
 use rune::{DragItem, DragOperation, DragOperations, DragOutcome, Mods};
-use scout_app::drag::Transfer;
 use scout_core::clipboard::{GNOME_COPIED, PLAIN, URI_LIST};
-use scout_core::fileops::TaskKind;
+use scout_core::fileops::{Job, TaskKind, TaskState};
 
 const BOTH: DragOperations = DragOperations::COPY.union(DragOperations::MOVE);
 
@@ -55,14 +54,32 @@ fn dragged(w: &mut Window, at: (f32, f32)) -> Vec<PathBuf> {
     item.paths().to_vec()
 }
 
-fn drop_at(w: &mut Window, files: &[PathBuf], (x, y): (f32, f32), mods: Mods, offered: DragOperations) -> Option<Transfer> {
+type Transfer = (TaskKind, Vec<PathBuf>, PathBuf);
+
+/// The transfers since `before` tasks, all of them done.
+fn transfers(w: &Window, before: usize) -> Vec<Transfer> {
+    let tasks = w.rt.state.files.tasks[before..].iter();
+    let read = tasks.map(|task| match task.job() {
+        Job::Copy { sources, into } | Job::Move { sources, into } | Job::Link { sources, into } => {
+            assert_eq!(task.progress().state, TaskState::Done, "{:?}", task.progress());
+            (task.kind(), sources.clone(), into.clone())
+        }
+        other => panic!("{:?}", other.kind()),
+    });
+    read.collect()
+}
+
+fn drop_at(w: &mut Window, files: &[PathBuf], (x, y): (f32, f32), mods: Mods, offered: DragOperations) -> Transfer {
+    let before = w.rt.state.files.tasks.len();
     w.rt.drag_files_with(files.to_vec(), Some((x - 5.0, y)), mods, offered);
     w.frame();
     w.rt.drag_files_to_with(Some((x, y)), mods, offered);
     w.frame();
     w.rt.drop_files_with(files.to_vec(), Some((x, y)), mods, offered, None);
     w.settle();
-    w.rt.state.drag.transfers.pop()
+    let mut done = transfers(w, before);
+    assert_eq!(done.len(), 1);
+    done.remove(0)
 }
 
 fn highlighted(w: &Window) -> Option<PathBuf> {
@@ -107,26 +124,48 @@ fn rows_and_marks_are_dragged_out() {
 #[test]
 fn drops_go_where_they_fall() {
     let mut w = window();
-    let (home, outside) = (w.path("home"), [w.path("outside.txt")]);
-    let copy = |into: PathBuf| Some(Transfer { kind: TaskKind::Copy, sources: outside.to_vec(), into });
-    let beta = w.row_at("beta");
-    assert_eq!(drop_at(&mut w, &outside, beta, Mods::NONE, BOTH), copy(home.join("beta")));
-    let file = w.row_at("file1.txt");
-    assert_eq!(drop_at(&mut w, &outside, file, Mods::NONE, BOTH), copy(home.clone()), "a file's row is the folder");
+    let (home, file) = (w.path("home"), w.path("outside.txt"));
+    let outside = [file.clone()];
+    let copy = |into: PathBuf| (TaskKind::Copy, outside.to_vec(), into);
     let bottom = |[x, y, w, h]: [f32; 4]| (x + w / 2.0, y + h - 10.0);
-    let empty = bottom(w.rect("current-column").unwrap());
-    assert_eq!(drop_at(&mut w, &outside, empty, Mods::NONE, BOTH), copy(home.clone()));
-    let parent = bottom(w.rect("parent-column").unwrap());
-    assert_eq!(drop_at(&mut w, &outside, parent, Mods::NONE, BOTH), copy(w.root.path().into()));
     let inside = w.rect("inside-column").unwrap();
-    assert_eq!(drop_at(&mut w, &outside, bottom(inside), Mods::NONE, BOTH), copy(home.join("alpha")));
-    let deep = (inside[0] + 40.0, inside[1] + 5.0);
-    assert_eq!(drop_at(&mut w, &outside, deep, Mods::NONE, BOTH), copy(home.join("alpha/deep")));
-    for (mods, kind) in [(SHIFT, TaskKind::Move), (CTRL, TaskKind::Copy), (Mods { shift: true, ..CTRL }, TaskKind::Link)] {
-        assert_eq!(drop_at(&mut w, &outside, beta, mods, BOTH).unwrap().kind, kind);
+    let (beta, file1) = (w.row_at("beta"), w.row_at("file1.txt"));
+    let places = [
+        (beta, home.join("beta")),
+        (bottom(inside), home.join("alpha")),
+        ((inside[0] + 40.0, inside[1] + 5.0), home.join("alpha/deep")),
+        (bottom(w.rect("current-column").unwrap()), home.clone()),
+    ];
+    for (at, into) in places {
+        assert_eq!(drop_at(&mut w, &outside, at, Mods::NONE, BOTH), copy(into.clone()));
+        assert_eq!(fs::read_to_string(into.join("outside.txt")).unwrap(), "x");
+        assert!(file.exists(), "another program's files stay");
     }
-    let kept = drop_at(&mut w, &outside, beta, SHIFT, DragOperations::COPY).unwrap();
-    assert_eq!(kept.kind, TaskKind::Copy, "the source keeps its files");
+    assert_eq!(drop_at(&mut w, &outside, file1, Mods::NONE, BOTH), copy(home.clone()), "a file's row is the folder");
+    let parent = bottom(w.rect("parent-column").unwrap());
+    let inner = [home.join("alpha/inner.txt")];
+    assert_eq!(drop_at(&mut w, &inner, parent, Mods::NONE, BOTH), (TaskKind::Copy, inner.to_vec(), w.root.path().into()));
+    assert!(w.path("inner.txt").exists());
+}
+
+#[test]
+fn the_keys_held_at_the_drop_choose() {
+    let mut w = window();
+    let (file, beta) = (w.path("outside.txt"), w.row_at("beta"));
+    let landed = w.path("home/beta/outside.txt");
+    let both = Mods { shift: true, ..CTRL };
+    for (mods, offered, kind) in [
+        (SHIFT, BOTH, TaskKind::Move),
+        (CTRL, BOTH, TaskKind::Copy),
+        (both, BOTH, TaskKind::Link),
+        // The source keeps its files.
+        (SHIFT, DragOperations::COPY, TaskKind::Copy),
+    ] {
+        fs::write(&file, "x").unwrap();
+        assert_eq!(drop_at(&mut w, std::slice::from_ref(&file), beta, mods, offered).0, kind);
+        assert_eq!((file.exists(), landed.is_symlink()), (kind != TaskKind::Move, kind == TaskKind::Link));
+        fs::remove_file(&landed).unwrap();
+    }
 }
 
 #[test]
@@ -145,7 +184,7 @@ fn the_folder_under_the_drag_is_marked_unless_it_is_dragged_itself() {
     assert_eq!(highlighted(&w), None);
     w.rt.drop_files_with(vec![alpha], Some(on_alpha), Mods::NONE, BOTH, None);
     w.settle();
-    assert_eq!(w.rt.state.drag.transfers, []);
+    assert_eq!(transfers(&w, 0), []);
 }
 
 #[test]
@@ -163,9 +202,10 @@ fn a_row_dropped_inside_scout_moves() {
     w.frame();
     w.rt.drop_files_with(file.to_vec(), Some(beta), Mods::NONE, BOTH, None);
     w.settle();
-    assert_eq!(w.rt.state.drag.transfers.pop().unwrap().kind, TaskKind::Move);
+    assert_eq!(transfers(&w, 0), [(TaskKind::Move, file.to_vec(), w.path("home/beta"))]);
+    assert!(!file[0].exists() && w.path("home/beta/file1.txt").exists());
     let another = [w.path("home/file2.txt")];
-    assert_eq!(drop_at(&mut w, &another, beta, Mods::NONE, BOTH).unwrap().kind, TaskKind::Copy, "not a row's drag");
+    assert_eq!(drop_at(&mut w, &another, beta, Mods::NONE, BOTH).0, TaskKind::Copy, "not a row's drag");
 }
 
 #[test]

@@ -162,6 +162,9 @@ impl Default for Overlays {
 }
 
 impl Overlays {
+    pub fn with_tasks(task_hooks: TaskHooks) -> Self {
+        Self { task_hooks, ..Self::default() }
+    }
     pub fn selected_task(&self) -> usize {
         self.selected_task.min(self.tasks.len().saturating_sub(1))
     }

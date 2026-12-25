@@ -53,3 +53,10 @@ pub fn os_message(error: &std::io::Error) -> String {
     let text = error.to_string();
     text.split(" (os error ").next().unwrap_or(&text).to_owned()
 }
+
+/// The processor time this thread has used. Tests measure with it, as a busy machine doesn't slow it down.
+#[cfg(test)]
+pub(crate) fn thread_time() -> std::time::Duration {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+    std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+}

@@ -15,7 +15,7 @@ transparentImagesSitOnACheckerboard	U3
 animatedGifsPlayWhilePreviewed	U3	
 pdfPreviewsTurnPagesWithJK	U3	
 navigationAndPreview	APP	
-copyPasteRenameCreate	APP	
+copyPasteRenameCreate	APP	scout-app:copy_paste_rename_create
 paletteMarksKeysFromConfig	U1	scout-app:keys_from_the_config_are_marked
 filterFindAndCommands	U1	scout-app:the_filter_takes_globs, scout-app:the_finder_goes_to_what_it_found, scout-app:typed_lines_run_and_rows_that_need_more_ask_for_it
 themeSwitchRepaintsColumns	APP	
@@ -35,7 +35,6 @@ propertiesShelfFollowsTheCursor	U3
 tabsShowEvenWhenThereIsOne	U4	
 crossDeviceMoveCopiesThenRemoves	C1	scout-core:fileops::tests::cross_device_move_copies_then_removes
 unreadableFolderCopyCleansUp	C1	scout-core:fileops::tests::unreadable_folder_copy_cleans_up
-# The file operation itself is the lead's: the test stops at the call to start_transfer.
 dropCopiesIntoFolder	U5	scout-app:drops_go_where_they_fall, scout-app:a_row_dropped_inside_scout_moves
 tabsKeepTheirOwnPlace	U4	
 whichKeySkipsCountsAndFitsSmallWindows	U2	scout-app:which_key_skips_counts_and_fits_small_windows, scout-app:which_key_waits_then_follows_the_keys

@@ -57,6 +57,7 @@ liar leaves-staging <<< "'$QTFILEOPS' \"\$@\" && echo x > \"\$HOME/files/to/.src
 liar wrong-origin <<< "'$QTFILEOPS' \"\$@\" && '$SED' -i 's|^Path=.*/a\$|Path=/elsewhere/a|' \"\$HOME/.local/share/Trash/info/a.trashinfo\""
 liar old-date <<< "'$QTFILEOPS' \"\$@\" && '$SED' -i 's/^DeletionDate=.*/DeletionDate=1970-01-01T00:00:00/' \"\$HOME/.local/share/Trash/info/a.trashinfo\""
 liar no-date <<< "'$QTFILEOPS' \"\$@\" && '$SED' -i -E 's/^(DeletionDate=....)-../\\1-99/' \"\$HOME/.local/share/Trash/info/a.trashinfo\""
+liar never-cancels <<< "'$SED' -E 's/,\"cancel_at_bytes\":[0-9]+//g; s/\"cancel_at_bytes\":[0-9]+,//g' \"\$1\" > \"\$TMPDIR/list\" && exec '$QTFILEOPS' \"\$TMPDIR/list\" \"\$2\""
 liar wrong-words <<< "'$QTFILEOPS' \"\$@\" | '$SED' 's/already exists/is there/'"
 liar honest-keys <<< "exec '$QTKEYS' \"\$@\""
 liar deaf <<< "'$SED' 's/{\"keys\":\"3k\"}/{\"keys\":\"2k\"}/' \"\$1\" > \"\$TMPDIR/steps\" && exec '$QTKEYS' \"\$TMPDIR/steps\" \"\$2\""
@@ -71,6 +72,9 @@ deaf_to no-properties '<A-CR>'
 deaf_to no-down '<Down>'
 deaf_to no-search n
 liar no-menu <<< "'$SED' 's/{\"menu\":true}/{\"keys\":\"\"}/g' \"\$1\" > \"\$TMPDIR/steps\" && exec '$QTKEYS' \"\$TMPDIR/steps\" \"\$2\""
+liar scrolled-away <<< "'$QTKEYS' \"\$@\" | '$SED' -E 's/\"first_row\":[0-9]+/\"first_row\":1/'"
+liar tabs-lose-marks <<< "'$QTKEYS' \"\$@\" | '$SED' -E '/\"active_tab\":0/!s/\"marks\":\[[^]]*\]/\"marks\":[]/'"
+liar from-the-future <<< "'$QTKEYS' \"\$@\" | '$SED' -E 's/\"$(date -u +%Y)-(..-.. ..:..)\"/\"2999-\\1\"/g'"
 liar wrong-status <<< "'$QTKEYS' \"\$@\" | '$SED' 's/1 marked/1 mark/'"
 liar short <<< "'$QTKEYS' \"\$@\" | '$SED' '\$d'"
 liar escapes <<< "echo x > \"\$SCOUT_PARITY_ROOT/../outside\" && echo escaped >&2; exit 9"
@@ -88,9 +92,12 @@ expect 1 "only in B" "fileops: a staging file left behind" fileops leaves-stagin
 expect 1 "trash info" "fileops: another origin in the trash info" fileops wrong-origin 05-trash
 expect 1 "not during the run" "fileops: a trash date of 1970" fileops old-date 05-trash
 expect 1 "not during the run" "fileops: a trash date in month 99" fileops no-date 05-trash
+expect 2 "times: operation 1 in program B, operation 2 in program B" "fileops: cancelling does nothing" fileops never-cancels 09-cancel
+expect 2 "times: operation 1 in program A" "fileops: cancelling does nothing in either program" \
+    "$PARITY" fileops "${ALLOW[@]}" "$DIR/never-cancels" "$DIR/never-cancels" fileops/09-cancel.json
 expect 1 "operation 3" "fileops: another error text" fileops wrong-words 07-rename-all
 expect 0 "1 of 1 the same" "keys: an honest program" keys honest-keys 03-jumps
-expect 1 'after step 4 {"keys":"3k"}: cursor: "item03.txt" in A, "item04.txt" in B' "keys: a key that moves less" keys deaf 03-jumps
+expect 1 'after step 12 {"keys":"3k"}: cursor: "item03.txt" in A, "item04.txt" in B' "keys: a key that moves less" keys deaf 03-jumps
 expect 1 'status: ' "keys: another status text" keys wrong-status 15-marks
 expect 1 '"keys":"J"}: preview: ' "keys: J does nothing" keys no-J 29-preview-keys
 expect 1 '"keys":"K"}: preview: ' "keys: K does nothing" keys no-K 29-preview-keys
@@ -99,9 +106,13 @@ expect 1 '"keys":"<C-=>"}: text_size: 31 in A, 30 in B' "keys: zooming in does n
 expect 1 '"keys":"<C-->"}: text_size: ' "keys: zooming out does nothing" keys no-zoom-out 32-zoom
 expect 1 '"keys":"<A-CR>"}: properties: true in A, false in B' "keys: Alt-Enter does nothing" keys no-properties 30-tasks-and-properties
 expect 1 'picker: ' "keys: moving in a list does nothing" keys no-down 12-find
+expect 1 'first_row: ' "keys: the cursor scrolled out of sight" keys scrolled-away 03-jumps
+expect 1 'marks: ' "keys: a new tab loses the marks" keys tabs-lose-marks 07-new-tabs
+expect 1 'marks: ' "keys: another tab loses the marks" keys tabs-lose-marks 08-switch-tabs
+expect 1 '2999-' "keys: a time in the future" keys from-the-future 25-create
 expect 1 'message: ' "keys: n does nothing" keys no-search 13-search
 expect 1 '{"menu":true}: ' "keys: no right-click menu" keys no-menu 36-context-menu
-expect 2 "states for 16 steps" "keys: a state missing" keys short 03-jumps
+expect 2 "states for 24 steps" "keys: a state missing" keys short 03-jumps
 expect 2 "Permission denied" "confinement: writing outside the workspace" fileops escapes 01-copy
 expect 2 "Permission denied" "confinement: starting another program" fileops launches 01-copy
 expect 2 "No such file or directory" "confinement: changing a mode outside" fileops changes-modes 01-copy
