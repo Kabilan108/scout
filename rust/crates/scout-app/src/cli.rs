@@ -111,6 +111,8 @@ fn window(path: Option<PathBuf>, config: bool) -> u8 {
         places.config = None;
     }
     let start = path.unwrap_or_else(|| ".".into());
+    // Rune ends the process with the last window, so nothing after `try_run` would run.
+    rune::fast_exit(|| logging::log_exit(0));
     let app = app(places, &start);
     let _colors = follow_desktop(app.handle());
     match app.args([]).try_run() {
