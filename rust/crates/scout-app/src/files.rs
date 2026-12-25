@@ -298,7 +298,8 @@ impl Scout {
                 self.info(message, tx);
             }
             Some(UndoAction::Rename(renames)) => {
-                if self.apply_renames(&renames, false, tx) {
+                let worked = self.apply_renames(&renames, false, tx);
+                if worked {
                     self.say(Level::Success, message, tx);
                 }
             }

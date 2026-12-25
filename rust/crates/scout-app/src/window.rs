@@ -115,6 +115,7 @@ pub struct Scout {
 
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
+    _stylix_watcher: Option<FolderWatcher>,
     pub(crate) closing: Option<String>,
 }
 
@@ -152,6 +153,11 @@ impl Scout {
         let undo_stack = UndoStack::with_trash(places.trash.clone());
         let changed = handle.clone();
         let watcher = FolderWatcher::new(move |folders| changed.update_if(move |s, _| s.folders_changed(&folders)));
+        let recolored = handle.clone();
+        let stylix_watcher = FolderWatcher::new(move |_| recolored.update_if(Self::stylix_changed)).ok();
+        if let (Some(watcher), Some(folder)) = (&stylix_watcher, places.stylix.parent()) {
+            watcher.watch(&[folder.to_owned()]);
+        }
         Self {
             places,
             look,
@@ -191,6 +197,7 @@ impl Scout {
             in_chooser: false,
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
+            _stylix_watcher: stylix_watcher,
             closing: None,
         }
     }
