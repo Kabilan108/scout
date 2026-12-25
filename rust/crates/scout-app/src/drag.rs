@@ -214,7 +214,9 @@ pub fn takes_drops(target: El, into: &Path) -> El {
                 return DropFeedback::none();
             }
             let kind = allowed(wanted(info.mods(), from_rows(info.paths())), info.allowed());
-            DropFeedback::from(announced(kind))
+            // The keys can change what is wanted right before the drop. With only that accepted, the compositor's last
+            // choice would no longer fit, and Rune would refuse the drop.
+            DropFeedback::from(announced(kind)).accepts(info.allowed())
         })
 }
 

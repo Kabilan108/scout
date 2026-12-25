@@ -288,6 +288,27 @@ fn the_cursor_refuses_a_folder_over_itself() {
 }
 
 #[test]
+fn whatever_the_source_offers_is_accepted_and_one_operation_preferred() {
+    let mut w = window();
+    let beta = w.row_at("beta");
+    let copy = DragOperations::COPY;
+    let cases = [
+        (Mods::NONE, BOTH, DragOperation::Copy),
+        (SHIFT, BOTH, DragOperation::Move),
+        (CTRL, BOTH, DragOperation::Copy),
+        (SHIFT, copy, DragOperation::Copy),
+    ];
+    for (mods, offered, preferred) in cases {
+        w.rt.drag_files_with(vec![w.root.path().join("outside.txt")], Some(beta), mods, offered);
+        w.frame();
+        let feedback = w.rt.drop_feedback().unwrap();
+        assert_eq!((feedback.operation(), feedback.accepted_operations()), (Some(preferred), offered));
+        w.rt.drag_files_leave();
+        w.settle();
+    }
+}
+
+#[test]
 fn keys_and_finished_tasks_leave_the_rows_under_a_drag() {
     let mut w = window();
     let (beta, outside) = (w.row_at("beta"), w.path("outside.txt"));
