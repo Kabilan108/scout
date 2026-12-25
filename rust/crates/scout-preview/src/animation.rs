@@ -11,7 +11,7 @@ use rune_webp::{AlphaMode, AnimDecoder, LoopCount};
 use scout_core::Cancel;
 
 use crate::Frame;
-use crate::images::{Loaded, MOST_SIDE, contained, shrink};
+use crate::images::{Loaded, MOST_SIDE, contained, shrink, within_limits};
 
 pub const MOST_KEPT: u64 = 192 * 1024 * 1024;
 const MOST_TIME: Duration = Duration::from_secs(5);
@@ -29,8 +29,8 @@ pub struct Info {
 }
 
 /// What playing an animation of this size may take.
-pub fn decoding_bytes(size: Option<(u32, u32)>) -> u64 {
-    let pixels = size.map_or(0, |(width, height)| u64::from(width) * u64::from(height));
+pub fn decoding_bytes((width, height): (u32, u32)) -> u64 {
+    let pixels = u64::from(width) * u64::from(height);
     pixels.min(MOST_PIXELS) * 4 * CANVASES + MOST_KEPT
 }
 
@@ -79,7 +79,10 @@ pub fn play(
     early: &mut dyn FnMut(Loaded),
     mut next: impl FnMut(&mut dyn FnMut(&[u8], u32)) -> bool,
 ) -> Option<Option<Loaded>> {
-    if info.frame_count < 2 || u64::from(info.width) * u64::from(info.height) > MOST_PIXELS {
+    if info.frame_count < 2
+        || !within_limits(info.width, info.height)
+        || u64::from(info.width) * u64::from(info.height) > MOST_PIXELS
+    {
         return None;
     }
     let plan = Plan::new(info, side);

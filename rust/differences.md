@@ -36,7 +36,9 @@ Each needs Tony's approval before the switch.
   stops after 5 seconds, and the animation is what was reached by then.
 - Animations over 24 megapixels a frame show their first frame only.
 - An image shows the info card when it has over 200 megapixels, its file is over 256 MB, or decoding it would take over 512 MB
-  besides the file: about 57 megapixels for HEIC, 43 for AVIF, 74 for progressive JPEG. Qt's limit is 256 MB of pixels.
+  besides the file: over about 57 megapixels for HEIC, 43 for AVIF, 80 for a progressive JPEG with full color detail and 125 for a lossless one.
+  Qt's limit is 256 MB of pixels.
+- JPEG XL images in CMYK over about 7 megapixels have their inks mixed without their color profile.
 - pdftoppm, pdfinfo and ffmpegthumbnailer are stopped after 20 seconds. Qt waits for ever.
 - An archive listing stops after 10 seconds, or 8 GB unpacked to get past compressed contents, and says so in its last line.
 - TGA images show. Qt takes most of them for cursor files and fails.
