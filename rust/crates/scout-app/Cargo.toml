@@ -25,6 +25,7 @@ scout-service.workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 tempfile.workspace = true
+zbus.workspace = true
 
 [lints]
 workspace = true

@@ -20,6 +20,7 @@ pub mod prompt;
 pub mod properties;
 pub mod rename;
 pub mod search;
+pub mod service;
 pub mod status;
 pub mod tabs;
 pub mod ui;

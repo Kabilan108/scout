@@ -206,8 +206,7 @@ impl Prompt {
     }
 
     /// The keys Qt's line edit has and Rune's doesn't, or that go to other places in words. True if `event` was one.
-    fn edit_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        let edit = &mut self.edit;
+    pub(crate) fn edit_key(edit: &mut TextEdit, event: &KeyEvent, tx: &mut Tx) -> bool {
         let (start, end) = edit.range();
         let (all, focus) = (edit.text.len(), edit.focus);
         let shift = event.mods.shift;
@@ -300,6 +299,7 @@ impl Scout {
         self.close_prompt(tx);
         // They were typed for the files, before a click opened this.
         self.typed_ahead.clear();
+        self.leave_name(tx);
         self.prompt_id += 1;
         let mut edit = TextEdit::new(spec.text.clone());
         match &spec.selection {
@@ -445,7 +445,7 @@ impl Scout {
             }
         }
         let before = prompt.edit.text.clone();
-        let took = prompt.edit_key(event, tx);
+        let took = Prompt::edit_key(&mut prompt.edit, event, tx);
         if prompt.edit.text != before {
             self.prompt_changed(tx);
         }

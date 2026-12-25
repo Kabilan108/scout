@@ -7,6 +7,7 @@ use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use scout_core::{config, launcher, logging, report};
 
 use crate::look::follow_desktop;
+use crate::service;
 use crate::window::{Places, app, default_keymap};
 
 const USAGE: &str = "\
@@ -93,10 +94,7 @@ pub fn main(arguments: Vec<OsString>) -> u8 {
             }
             let status = match command {
                 Command::Window { path, config } => window(path, config),
-                _ => {
-                    logging::error("scout --service is not ported yet");
-                    1
-                }
+                _ => service::run(Places::of_user()),
             };
             logging::log_exit(status.into());
             return status;

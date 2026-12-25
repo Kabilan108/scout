@@ -63,6 +63,17 @@ impl Scout {
             self.menu_key(event, tx);
             return true;
         }
+        // File dialogs
+        if self.dialog_key(event, tx) {
+            return true;
+        }
+        if self.naming() {
+            // With the focus there, the field had no use for the key.
+            if !tx.text_focused() {
+                self.key_for_name(event, tx);
+            }
+            return true;
+        }
         if self.prompt.is_some() {
             // With the focus there, the field had no use for the key.
             if !tx.text_focused() {
@@ -70,6 +81,11 @@ impl Scout {
             }
             return true;
         }
+        self.window_key(event, tx)
+    }
+
+    /// A key that neither a prompt nor a dialog's name field took.
+    pub(crate) fn window_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if self.keys_wait(tx.clock()) {
             self.typed_ahead.push(event.clone());
             tx.wake_at_key(WAITED, self.keys_wait_until());
@@ -82,7 +98,7 @@ impl Scout {
         taken
     }
 
-    fn keys_wait(&self, now: f64) -> bool {
+    pub(crate) fn keys_wait(&self, now: f64) -> bool {
         now < self.keys_wait_until()
     }
 
@@ -105,8 +121,12 @@ impl Scout {
         let outer = std::mem::replace(&mut self.overlays.running_together, true);
         let mut waiting = std::mem::take(&mut self.typed_ahead).into_iter();
         for event in waiting.by_ref() {
-            self.handle_key(&event, tx);
-            if self.keys_wait(tx.clock()) && self.prompt.is_none() {
+            if self.naming() {
+                self.key_for_name(&event, tx);
+            } else if !self.dialog_key(&event, tx) {
+                self.handle_key(&event, tx);
+            }
+            if self.keys_wait(tx.clock()) && self.prompt.is_none() && !self.naming() {
                 break;
             }
         }
@@ -121,7 +141,7 @@ impl Scout {
         }
     }
 
-    fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+    pub(crate) fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if self.menu.open.is_some() {
             self.menu_key(event, tx);
             return true;
@@ -147,8 +167,8 @@ impl Scout {
                 self.cancel_pending_keys(tx);
             } else if self.overlays.failure.take().is_some() {
                 tx.instant();
-            } else {
-                self.escape(tx);
+            } else if !self.escape(tx) {
+                self.cancel_dialog(tx);
             }
             return true;
         }

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 use scout_app::window::{Places, SIZE, Scout, app};
 
 pub struct Window {
@@ -39,6 +39,10 @@ impl Window {
     /// `start` is relative to the test's root.
     pub fn open(root: tempfile::TempDir, start: &str) -> Self {
         let app = app(places(root.path()), &root.path().join(start));
+        Self::of(root, app)
+    }
+
+    pub fn of(root: tempfile::TempDir, app: App<Scout>) -> Self {
         let rt = app.headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
         let mut window = Self { rt, root };
         window.settle();
@@ -211,6 +215,7 @@ impl Window {
 /// As Rune reports Ctrl on Linux.
 pub const CTRL: Mods = Mods { ctrl: true, cmd: true, ..Mods::NONE };
 pub const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
+pub const ALT: Mods = Mods { alt: true, ..Mods::NONE };
 
 /// A key that types `c`.
 pub fn plain(c: char) -> (Key, Mods) {

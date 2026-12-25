@@ -33,10 +33,15 @@ pub fn color(c: Rgb) -> Color {
 
 /// Follows the desktop's light or dark setting while the returned watch lives. Asks on the session bus, so tests leave it out.
 pub fn follow_desktop(window: AppHandle<Scout>) -> DesktopSettingWatch {
+    watch_desktop(move |dark| window.update_if(move |s, tx| s.recolor(tx, |look| look.system_dark = Some(dark))))
+}
+
+/// Calls `on_change` on a thread of its own with whether the desktop is dark, now and with every change. Never
+/// waits for D-Bus: xdg-desktop-portal may be waiting for this process.
+pub fn watch_desktop(mut on_change: impl FnMut(bool) + Send + 'static) -> DesktopSettingWatch {
     rune::desktop_setting("org.freedesktop.appearance", "color-scheme", move |scheme| {
         const LIGHT: i64 = 2;
-        let dark = scheme.as_i64() != Some(LIGHT);
-        window.update_if(move |s, tx| s.recolor(tx, |look| look.system_dark = Some(dark)));
+        on_change(scheme.as_i64() != Some(LIGHT));
     })
 }
 
@@ -48,7 +53,7 @@ impl Scout {
     }
 
     /// True when the colors are others now.
-    fn recolor(&mut self, tx: &mut Tx, change: impl FnOnce(&mut Look)) -> bool {
+    pub(crate) fn recolor(&mut self, tx: &mut Tx, change: impl FnOnce(&mut Look)) -> bool {
         let before = self.look.palette.clone();
         change(&mut self.look);
         self.look.refresh();

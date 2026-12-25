@@ -151,6 +151,22 @@ The same as in the Qt build, and listed here because it can surprise (C1):
 - `A` puts the cursor before the "/" that makes it a folder, so typing a name creates that folder here. The Qt build puts it after,
   so "photos" becomes `/photos` and fails with "could not create /photos".
 - Copying or cutting text in a prompt drops files cut or copied before, as copying in another program does. The Qt build keeps them.
+
+File dialogs and the service (U6):
+
+- A file dialog belongs to the window that asked for it: it stays above it and is modal, where the compositor supports that. The
+  Qt build opens it as a window of its own.
+- The file type and the caller's own choices open as a list inside the window, drawn like scout's other cards. After a click on
+  them or on a checkbox, keys go where they went before. In the Qt build they stay with what was clicked, so `j` does nothing.
+  Enter only picks from the list; in the Qt build it can also open the folder under the cursor.
+- Only a wheel's notches change a closed drop-down. In the Qt build a touchpad does too.
+- In a narrow dialog the hint is cut first, with "…", then the other labels. The Qt build squeezes the name field to one letter.
+- Opening a file whose name isn't UTF-8 while saving puts its name in the field, and Enter replaces that file wherever the cursor
+  is by then. The Qt build makes a new file with U+FFFD in its name.
+- A dialog whose window can't be opened is answered "failed". Keys typed after a dialog was answered do nothing.
+- Windows of one service zoom and take `set theme` and `set font` each for itself. The Qt build changes all that are open.
 - A card's hint that is wider than the card is cut at its edge. In Qt it runs on past it.
 - The parent column has the darker shade the Qt build asks for but only shows after a change of theme: its stylesheet
   overrides the color when the window opens.
+- A dialog closes when the program that asked for it goes away. The Qt build misses that if it happens right after asking.
+- The parent column of a dialog has the same darker background as in other windows. The Qt build paints it like the middle one.
