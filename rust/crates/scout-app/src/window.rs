@@ -148,8 +148,9 @@ pub struct Scout {
     pub dialog: Option<Dialog>,
     /// A command to run once the current folder is listed.
     pub(crate) when_listed: Option<&'static str>,
-    /// Tells the service that this window is still there.
-    _ticket: Option<Ticket>,
+    /// Tells the service that this window is still there. Other windows have none.
+    ticket: Option<Ticket>,
+
     // The right-click menu, actions and dragging
     pub menu: Menu,
     pub programs: Programs,
@@ -188,7 +189,7 @@ pub(crate) fn app_with(
     let app = App::new(spec).app_id("scout");
     let handle = app.handle();
     handle.update(begin);
-    let state = Scout { in_chooser: dialog.is_some(), dialog, _ticket: ticket, ..Scout::new(places, handle) };
+    let state = Scout { in_chooser: dialog.is_some(), dialog, ticket, ..Scout::new(places, handle) };
     app.with_state(state)
         .on_open_failed(Scout::open_failed)
         .on_close(Scout::on_close)
@@ -270,7 +271,7 @@ impl Scout {
             in_chooser: false,
             dialog: None,
             when_listed: None,
-            _ticket: None,
+            ticket: None,
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             _stylix_watcher: stylix_watcher,
@@ -322,6 +323,7 @@ impl Scout {
 
     /// The window is gone from the screen.
     pub fn on_close(&mut self, tx: &mut Tx) {
+        self.dialog_closed();
         let reason = self.closing.take().unwrap_or_else(|| "the window manager".into());
         let tabs = count(self.tabs.count(), "tab");
         scout_core::logging::info(&format!("window closed by {reason}: {} ({tabs})", self.current.path.display()));
@@ -329,8 +331,11 @@ impl Scout {
         if !self.never_opened && !self.in_chooser {
             self.save_session(tx);
         }
-        self.files.stop();
-        self.dialog_closed();
+        self.files.cancel();
+        // Windows of the service share this thread, and the service itself waits before it ends.
+        if self.ticket.is_none() {
+            self.files.wait();
+        }
     }
 
     /// What will still change the window without another key. The which-key card isn't counted.

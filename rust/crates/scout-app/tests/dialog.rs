@@ -94,6 +94,13 @@ impl Dialog {
         assert!(self.answers.try_recv().is_err(), "answered twice");
         answer
     }
+    /// The answer once the display has closed the window as asked.
+    #[track_caller]
+    fn answer_from_closing(mut self) -> Answer {
+        assert_eq!(self.w.rt.take_shell_request(), Some(Shell::Close));
+        self.w.rt.request_close();
+        self.answers.try_recv().expect("no answer")
+    }
     #[track_caller]
     fn paths(self) -> Vec<PathBuf> {
         match self.answer() {
@@ -708,7 +715,7 @@ fn actions_do_not_run_in_dialogs() {
 fn a_menu_over_the_name_field_gets_the_keys() {
     let mut d = ask(save("report.txt"));
     let bar = d.w.rect("dialog-bar").unwrap();
-    assert!((bar[3] - scout_app::ui::dialog::bar_height(&d.w.rt.state)).abs() < 0.5, "{bar:?}");
+    assert!((bar[3] + 1.0 - scout_app::ui::dialog::bar_height(&d.w.rt.state)).abs() < 0.5, "{bar:?}");
     let [x, y, _, h] = d.w.texts_in("current").into_iter().find(|(text, _)| text == "notes.md").unwrap().1;
     d.w.right_click(x + 3.0, y + h / 2.0);
     assert!(d.w.rt.state.menu.open.is_some());
@@ -717,4 +724,176 @@ fn a_menu_over_the_name_field_gets_the_keys() {
     d.is_open();
     assert!(d.w.rt.state.menu.open.is_none());
     assert_eq!((d.typed(), d.w.under_cursor()), ("report.txt", "notes.md".into()));
+}
+
+#[test]
+fn a_slash_at_the_end_means_a_folder() {
+    let mut d = ask(save("x"));
+    for (name, problem) in [
+        ("ghost/", "no such folder: ~/ghost"),
+        ("notes.md/", "no such folder: ~/notes.md"),
+        ("notes.md/.", "no such folder: ~/notes.md"),
+        ("~/ghost//", "no such folder: ~/ghost"),
+    ] {
+        d.retype(name);
+        d.enter();
+        d.is_open();
+        assert!(d.w.rt.state.prompt.is_none(), "{name} asks to replace a file");
+        assert_eq!(d.w.message(), problem);
+    }
+    d.retype("alpha/");
+    d.enter();
+    assert_eq!(d.w.rt.state.current.path, d.home("alpha"));
+}
+
+#[test]
+fn saving_onto_links() {
+    let tree = || {
+        let root = tree();
+        let link = |to: &str, name: &str| std::os::unix::fs::symlink(to, root.path().join("home").join(name)).unwrap();
+        link("alpha", "to-folder");
+        link("notes.md", "to-file");
+        link("nowhere", "dangling");
+        root
+    };
+    for name in ["to-file", "dangling"] {
+        let mut d = ask_in(tree(), save(name));
+        let path = d.home(name);
+        d.enter();
+        assert!(d.w.shows("card", &format!("Replace {name}?")));
+        d.w.keys("y");
+        assert_eq!(d.paths(), [path], "the link's own path");
+    }
+    let mut d = ask_in(tree(), save("to-folder"));
+    d.enter();
+    d.is_open();
+    assert_eq!(d.w.rt.state.current.path, d.home("to-folder"));
+}
+
+#[test]
+fn a_folder_that_vanished_is_not_chosen() {
+    let files = vec!["a.txt".into()];
+    for request in [
+        ChooserRequest { directory: true, ..ChooserRequest::default() },
+        ChooserRequest { mode: ChooserMode::SaveFiles, files, ..ChooserRequest::default() },
+        save("a.txt"),
+    ] {
+        let root = tree();
+        let beta = root.path().join("home/beta");
+        let mut d = ask_in(root, ChooserRequest { current_folder: beta.clone(), ..request });
+        fs::remove_dir(&beta).unwrap();
+        d.w.click_on("dialog-accept");
+        d.is_open();
+        assert_eq!(d.w.message(), "no such folder: ~/beta");
+    }
+}
+
+#[test]
+fn the_name_stands_for_the_file_picked_last() {
+    let odd = || OsString::from_vec(b"caf\xe9.txt".to_vec());
+    let shown = "caf\u{fffd}.txt";
+    let root = tree();
+    fs::write(root.path().join("home").join(odd()), "x").unwrap();
+    fs::write(root.path().join("home/beta").join(shown), "x").unwrap();
+    let mut d = ask_in(root, save("x"));
+    d.w.press(Key::Tab, NONE);
+    d.w.keys("ggjj");
+    d.enter();
+    assert_eq!(d.typed(), shown);
+    d.w.press(Key::Tab, NONE);
+    d.w.keys("ggjl");
+    assert_eq!(d.w.under_cursor(), shown);
+    d.enter();
+    d.enter();
+    assert!(d.w.shows("card", &format!("Replace {shown}?")), "the file in beta is there");
+    let path = d.home("beta").join(shown);
+    d.w.keys("y");
+    assert_eq!(d.paths(), [path]);
+}
+
+/// The folder looks as if its listing was still on its way.
+fn unlisted(d: &mut Dialog) {
+    d.w.rt.update(|s, tx| {
+        s.current.loaded = false;
+        tx.instant();
+    });
+}
+
+#[test]
+fn escape_overtakes_keys_that_wait() {
+    let key = |key: Key| rune::KeyEvent { key, mods: NONE };
+    let mut d = ask(ChooserRequest::default());
+    unlisted(&mut d);
+    d.w.rt.key(key(Key::Text("j".into())));
+    d.w.rt.key(key(Key::Escape));
+    d.w.frame();
+    assert_eq!(d.answers.try_recv(), Ok(Answer::Cancelled));
+
+    let mut d = ask(save("x"));
+    unlisted(&mut d);
+    d.w.rt.key(key(Key::PageDown));
+    d.w.rt.key(key(Key::Escape));
+    d.w.frame();
+    assert_eq!(d.answers.try_recv(), Ok(Answer::Cancelled), "with the keys in the name field too");
+}
+
+/// As in Qt: the first press forgets the search, whether or not anything was lit up.
+#[test]
+fn escape_forgets_a_search_before_it_cancels() {
+    let mut d = ask(ChooserRequest::default());
+    d.w.keys("/notes");
+    d.enter();
+    d.w.keys("ggl");
+    d.w.press(Key::Escape, NONE);
+    d.is_open();
+    d.w.press(Key::Escape, NONE);
+    assert_eq!(d.answer(), Answer::Cancelled);
+}
+
+#[test]
+fn a_start_folder_that_is_gone_is_named() {
+    let root = tree();
+    let gone = root.path().join("gone");
+    let d = ask_in(root, ChooserRequest { current_folder: gone.clone(), ..ChooserRequest::default() });
+    assert_eq!((d.w.rt.state.current.path.clone(), d.w.message()), (d.home(""), &*format!("could not open {}", gone.display())));
+}
+
+#[test]
+fn tabs_zoom_and_themes_work_in_dialogs() {
+    let mut d = ask(ChooserRequest { filters: filters(), ..ChooserRequest::default() });
+    let bar = d.w.rect("dialog-bar").unwrap()[3];
+    d.w.press(Key::Command('+'), CTRL);
+    d.w.press(Key::Command('+'), CTRL);
+    assert!(d.w.rect("dialog-bar").unwrap()[3] > bar, "the bar grows with the text");
+    d.w.press(Key::Command('0'), CTRL);
+    assert_eq!(d.w.rect("dialog-bar").unwrap()[3], bar);
+    d.w.run("set theme light");
+    assert!(!d.w.rt.state.look.palette().dark);
+
+    d.w.keys("gn");
+    d.w.press(Key::Text("f".into()), ALT);
+    d.w.keys("gt");
+    assert_eq!(d.w.names(), ["alpha", "beta", "file2.txt", "notes.md"], "the file type counts in every tab");
+    d.w.keys("l");
+    assert!(d.w.rt.window_title() == Some("Open File"));
+    d.w.keys("q");
+    d.is_open();
+    assert_eq!(d.w.rt.state.tabs.count(), 1, "q closes a tab");
+    d.w.keys("q");
+    assert_eq!(d.answer_from_closing(), Answer::Cancelled, "and the window with the last one");
+}
+
+#[test]
+fn a_line_sets_the_bar_off_and_the_hint_goes_when_there_is_no_room() {
+    let mut d = ask(ChooserRequest { filters: filters(), choices: choices(), ..save("report.txt") });
+    let hint = |d: &Dialog| d.w.rect("dialog-hint").map(|[_, _, w, _]| w);
+    d.w.resize(1400.0, 420.0);
+    assert!(hint(&d).unwrap() > 300.0);
+    let [x, y, w, h] = d.w.rect("dialog-rule").unwrap();
+    assert_eq!((x, w, h), (0.0, 1400.0, 1.0));
+    assert_eq!(d.w.rect("dialog-bar").unwrap()[1], y + 1.0);
+    d.w.resize(640.0, 420.0);
+    assert_eq!(hint(&d), None);
+    let name = d.w.texts_in("dialog-bar").into_iter().find(|(text, _)| text == "Name").unwrap().1;
+    assert!(name[0] <= 10.5, "the bar begins with the name, at {}", name[0]);
 }
