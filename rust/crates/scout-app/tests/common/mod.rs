@@ -17,7 +17,7 @@ const FRAME: f64 = 0.016;
 
 pub fn root() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
-    for folder in ["home", "state", "config"] {
+    for folder in ["home", "state", "config", "temp"] {
         std::fs::create_dir(root.path().join(folder)).unwrap();
     }
     root
@@ -32,6 +32,8 @@ pub fn places(root: &Path) -> Places {
         state: root.join("state/state.json"),
         trash: root.join("Trash"),
         stylix: root.join("config/palette.json"),
+        temp: root.join("temp"),
+        terminal: root.join("terminal").to_str().map(Into::into),
     }
 }
 
@@ -76,7 +78,7 @@ impl Window {
     pub fn wait_for(&mut self, what: &str, there: impl Fn(&Scout) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !there(&self.rt.state) {
-            assert!(Instant::now() < deadline, "still waiting for {what}");
+            assert!(Instant::now() < deadline, "still waiting for {what}; the last message was: {}", self.message());
             std::thread::sleep(Duration::from_millis(2));
             self.frame();
         }

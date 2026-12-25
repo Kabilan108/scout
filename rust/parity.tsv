@@ -45,8 +45,9 @@ undoTrashMoveRenameAndCopy	C1	scout-core:undo::tests::undo_trash_move_rename_and
 undoDoesNotReplaceANewFile	C1	scout-core:undo::tests::undo_does_not_replace_a_new_file
 restoreFromTrashFolder	C1	scout-core:fileops::tests::trashing::restore_from_trash_folder
 renameAllHandlesSwapsAndRefusesCollisions	C1	scout-core:fileops::tests::rename_all_handles_swaps_and_refuses_collisions
-bulkRenameThroughEditor	U4	
-bulkRenameRunsEditorInTerminal	U4	
+# The Qt test presses `uu`. The lead's undo adds that; here the step is taken back through apply_renames.
+bulkRenameThroughEditor	U4	scout-app:bulk_rename_swaps_names_asks_first_and_can_be_undone, scout-app:edited_names_that_make_no_sense_rename_nothing
+bulkRenameRunsEditorInTerminal	U4	scout-app:bulk_rename_runs_the_editor_in_a_terminal
 crossDeviceMoveKeepsLateArrivals	C1	scout-core:fileops::tests::faults::cross_device_move_keeps_late_arrivals
 undoLeavesReplacedFilesAlone	C1	scout-core:undo::tests::undo_leaves_replaced_files_alone
 bulkRenameKeepsCarriageReturnNames	C1	scout-core:bulk_rename::tests::bulk_rename_keeps_carriage_return_names

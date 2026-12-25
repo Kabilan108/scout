@@ -10,11 +10,13 @@ use scout_core::keymap::KeyMap;
 use scout_core::listing::{FolderWatcher, ViewOptions};
 use scout_core::marks::Marks;
 use scout_core::state::StateFile;
+use scout_core::undo::UndoStack;
 
 use crate::folder::Folder;
 use crate::look::Look;
 use crate::overlays::Overlays;
 use crate::prompt::Prompt;
+use crate::rename::OpenEditor;
 use crate::status::{Message, count};
 use crate::tabs::Tabs;
 use crate::ui;
@@ -32,6 +34,10 @@ pub struct Places {
     pub state: PathBuf,
     pub trash: PathBuf,
     pub stylix: PathBuf,
+    /// For the file that bulk rename edits.
+    pub temp: PathBuf,
+    /// $TERMINAL. Without it, or if it isn't there, the first known one is taken.
+    pub terminal: Option<String>,
 }
 
 impl Places {
@@ -44,6 +50,8 @@ impl Places {
             state: scout_core::state::default_path(),
             trash: scout_core::fileops::home_trash(),
             stylix: scout_core::theme::stylix_path(),
+            temp: std::env::temp_dir(),
+            terminal: std::env::var("TERMINAL").ok(),
         }
     }
 }
@@ -88,6 +96,10 @@ pub struct Scout {
 
     // Visual mode.
     pub(crate) visual: Option<Visual>,
+
+    // Bulk rename and undo.
+    pub(crate) editor_open: Option<OpenEditor>,
+    pub undo_stack: UndoStack,
 
     // Which-key, tasks, the key map and the failure card.
     pub overlays: Overlays,
@@ -139,6 +151,8 @@ impl Scout {
         let changed = handle.clone();
         let watcher = FolderWatcher::new(move |folders| changed.update_if(move |s, _| s.folders_changed(&folders)));
         Self {
+            undo_stack: UndoStack::with_trash(places.trash.clone()),
+            editor_open: None,
             places,
             look,
             options: ViewOptions::default(),
@@ -207,6 +221,7 @@ impl Scout {
         let reason = self.closing.take().unwrap_or_else(|| "the window manager".into());
         let tabs = count(self.tabs.count(), "tab");
         scout_core::logging::info(&format!("window closed by {reason}: {} ({tabs})", self.current.path.display()));
+        self.editor_open = None;
         if !self.never_opened {
             self.save_session(tx);
         }

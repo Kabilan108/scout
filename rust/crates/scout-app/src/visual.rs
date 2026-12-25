@@ -53,6 +53,7 @@ impl Scout {
         if self.is_visual() {
             self.end_visual(tx);
         } else if let Some(anchor) = self.current.name_at_cursor() {
+            tx.instant();
             self.visual = Some(Visual { anchor, anchor_row: self.current.cursor, base: self.marks.clone() });
             self.update_visual();
         }
@@ -61,7 +62,9 @@ impl Scout {
     /// Keeps the marks. Call before anything changes them, the rows or the folder on the user's behalf.
     pub(crate) fn end_visual(&mut self, tx: &mut Tx) {
         self.settle(tx);
-        self.visual = None;
+        if self.visual.take().is_some() {
+            tx.instant();
+        }
     }
 
     /// Call when the cursor or the rows changed.

@@ -85,13 +85,16 @@ impl Scout {
         }
     }
 
-    /// Lists a folder off the UI thread. The answer counts only while the slot still shows that folder.
+    /// Lists a folder off the UI thread. The answer counts only while the slot still shows that folder, and if no
+    /// newer one was asked for.
     pub(crate) fn list(&mut self, slot: Slot) {
-        let path = self.folder(slot).path.clone();
+        let folder = self.folder(slot);
+        folder.asked += 1;
+        let (path, asked) = (folder.path.clone(), folder.asked);
         let handle = self.handle.clone();
         let spawned = rune::task::spawn("list-folder", move || {
             let listed = list_directory(&path).map_err(|e| os_message(&e));
-            handle.update_if(move |s, tx| s.listed(slot, &path, listed, tx));
+            handle.update_if(move |s, tx| s.folder(slot).asked == asked && s.listed(slot, &path, listed, tx));
         });
         if let Err(e) = spawned {
             scout_core::logging::error(&format!("can't start listing: {e}"));
