@@ -275,7 +275,8 @@ scout_is_gone() { ! kill -0 "$SCOUT_PID" 2> /dev/null; }
 # crash, and stderr for errors that aren't in the log.
 quit_scout() {
     keys --any --settle 0 -M ctrl q -m ctrl
-    if ! until_true 5 scout_is_gone; then
+    # Saving the session waits for the disk, which a busy machine can hold up for long.
+    if ! until_true 30 scout_is_gone; then
         fail "scout still running after Ctrl-q"
         kill "$SCOUT_PID"
     fi
