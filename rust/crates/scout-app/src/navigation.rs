@@ -170,7 +170,9 @@ impl Scout {
                     if expected.is_some() || self.current.listed >= self.wanted_from { self.wanted.take() } else { None };
                 let want = wanted.or_else(|| self.last_selected.get(&self.current.path).cloned());
                 let row = want.as_deref().and_then(|name| self.current.row_of(name));
-                self.set_cursor(row.unwrap_or(self.last_row) as i64, tx);
+                let last = self.current.len().saturating_sub(1);
+                self.current.cursor = row.unwrap_or(self.last_row).min(last);
+                self.cursor_moved(tx);
                 // A filter that hides the remembered entry shouldn't make us forget it.
                 if let (Some(want), None, false) = (want, row, self.current.filter().is_empty()) {
                     self.last_selected.insert(self.current.path.clone(), want);
@@ -203,7 +205,14 @@ impl Scout {
 
     pub fn set_cursor(&mut self, row: i64, tx: &mut Tx) {
         let last = self.current.len().saturating_sub(1);
-        self.current.cursor = usize::try_from(row).unwrap_or(0).min(last);
+        let row = usize::try_from(row).unwrap_or(0).min(last);
+        if row == self.current.cursor {
+            // A file that waits to be selected, but is filtered out, is still the one to come back to.
+            tx.instant();
+            self.scroll_to_cursor(Slot::Current, tx);
+            return;
+        }
+        self.current.cursor = row;
         self.cursor_moved(tx);
     }
 

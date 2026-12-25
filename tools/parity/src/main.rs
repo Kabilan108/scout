@@ -24,6 +24,7 @@ const USAGE: &str = "usage:
 options:
   --allow-exec FILE   a file the programs may execute besides themselves, repeatable
   --keep              keep the folders both runs worked in
+  --plain             random lists without bulk renames and restores, whose failures end differently on purpose
   --verbose           print what program A answered, even where nothing differs
 A PROGRAM may carry arguments: \"path/to/scout --key-script\". Exits with 0 if nothing differs, 1 if
 something does, 2 if the comparison could not be made.";
@@ -34,13 +35,22 @@ pub struct Options {
     pub keep: bool,
     pub verbose: bool,
     random: Option<(u64, u64)>,
+    /// Random lists leave out what the two programs do differently on purpose, or it would hide the rest.
+    pub plain: bool,
     since: (Option<i64>, Option<i64>),
     rest: Vec<OsString>,
 }
 
 fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Options> {
-    let mut options =
-        Options { allow_exec: Vec::new(), keep: false, verbose: false, random: None, since: (None, None), rest: Vec::new() };
+    let mut options = Options {
+        allow_exec: Vec::new(),
+        keep: false,
+        verbose: false,
+        random: None,
+        plain: false,
+        since: (None, None),
+        rest: Vec::new(),
+    };
     let mut arguments = arguments;
     while let Some(argument) = arguments.next() {
         let mut value = || arguments.next().ok_or_else(|| format!("{} needs a value", argument.display()));
@@ -50,6 +60,7 @@ fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Options> {
             Some("--allow-exec") => options.allow_exec.push(value()?.into()),
             Some("--keep") => options.keep = true,
             Some("--verbose") => options.verbose = true,
+            Some("--plain") => options.plain = true,
             Some("--random") => {
                 let (seed, count) = (number(value()?)?, number(value()?)?);
                 options.random = Some((seed.unsigned_abs(), count.unsigned_abs()));

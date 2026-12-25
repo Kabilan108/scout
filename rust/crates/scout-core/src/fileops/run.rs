@@ -98,7 +98,7 @@ impl Run<'_> {
         self.update(|p| p.current = path.display().to_string());
     }
     pub fn error(&self, path: &Path, message: &str) {
-        self.update(|p| p.errors.push(format!("{}: {message}", path.display())));
+        self.update(|p| p.errors.push(format!("{}: {message}", staging::final_path(path).display())));
     }
     pub fn os_error(&self, path: &Path, error: Errno) {
         self.error(path, &os_message(&error.into()));

@@ -25,6 +25,7 @@
     {
       overlays.default = final: prev: {
         scout = final.callPackage ./package.nix { inherit commit; };
+        scout-rune = final.callPackage ./package-rune.nix { inherit commit; };
       };
 
       homeManagerModules.default = import ./nix/hm-module.nix self;
@@ -32,6 +33,7 @@
 
       packages = forAllSystems (pkgs: {
         scout = pkgs.callPackage ./package.nix { inherit commit; };
+        scout-rune = pkgs.callPackage ./package-rune.nix { inherit commit; };
         default = self.packages.${pkgs.stdenv.hostPlatform.system}.scout;
       });
 
@@ -45,7 +47,7 @@
       checks = forAllSystems (
         pkgs:
         {
-          scout = self.packages.${pkgs.stdenv.hostPlatform.system}.scout;
+          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) scout scout-rune;
         }
         // import ./nix/checks.nix { inherit self home-manager pkgs; }
       );

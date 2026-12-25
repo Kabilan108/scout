@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::hash::{BuildHasher, RandomState};
+use std::io::ErrorKind;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -15,9 +16,9 @@ use scout_core::chooser::clean_path;
 use scout_core::clipboard::{ClipboardFiles, GNOME_COPIED, KDE_CUT, PLAIN, URI_LIST};
 use scout_core::commands::expand_home;
 use scout_core::entry::{EntryKind, FileEntry};
-use scout_core::fileops::{self, Job, Task, TaskId, TaskKind, TaskState, rename_all};
+use scout_core::fileops::{self, Job, Task, TaskId, TaskKind, TaskState, rename_all, rename_no_replace};
 use scout_core::undo::UndoAction;
-use scout_core::{display_name, logging};
+use scout_core::{display_name, logging, os_message};
 
 use crate::navigation::Slot;
 use crate::overlays::{TaskHooks, TaskRow};
@@ -472,12 +473,15 @@ impl Scout {
     /// `to` counts from the folder `from` is in, whatever shows by now.
     fn rename_to(&mut self, from: &Path, to: &Path, tx: &mut Tx) -> bool {
         let to = clean_path(&from.parent().unwrap_or(from).join(to));
-        let (done, problems) = rename_all(&[(from.to_owned(), to.clone())]);
-        if let Some(problem) = problems.into_iter().next() {
+        let renamed = if to == from { Err(ErrorKind::AlreadyExists.into()) } else { rename_no_replace(from, &to) };
+        if let Err(e) = renamed {
+            let taken = e.kind() == ErrorKind::AlreadyExists;
+            let problem =
+                if taken { format!("{} already exists", base_name(&to)) } else { format!("rename failed: {}", os_message(&e)) };
             self.error(problem, tx);
             return false;
         }
-        self.undo_stack.record_renames(&done);
+        self.undo_stack.record_renames(&[(from.to_owned(), to.clone())]);
         if to.parent() == Some(&self.current.path) {
             self.select_when_listed(&to);
         } else {
@@ -526,7 +530,7 @@ impl Scout {
                 }
                 self.say(Level::Success, format!("created {shown}"), tx);
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => self.error(format!("{shown} already exists"), tx),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => self.error(format!("{shown} already exists"), tx),
             Err(e) => {
                 logging::error(&format!("could not create {}: {e}", path.display()));
                 self.error(format!("could not create {shown}"), tx);

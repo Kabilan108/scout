@@ -215,3 +215,6 @@ File dialogs and the service (U6):
 - The parent column of a dialog has the same darker background as in other windows. The Qt build paints it like the middle one.
 - Zoom and tabs are remembered without waiting for the disk. The Qt build waits, which holds up closing and zooming for seconds while
   the disk is busy. After a power cut the last change may be forgotten.
+- Trashing that fails leaves no empty trash folder behind.
+- If the file a tab remembers was renamed in another tab, the cursor goes to the row it had. The Qt build may go to the first row.
+- Alt with a letter or digit types nothing in a prompt. In the Qt build it types the character.

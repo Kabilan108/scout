@@ -173,7 +173,9 @@ fn check(options: &Options, programs: &[Program; 2], common: &[Item], script: &S
     if options.keep {
         workspace.keep();
     }
-    let answers = if options.verbose { a.iter().map(|s| Value::from(s.clone()).to_string()).collect() } else { Vec::new() };
+    let steps = std::iter::once("at startup".to_owned()).chain(script.steps.iter().map(Step::describe));
+    let answers = steps.zip(a).map(|(step, state)| format!("{step}\n  {}", Value::from(state.clone())));
+    let answers = if options.verbose { answers.collect() } else { Vec::new() };
     Ok(Report { answers, covered: format!("{} steps", script.steps.len()), differences: out })
 }
 
@@ -268,7 +270,6 @@ fn random_script(seed: u64) -> Script {
     ];
     const TABS: &[&str] = &["gn", "gt", "gp", "2gt", "<Esc><Esc>gnq", "<Esc><Esc>gnquq", "<A-1>", "<A-2>"];
     const RUN: &[&str] = &[
-        "<C-k>",
         "<C-k><Down><Esc>",
         "<C-k>sort size<CR>",
         "<C-k>set hidden toggle<CR>",

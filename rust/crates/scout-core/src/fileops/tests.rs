@@ -502,6 +502,22 @@ fn links_point_at_the_source() {
     assert_eq!(failed.errors, [format!("{}: No such file or directory", base.join("notes.md").display())]);
 }
 
+/// The hidden name a copy has until it is done would mean nothing to anybody.
+#[test]
+fn errors_name_files_as_the_user_knows_them() {
+    let root = tempfile::tempdir().unwrap();
+    let (source, gone) = (root.path().join("a.txt"), root.path().join("gone"));
+    fs::write(&source, "a").unwrap();
+    symlink("a.txt", root.path().join("link")).unwrap();
+    for name in ["a.txt", "link"] {
+        let failed = run(Job::Copy { sources: vec![root.path().join(name)], into: gone.clone() });
+        assert_eq!(failed.errors, [format!("{}: No such file or directory", gone.join(name).display())]);
+    }
+    let staged = |name: &str| staging::final_path(Path::new(name)).display().to_string();
+    assert_eq!(staged("/x/.a.tar.gz.scout-partial-0123abcd/in/b"), "/x/a.tar.gz/in/b");
+    assert_eq!(staged("/x/.scout-partial-0123abcd/.b"), "/x/.scout-partial-0123abcd/.b");
+}
+
 #[test]
 fn moving_within_a_folder_does_nothing() {
     let tree = tree();

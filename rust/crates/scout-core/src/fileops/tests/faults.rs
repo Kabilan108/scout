@@ -485,10 +485,10 @@ fn a_copy_never_descends_into_itself() {
     let p = run_with(copy(&[base.join("src")], base.join("beta")), step);
     assert_eq!(p.state, TaskState::Failed);
     assert!(p.errors.len() == 1 && p.created.is_empty());
-    // It stops at the hidden copy itself, not some levels further down.
+    // It stops at the copy itself, not some levels further down.
     let stopped_at = Path::new(p.errors[0].strip_suffix(": cannot put a folder inside itself").unwrap());
-    assert!(stopped_at.parent().unwrap().ends_with("beta"), "{}", stopped_at.display());
-    assert_eq!(stopped_at.to_str().unwrap().matches(".src.scout-partial-").count(), 1);
+    assert!(stopped_at.ends_with("beta/src"), "{}", stopped_at.display());
+    assert_eq!(stopped_at.components().filter(|part| part.as_os_str() == "src").count(), 2);
     let beta = ["a", "b"].map(|name| base.join("src").join(name).join("beta")).into_iter().find(|beta| exists(beta)).unwrap();
     assert_eq!(names(beta), [""; 0]);
 }

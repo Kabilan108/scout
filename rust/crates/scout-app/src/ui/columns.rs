@@ -55,7 +55,15 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
     }
     let note =
         |words: String, c: Rgb| el().px(12.0).py(8.0).w_full().child(text(words).font(s.look.font()).color(color(c)).wrap());
-    let viewport = shown.viewport.clone();
+    // Also without rows, or going back to a folder would count on the height the column had before.
+    let (viewport, area) = (shown.viewport.clone(), shown.viewport.clone());
+    let base = base.on_layout_tx(move |_: &mut Scout, [_, _, _, height], tx| {
+        if area.height.replace(height) == height {
+            tx.live_only();
+        } else {
+            tx.instant();
+        }
+    });
     match shown.emptiness() {
         Emptiness::Error(error) => base.child(note(error, p.red)),
         Emptiness::Message(words) => base.child(note(words.into(), p.subtext)),

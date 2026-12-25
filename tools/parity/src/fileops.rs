@@ -75,7 +75,13 @@ pub fn compare(options: &Options, a: &OsString, b: &OsString, lists: &[OsString]
     let programs = [Program::parse(a)?, Program::parse(b)?];
     let mut inputs = Vec::new();
     if let Some((seed, count)) = random {
-        inputs.extend((seed..seed + count).map(|seed| (format!("random {seed}"), random_list(seed))));
+        inputs.extend((seed..seed + count).map(|seed| {
+            let mut list = random_list(seed);
+            if options.plain {
+                list.operations.retain(|o| !matches!(o, Operation::RenameAll { .. } | Operation::Restore { .. }));
+            }
+            (format!("random {seed}"), list)
+        }));
     } else {
         let mut files: Vec<PathBuf> = lists.iter().map(std::convert::Into::into).collect();
         if files.is_empty() {

@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rustix::fs::{CWD, FlockOperation, Mode, OFlags, flock, openat};
@@ -72,6 +72,18 @@ fn is_locked(parent: impl AsFd, name: &OsStr) -> bool {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
     let opened = openat(parent, name, flags, Mode::empty());
     opened.is_ok_and(|copy| flock(copy, FlockOperation::NonBlockingLockShared) == Err(Errno::WOULDBLOCK))
+}
+
+/// What a copy will be called once it is done, and the same for what is inside it.
+pub(super) fn final_path(path: &Path) -> PathBuf {
+    let ending = format!(".scout-{PARTIAL}-");
+    let final_name = |part: Component| {
+        let bytes = part.as_os_str().as_bytes();
+        let end = bytes.windows(ending.len()).position(|part| part == ending.as_bytes());
+        end.filter(|end| *end > 1 && bytes[0] == b'.')
+            .map_or(part.as_os_str().to_owned(), |end| OsStr::from_bytes(&bytes[1..end]).to_owned())
+    };
+    path.components().map(final_name).collect()
 }
 
 fn looks_staged(name: &OsStr) -> bool {
