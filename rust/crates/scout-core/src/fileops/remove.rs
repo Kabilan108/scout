@@ -47,10 +47,10 @@ struct Remover<'a> {
 
 impl Remover<'_> {
     /// Why an entry has to stay, whatever the user asked for.
-    fn protected(&self, stat: &Stat) -> Option<&'static str> {
+    fn protected(&self, parent: BorrowedFd<'_>, name: &OsStr, stat: &Stat) -> Option<&'static str> {
         if stat.is_mounted_below(&self.above) {
             Some("is a mount point")
-        } else if !matches!(self.which, Which::Staged(_)) && staging::is_live(stat) {
+        } else if !matches!(self.which, Which::Staged(_)) && staging::is_live(parent, name, stat) {
             Some(STILL_COPYING)
         } else {
             None
@@ -86,7 +86,7 @@ impl Visitor for Remover<'_> {
             Ok(stat) => stat,
             Err(error) => return Visit::Done(self.failed(path, error)),
         };
-        if let Some(reason) = self.protected(&stat) {
+        if let Some(reason) = self.protected(parent, name, &stat) {
             self.run.error(path, reason);
             return Visit::Done(Outcome::Failed);
         }
@@ -107,10 +107,6 @@ impl Visitor for Remover<'_> {
             Which::Everything | Which::Copied(_) => sys::open_folder(parent, name),
         };
         match opened.and_then(|folder| Ok((Stat::of(&folder)?, folder))) {
-            Ok((_, folder)) if !matches!(self.which, Which::Staged(_)) && staging::is_locked(&folder, name) => {
-                self.run.error(path, STILL_COPYING);
-                Visit::Done(Outcome::Failed)
-            }
             Ok((opened, folder)) if opened.same_file(&stat) => {
                 self.levels.push(id);
                 Visit::Enter(folder, opened)

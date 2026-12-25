@@ -97,36 +97,60 @@ pub fn rename_all(renames: &[(PathBuf, PathBuf)]) -> (Vec<(PathBuf, PathBuf)>, V
     let mut steps = Vec::new();
     match rename_in_order(&moves, &mut steps) {
         Ok(()) => (moves.into_iter().cloned().collect(), Vec::new()),
-        Err(problem) => {
-            let put_back = |(from, to): &(PathBuf, PathBuf)| {
-                let failed = rename_no_replace(to, from).is_err();
-                failed.then(|| format!("{} was left as {}", base_name(from), base_name(to)))
-            };
-            (Vec::new(), std::iter::once(problem).chain(steps.iter().rev().filter_map(put_back)).collect())
-        }
+        Err(problem) => (Vec::new(), [vec![problem], put_back(&moves, &steps)].concat()),
     }
 }
 
+/// One rename that was made, for `moves[index]`.
+pub(super) struct Renamed {
+    index: usize,
+    pub from: PathBuf,
+    pub to: PathBuf,
+    entry: Stat,
+}
+
+/// Takes back the last step first. Returns where the entries are for which that didn't work.
+pub(super) fn put_back(moves: &[&(PathBuf, PathBuf)], steps: &[Renamed]) -> Vec<String> {
+    let mut places: Vec<&Path> = moves.iter().map(|(from, _)| from.as_path()).collect();
+    steps.iter().for_each(|step| places[step.index] = &step.to);
+    for step in steps.iter().rev() {
+        // It isn't there if a later step couldn't be taken back, or if somebody has put another file in its place.
+        let is_there = Stat::at(CWD, &step.to).is_ok_and(|now| now.is_still(&step.entry));
+        if is_there && rename_no_replace(&step.to, &step.from).is_ok() {
+            places[step.index] = &step.from;
+        }
+    }
+    let left = moves.iter().zip(places).filter(|((from, _), place)| from != place);
+    left.map(|((from, _), place)| format!("{} was left as {}", base_name(from), base_name(place))).collect()
+}
+
 fn check(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<(), String> {
-    let sources: HashSet<&Path> = renames.iter().map(|(from, _)| from.as_path()).collect();
-    let moving: HashMap<PathBuf, &Path> =
-        renames.iter().filter(|(from, to)| from != to).map(|(from, _)| (sys::resolved_entry(from), from.as_path())).collect();
+    let real: Vec<PathBuf> = renames.iter().map(|(from, _)| sys::resolved_entry(from)).collect();
+    let sources: HashSet<&Path> = real.iter().map(PathBuf::as_path).collect();
+    let moving = renames.iter().zip(&real).filter(|((from, to), _)| from != to);
+    let moving: HashMap<&Path, &Path> = moving.map(|((from, _), real)| (real.as_path(), from.as_path())).collect();
     let mut targets = HashSet::new();
-    for (from, to) in renames {
+    let mut seen = HashSet::new();
+    for ((from, to), real) in renames.iter().zip(&real) {
         if let Err(error) = from.symlink_metadata() {
             return Err(format!("{}: {}", base_name(from), os_message(&error)));
         }
-        if !targets.insert(to.as_path()) {
+        let real_to = sys::resolved_entry(to);
+        if !targets.insert(real_to.clone()) {
             return Err(format!("two entries would be named {}", base_name(to)));
         }
-        if !sources.contains(to.as_path()) && to.symlink_metadata().is_ok() {
+        if !sources.contains(real_to.as_path()) && to.symlink_metadata().is_ok() {
             return Err(format!("{} already exists", base_name(to)));
         }
-        // Its path would stop working once the folder around it is renamed.
+        // Paths through a folder stop working once it is renamed.
+        let around = |path: &Path| path.ancestors().skip(1).find_map(|folder| moving.get(folder));
         if from != to
-            && let Some(folder) = sys::resolved_entry(from).ancestors().skip(1).find_map(|folder| moving.get(folder))
+            && let Some(folder) = around(real).or_else(|| around(&real_to))
         {
             return Err(format!("{} is inside {}, which is being renamed too", base_name(from), base_name(folder)));
+        }
+        if !seen.insert(real) {
+            return Err(format!("{} is listed twice", base_name(from)));
         }
     }
     Ok(())
@@ -134,16 +158,12 @@ fn check(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<(), String> {
 
 /// Each rename waits until its new name is free. Only a circle needs a hidden name, and only one at a time, so
 /// little is left out of sight if scout is killed. `steps` gets every rename that was made.
-pub(super) fn rename_in_order(
-    moves: &[&(PathBuf, PathBuf)],
-    steps: &mut Vec<(PathBuf, PathBuf)>,
-) -> std::result::Result<(), String> {
-    let mut rename = |from: &Path, to: &Path, problem: &dyn Fn(&str) -> String| match rename_no_replace(from, to) {
-        Ok(()) => {
-            steps.push((from.to_owned(), to.to_owned()));
-            Ok(())
-        }
-        Err(error) => Err(problem(&os_message(&error))),
+pub(super) fn rename_in_order(moves: &[&(PathBuf, PathBuf)], steps: &mut Vec<Renamed>) -> std::result::Result<(), String> {
+    let mut rename = |index: usize, from: &Path, to: &Path| -> io::Result<()> {
+        let entry = Stat::at(CWD, from)?;
+        rename_no_replace(from, to)?;
+        steps.push(Renamed { index, from: from.to_owned(), to: to.to_owned(), entry });
+        Ok(())
     };
     let heir: HashMap<&Path, usize> = moves.iter().enumerate().map(|(i, (_, to))| (to.as_path(), i)).collect();
     let mut taken: HashSet<&Path> = moves.iter().map(|(from, _)| from.as_path()).collect();
@@ -156,7 +176,8 @@ pub(super) fn rename_in_order(
         while let Some(i) = ready.pop() {
             let (from, to) = moves[i];
             let now = hidden.take_if(|(waiting, _)| *waiting == i).map(|(_, path)| path);
-            rename(now.as_deref().unwrap_or(from), to, &|e| format!("{} → {}: {e}", base_name(from), base_name(to)))?;
+            rename(i, now.as_deref().unwrap_or(from), to)
+                .map_err(|e| format!("{} → {}: {}", base_name(from), base_name(to), os_message(&e)))?;
             left[i] = false;
             if taken.remove(from.as_path()) {
                 ready.extend(heir.get(from.as_path()));
@@ -168,9 +189,8 @@ pub(super) fn rename_in_order(
         let Some((from, _)) = moves.get(first_left) else { return Ok(()) };
         let name = from.file_name().zip(from.parent());
         let temp = name.and_then(|(name, folder)| unique_destination(folder, &sys::hidden_name(name, "rename")));
-        let temp = temp.ok_or_else(|| format!("{}: {}", base_name(from), os_message(&Errno::EXIST.into())))?;
-        rename(from, &temp, &|e| format!("{}: {e}", base_name(from)))?;
-        hidden = Some((first_left, temp));
+        let made = temp.ok_or(Errno::EXIST.into()).and_then(|temp| rename(first_left, from, &temp).map(|()| temp));
+        hidden = Some((first_left, made.map_err(|e| format!("{}: {}", base_name(from), os_message(&e)))?));
         taken.remove(from.as_path());
         ready.extend(heir.get(from.as_path()));
     }

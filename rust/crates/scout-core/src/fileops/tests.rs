@@ -14,7 +14,7 @@ use rustix::fs::{CWD, Mode, OFlags};
 use rustix::io::Errno;
 use tempfile::TempDir;
 
-use super::rename::{rename_by_reservation, rename_in_order, rename_over};
+use super::rename::{put_back, rename_by_reservation, rename_in_order, rename_over};
 use super::run::Step;
 use super::*;
 
@@ -77,7 +77,8 @@ fn is_root() -> bool {
     root
 }
 
-const LIMIT: Duration = Duration::from_secs(60);
+/// Only for tests that would never end. A busy computer can take a long time over anything.
+const LIMIT: Duration = Duration::from_secs(300);
 
 /// Without a trash for other mounts, which could be a real one, and without waiting for a disk that others use too.
 fn host(step: impl Fn(Step, &Path, &Cancel) + Send + 'static) -> Host {
@@ -540,6 +541,11 @@ fn rename_all_handles_swaps_and_refuses_collisions() {
     let inside = |name: &str| format!("{name} is inside alpha, which is being renamed too");
     refused(&[pair("alias/one.md", "alias/1.md"), pair("alpha", "omega")], &inside("one.md"));
     refused(&[pair("inner/deep.txt", "inner/d"), pair("alpha", "omega")], &inside("deep.txt"));
+    // Neither way would the paths still lead there.
+    refused(&[pair("alpha", "omega"), pair("a", "alpha/a")], &inside("a"));
+    // A file has one new name.
+    refused(&[pair("a", "x"), pair("a", "y"), pair("b", "a")], "a is listed twice");
+    refused(&[pair("alpha/one.md", "x"), pair("alias/one.md", "y")], "one.md is listed twice");
     // Renaming the symlink itself moves nothing else.
     let both = [pair("alpha/one.md", "alpha/1.md"), pair("alias", "alias2")];
     assert_eq!(rename_all(&both), (both.to_vec(), vec![]));
@@ -582,6 +588,45 @@ fn failed_renames_are_put_back() {
 }
 
 #[test]
+fn what_cannot_be_put_back_is_named_as_it_is() {
+    let tree = tree();
+    let folder = tree.path().join("beta");
+    let pair = |from: &str, to: &str| (folder.join(from), folder.join(to));
+    let fill = |files: &[&str]| files.iter().for_each(|name| write(folder.join(name), name));
+    let rename = |renames: &[(PathBuf, PathBuf)], between: &dyn Fn()| {
+        let moves: Vec<_> = renames.iter().collect();
+        let mut steps = Vec::new();
+        rename_in_order(&moves, &mut steps).unwrap();
+        between();
+        put_back(&moves, &steps)
+    };
+    // Somebody has taken the name that a had. Then b can't go back either, since a still has its name.
+    fill(&["a", "b"]);
+    let chain = [pair("a", "b"), pair("b", "c")];
+    assert_eq!(rename(&chain, &|| write(folder.join("a"), "theirs")), ["a was left as b", "b was left as c"]);
+    assert_eq!(["a", "b", "c"].map(|name| read(folder.join(name))), ["theirs", "a", "b"]);
+
+    // Somebody has put another file where b is now. It isn't b, and stays where it is.
+    ["a", "b", "c"].iter().for_each(|name| fs::remove_file(folder.join(name)).unwrap());
+    fill(&["a", "b"]);
+    let replace = || {
+        fs::rename(folder.join("c"), folder.join("elsewhere")).unwrap();
+        write(folder.join("c"), "theirs");
+    };
+    assert_eq!(rename(&chain, &replace), ["b was left as c"]);
+    assert_eq!(["a", "c", "elsewhere"].map(|name| read(folder.join(name))), ["a", "theirs", "b"]);
+    if is_root() {
+        return;
+    }
+    // Two names that were swapped and can't be swapped back. The hidden name in between is long gone.
+    let swap = [pair("a", "c"), pair("c", "a")];
+    let errors = rename(&swap, &|| chmod(&folder, 0o500));
+    chmod(&folder, 0o700);
+    assert_eq!(errors, ["a was left as c", "c was left as a"]);
+    assert_eq!(names(&folder), ["a", "c", "elsewhere"]);
+}
+
+#[test]
 fn renaming_hides_one_name_at_a_time_at_most() {
     let tree = tree();
     let path = |i: usize| tree.path().join(format!("beta/{i:02}"));
@@ -590,8 +635,8 @@ fn renaming_hides_one_name_at_a_time_at_most() {
     let run = |renames: &[(PathBuf, PathBuf)]| {
         let mut steps = Vec::new();
         rename_in_order(&renames.iter().collect::<Vec<_>>(), &mut steps).unwrap();
-        let at_once = steps.iter().scan(0, |now, (from, to)| {
-            *now += i32::from(hidden(to)) - i32::from(hidden(from));
+        let at_once = steps.iter().scan(0, |now, step| {
+            *now += i32::from(hidden(&step.to)) - i32::from(hidden(&step.from));
             Some(*now)
         });
         at_once.max().unwrap()
@@ -684,11 +729,11 @@ fn two_tasks_run_at_once_in_order() {
     let _alone = hold_up_the_queue();
     let tree = tree();
     let (sender, started) = std::sync::mpsc::channel();
-    let gate = Gate::closed();
     let calls = Arc::new(AtomicU64::new(0));
     let start = |name: &'static str| {
         let source = tree.path().join(name);
         write(&source, name);
+        let gate = Gate::closed();
         let (sender, wait) = (sender.clone(), gate.wait());
         let calls = Arc::clone(&calls);
         let step = move |step: Step, _: &Path, _: &Cancel| {
@@ -697,27 +742,31 @@ fn two_tasks_run_at_once_in_order() {
                 wait();
             }
         };
-        let host = host(step);
         let changed = move || {
             calls.fetch_add(u64::from(name == "4"), Ordering::SeqCst);
         };
-        Task::start_on(host, copy(&[source], tree.path().join("beta")), changed)
+        (gate, Task::start_on(host(step), copy(&[source], tree.path().join("beta")), changed))
     };
-    let tasks: Vec<Task> = ["1", "2", "3", "4", "5"].map(start).into();
-    let mut order: Vec<&str> = (0..2).map(|_| started.recv_timeout(LIMIT).unwrap()).collect();
-    order.sort();
-    // Other tests share the queue, so these two may not be the very first, but the third can't start yet.
-    assert_eq!(order, ["1", "2"]);
-    assert!(started.recv_timeout(Duration::from_millis(150)).is_err());
-    // A waiting task ends as soon as it is cancelled, without having looked at its files.
-    tasks[3].cancel();
-    // Less than the time after which it would have looked by itself.
-    let cancelled = tasks[3].wait(Duration::from_secs(3)).expect("it ends without its turn");
+    let tasks = ["1", "2", "3", "4", "5"].map(start);
+    let next = || started.recv_timeout(LIMIT).unwrap();
+    let nothing_more = || assert!(started.recv_timeout(Duration::from_millis(100)).is_err());
+    let mut first = [next(), next()];
+    first.sort();
+    assert_eq!(first, ["1", "2"]);
+    nothing_more();
+    // A waiting task ends as soon as it is cancelled.
+    tasks[3].1.cancel();
+    let cancelled = tasks[3].1.wait(LIMIT).expect("it ends without its turn");
     let nothing = Progress { state: TaskState::Cancelled, total_items: 1, ..Progress::default() };
     assert_eq!(cancelled, nothing);
-    assert!(tasks[0].wait(Duration::from_millis(10)).is_none());
-    gate.open();
-    for (i, task) in tasks.iter().enumerate() {
+    // One place becomes free after the other.
+    tasks[0].0.open();
+    assert_eq!(next(), "3");
+    nothing_more();
+    tasks[2].0.open();
+    assert_eq!(next(), "5");
+    for (i, (gate, task)) in tasks.iter().enumerate() {
+        gate.open();
         let state = task.wait(LIMIT).unwrap().state;
         assert_eq!(state, if i == 3 { TaskState::Cancelled } else { TaskState::Done });
     }

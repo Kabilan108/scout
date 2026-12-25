@@ -75,12 +75,15 @@ File operations (C1):
 - A move to another file system waits until the copies are on the disk before it removes the originals, and shows "writing to the
   disk…". If the disk reports an error, or the move is cancelled meanwhile, nothing is moved. The Qt build removes the originals at
   once, and a power cut or an unplugged disk can then lose the files.
-- Such a move handles up to 64 items, or 3 seconds' worth of them, together. Cancelling takes back the items that aren't done yet.
-- Two tasks that work on the same files take turns. The Qt build runs them together, and deleting a folder while something is being
-  moved into it can lose files for good. No task, in this process or another scout, touches a copy that is still being made: it says
-  "is still being copied".
+- Such a move handles items that go from one folder to one other together, up to 64 of them or 3 seconds' worth. Cancelling takes back
+  the ones that aren't done yet. An original also stays when the folder its copy went into has been moved away meanwhile.
+- Two tasks whose files could overlap take turns, in the order they were started, also when a mount or a symlink hides that they do.
+  The Qt build runs them together, and deleting a folder while something is being moved into it can lose files for good.
+- No task, in this process or another scout, touches a copy that is still being made: it says "is still being copied".
 - Copies have exactly the original's mode, except setuid and setgid on files. The Qt build applies the umask to files.
-- Copies keep the user's extended attributes and access lists where the file system has them. The Qt build drops them.
+- Copies keep the user's extended attributes and access lists. The Qt build drops them. Where the file system has no access lists, a
+  copy of a file with one is for its owner only, since the mode alone can't say whom the list kept out.
+- Nobody else can read a copy until it is finished. In the Qt build, it has the original's mode from the start.
 - Copying "/" is refused as copying a folder into itself, and linking to it as "Invalid argument". The Qt build links it as " (2)".
 
 Trash (C1). Where these differ, it is from Qt's library:
@@ -102,8 +105,8 @@ Bulk rename (C1):
   renames that worked.
 - Names are only hidden for a moment to break up a circle, such as two files that swap names, and one at a time. The Qt build hides
   all of them first, and leaves them so if it is killed.
-- Renaming a folder together with something inside it is refused, also when a symlink leads there. The Qt build can leave the inner
-  file under a hidden name.
+- Listing an entry twice is refused, and so is renaming a folder together with something inside it, also when a symlink leads there.
+  The Qt build can leave the inner file under a hidden name.
 - Names and edited lines that aren't UTF-8 are refused, where the Qt build puts U+FFFD into the new names. A line with a NUL is
   refused, where the Qt build cuts the name off there.
 - A byte order mark at the start is ignored as in the Qt build, unless the first name really starts with one.
@@ -114,6 +117,8 @@ The same as in the Qt build, and listed here because it can surprise (C1):
 
 - Hard links become separate copies, holes in sparse files are filled, and copied symlinks get new times.
 - Files can still change unnoticed in the instant between scout's last look and their removal, or through a memory mapping.
+- Two scout processes don't take turns. If one is deleting the folder that the other moves something into, just when the copies get
+  their final names, files can be lost. While the copies are being made, or when the folder is only moved or trashed, nothing is.
 - Trashing never copies. A file on a mount where the user can't create a trash stays where it is, with "could not move to trash".
 - Undo can't tell a file from one that replaced it within the same few milliseconds.
 - Names longer than 245 bytes can't be trashed.

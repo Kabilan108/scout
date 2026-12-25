@@ -3,6 +3,7 @@
 use std::process::Command;
 use std::sync::atomic::AtomicUsize;
 
+use super::faults::{Mount, child_root, with_mounts};
 use super::*;
 
 const COPYING: &str = "is still being copied";
@@ -92,6 +93,131 @@ fn a_copy_in_progress_is_left_alone() {
     }
 }
 
+/// Y is one big file here.
+fn single_file() -> Option<Setup> {
+    let s = Setup::new()?;
+    fs::remove_dir_all(s.y()).unwrap();
+    write(s.y(), "one file");
+    Some(s)
+}
+
+#[test]
+fn a_single_file_in_progress_is_left_alone() {
+    let jobs: [(&str, MakeJob); 5] = [
+        ("delete around it", |a, _| Job::Delete { sources: vec![a.to_owned()] }),
+        ("copy around it", |a, out| copy(&[a.to_owned()], out.to_owned())),
+        ("delete it", |a, _| Job::Delete { sources: vec![hidden_copy(&a.join("sub"))] }),
+        ("rename it", |a, _| move_to(&[hidden_copy(&a.join("sub"))], a.to_owned())),
+        ("trash it", |a, _| Job::Trash { sources: vec![hidden_copy(&a.join("sub"))], trash: a.with_file_name("Trash") }),
+    ];
+    for (what, job) in jobs {
+        let Some(s) = single_file() else { return };
+        let (a, out) = (s.a(), s.other.path().join("out"));
+        let seen = Arc::new(Mutex::new(None));
+        let step = {
+            let seen = Arc::clone(&seen);
+            during(Step::Bytes, s.other.path().to_owned(), 1, move || {
+                *seen.lock().unwrap() = Some(run_unqueued(host(|_, _, _| {}), job(&a, &out), |_| {}));
+            })
+        };
+        let p = run_with(s.job(), step);
+        let seen = seen.lock().unwrap().take().expect("the other job ran");
+        assert!(seen.errors[0].ends_with(COPYING), "{what}: {:?}", seen.errors);
+        assert_eq!((p.state, p.errors), (TaskState::Done, vec![]), "{what}");
+        assert_eq!(read(s.a().join("sub/Y")), "one file");
+    }
+}
+
+#[test]
+fn a_source_stays_when_its_copy_was_carried_away() {
+    // Another program, or a second scout, renames the folder that the copy is going to.
+    for sync in [1, 2] {
+        let Some(s) = Setup::new() else { return };
+        let (a, elsewhere) = (s.a(), s.tree.path().join("elsewhere"));
+        let step = {
+            let (a, elsewhere) = (a.clone(), elsewhere.clone());
+            let count = AtomicUsize::new(0);
+            move |step: Step, _: &Path, _: &Cancel| {
+                if step == Step::Sync && count.fetch_add(1, Ordering::Relaxed) + 1 == sync {
+                    fs::rename(&a, &elsewhere).unwrap();
+                }
+            }
+        };
+        let p = run_with(s.job(), step);
+        let error = "copied, but the original was kept, because the copy was moved or deleted meanwhile";
+        assert_eq!((p.state, p.created, p.moved), (TaskState::Failed, vec![], vec![]));
+        assert_eq!(p.errors, [format!("{}: {error}", s.y().display())]);
+        assert_eq!((names(s.y()).len(), names(elsewhere.join("sub/Y")).len()), (10, 10));
+    }
+}
+
+#[test]
+fn a_folder_swapped_right_after_it_was_made_is_not_ours() {
+    let Some(s) = Setup::new() else { return };
+    let (sub, aside) = (s.a().join("sub"), s.tree.path().join("aside"));
+    let step = {
+        let sub = sub.clone();
+        during(Step::Made, s.other.path().to_owned(), 1, move || {
+            let hidden = hidden_copy(&sub);
+            fs::rename(&hidden, &aside).unwrap();
+            write(hidden.join("keep"), "theirs");
+        })
+    };
+    let p = run_with(s.job(), step);
+    assert_eq!((p.state, p.moved, names(s.y()).len()), (TaskState::Failed, vec![], 10));
+    assert_eq!(read(hidden_copy(&sub).join("keep")), "theirs");
+    assert_eq!(names(hidden_copy(&sub)), ["keep"]);
+}
+
+#[test]
+fn a_copy_known_twice_stays_known() {
+    let tree = tree();
+    let folder: OwnedFd = fs::File::open(tree.path()).unwrap().into();
+    let (one, two) = (staging::Staging::new(&folder).unwrap(), staging::Staging::new(&folder).unwrap());
+    drop(one);
+    assert!(staging::holds(&sys::resolved(tree.path())));
+    drop(two);
+    assert!(!staging::holds(&sys::resolved(tree.path())));
+}
+
+#[test]
+fn jobs_wait_for_each_other_through_a_bind_mount() {
+    if let Some(root) = child_root() {
+        let near = tempfile::tempdir_in(&root).unwrap();
+        let Some(other) = other_device(&near) else { return };
+        let y = other.path().join("Y");
+        (0..10).for_each(|i| write(y.join(i.to_string()), "x"));
+        let gate = Gate::closed();
+        let (sender, copying) = std::sync::mpsc::channel();
+        let step = {
+            let wait = gate.wait();
+            during(Step::Copy, y.clone(), 6, move || {
+                sender.send(()).unwrap();
+                wait();
+            })
+        };
+        let first = Task::start_on(host(step), move_to(std::slice::from_ref(&y), root.join("mnt/sub")), || {});
+        copying.recv_timeout(LIMIT).unwrap();
+        let sub = root.join("victim/sub");
+        let trash = Job::Trash { sources: vec![sub.clone()], trash: root.join("Trash") };
+        let second = Task::start_on(host(|_, _, _| {}), trash, || {});
+        assert!(second.wait(Duration::from_millis(200)).is_none());
+        assert!(exists(&sub));
+        gate.open();
+        let (first, second) = (first.wait(LIMIT).unwrap(), second.wait(LIMIT).unwrap());
+        assert_eq!((first.state, first.errors), (TaskState::Done, vec![]));
+        assert_eq!((second.state, second.errors), (TaskState::Done, vec![]));
+        assert!(!exists(&y) && !exists(&sub));
+        return assert_eq!(names(root.join("Trash/files/sub/Y")).len(), 10);
+    }
+    let tree = tree();
+    let base = tree.path();
+    fs::create_dir_all(base.join("victim/sub")).unwrap();
+    fs::create_dir(base.join("mnt")).unwrap();
+    let mounts = [(Mount::Again(&base.join("victim")), &*base.join("mnt"))];
+    with_mounts("other_jobs::jobs_wait_for_each_other_through_a_bind_mount", base, &mounts);
+}
+
 fn only_file(folder: &Path) -> PathBuf {
     folder.join(names(folder).first().expect("some files have been copied"))
 }
@@ -158,32 +284,50 @@ fn nothing_is_moved_into_a_copy_in_progress() {
 
 #[test]
 fn other_processes_leave_a_copy_in_progress_alone() {
-    const TARGET: &str = "SCOUT_TEST_DELETE";
-    if let Some(target) = std::env::var_os(TARGET) {
-        let p = run(Job::Delete { sources: vec![target.into()] });
-        return println!("{:?} {:?}", p.state, p.errors);
+    const JOB: &str = "SCOUT_TEST_JOB";
+    if let Some(folder) = std::env::var_os(JOB) {
+        let a = PathBuf::from(folder);
+        let hidden = hidden_copy(&a.join("sub"));
+        let trash = Job::Trash { sources: vec![hidden.clone()], trash: a.with_file_name("Trash") };
+        for job in [trash, Job::Delete { sources: vec![hidden] }, Job::Delete { sources: vec![a] }] {
+            let p = run(job);
+            println!("{:?} {:?}", p.state, p.errors);
+        }
+        return;
     }
-    let Some(s) = Setup::new() else { return };
-    let a = s.a();
-    let said = Arc::new(Mutex::new(String::new()));
-    let step = {
-        let said = Arc::clone(&said);
-        during(Step::Copy, s.y(), 6, move || {
-            let mut child = Command::new(std::env::current_exe().unwrap());
-            child.args(["--exact", "fileops::tests::other_jobs::other_processes_leave_a_copy_in_progress_alone", "--nocapture"]);
-            let output = child.env(TARGET, &a).output().unwrap();
-            *said.lock().unwrap() = String::from_utf8(output.stdout).unwrap();
-        })
-    };
-    let p = run_with(s.job(), step);
-    let said = said.lock().unwrap().clone();
-    assert!(said.contains("Failed") && said.contains(COPYING), "{said}");
-    s.assert_moved(&p);
+    for (setup, step, parent) in [
+        (Setup::new as fn() -> Option<Setup>, Step::Copy, Setup::y as fn(&Setup) -> PathBuf),
+        (single_file, Step::Bytes, |s| s.other.path().to_owned()),
+    ] {
+        let Some(s) = setup() else { return };
+        let a = s.a();
+        let said = Arc::new(Mutex::new(String::new()));
+        let step = {
+            let said = Arc::clone(&said);
+            during(step, parent(&s), 1, move || {
+                let mut child = Command::new(std::env::current_exe().unwrap());
+                child.args([
+                    "--exact",
+                    "fileops::tests::other_jobs::other_processes_leave_a_copy_in_progress_alone",
+                    "--nocapture",
+                ]);
+                let output = child.env(JOB, &a).output().unwrap();
+                *said.lock().unwrap() = String::from_utf8(output.stdout).unwrap();
+            })
+        };
+        let p = run_with(s.job(), step);
+        let said = said.lock().unwrap().clone();
+        assert_eq!((said.matches("Failed").count(), said.matches(COPYING).count()), (3, 3), "{said}");
+        assert_eq!((p.state, p.errors), (TaskState::Done, vec![]));
+        assert!(exists(s.a().join("sub/Y")) && !exists(s.y()));
+    }
 
     // What a killed process left behind isn't locked, and can go.
-    let left = s.a().join(".x.scout-partial-0123abcd");
-    write(left.join("file"), "x");
-    assert_eq!(run(Job::Delete { sources: vec![left] }).errors, [""; 0]);
+    let tree = tree();
+    let left = [".x.scout-partial-0123abcd/file", ".y.scout-partial-0123abcd"].map(|name| tree.path().join(name));
+    left.iter().for_each(|path| write(path, "x"));
+    let sources = vec![left[0].parent().unwrap().to_owned(), left[1].clone()];
+    assert_eq!(run(Job::Delete { sources }).errors, [""; 0]);
 }
 
 #[test]

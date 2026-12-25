@@ -1,7 +1,7 @@
 //! Carries out a job, one source after another.
 
 use std::cell::{Cell, RefCell};
-use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -13,7 +13,7 @@ use super::copy::{measure, stage};
 use super::remove::{Which, remove};
 use super::rename::{make_folders, move_to_unique, remove_empty, rename_at};
 use super::staging::{self, STILL_COPYING};
-use super::sys::{self, Place, Stat};
+use super::sys::{self, Place};
 use super::trash::{mount_top, trash, trash_info_path};
 use super::{INSIDE_ITSELF, Job, Progress, Shared, is_same_or_inside, unique_destination};
 use crate::{Cancel, os_message};
@@ -33,6 +33,8 @@ pub(super) enum Step {
     Remove,
     /// Saw a folder or a symlink here, and is about to open it.
     Open,
+    /// Made the copy of this source folder, and is about to open it.
+    Made,
     /// About to wait for the disk.
     Sync,
 }
@@ -124,22 +126,35 @@ impl Run<'_> {
 
     fn each<T: Source>(&self, items: &[T], into: Option<&Path>, act: impl Fn(&T)) {
         for item in items {
+            let source = item.path();
+            let target = item.target().map(Path::to_owned).or_else(|| Some(into?.join(source.file_name()?)));
+            // Before anything is looked up or made for this item, which could depend on them.
+            if !target.as_ref().is_some_and(|target| self.waiting.borrow().goes_with(source, target)) {
+                self.finish_moves();
+            }
             if self.cancelled() {
                 break;
             }
-            self.working_on(item.path());
+            self.working_on(source);
+            let waiting = self.waiting.borrow().len();
             // The source itself may be a symlink, which says nothing about where it leads.
-            if staging::holds(&sys::resolved_entry(item.path())) {
-                self.error(item.path(), STILL_COPYING);
-            } else if into.map(sys::resolved).or(item.target().map(sys::resolved_entry)).is_some_and(|to| staging::holds(&to)) {
+            if staging::holds(&sys::resolved_entry(source)) {
+                self.error(source, STILL_COPYING);
+            } else if target.is_some_and(|target| staging::holds(&sys::resolved_entry(&target))) {
                 // Its owner may yet remove it with everything in it.
-                self.error(item.path(), "the destination is still being copied");
+                self.error(source, "the destination is still being copied");
             } else {
                 act(item);
             }
-            self.update(|p| p.done_items += 1);
+            if self.waiting.borrow().len() == waiting {
+                self.done();
+            }
         }
         self.finish_moves();
+    }
+
+    pub fn done(&self) {
+        self.update(|p| p.done_items += 1);
     }
 
     fn reported<T>(&self, path: &Path, result: Result<T>) -> Option<T> {
@@ -165,31 +180,13 @@ impl Run<'_> {
             return;
         }
         let Some(from) = self.reported(source, Place::find(source)) else { return };
-        let Some(folder) = self.reported(source, sys::open_path(into)) else { return };
-        let renamed = self.rename_within_mount(&from, &folder, || move_to_unique(self, &from, &folder, into, &from.name));
-        match renamed {
-            Err(Errno::XDEV) => {
-                let (source, into) = (source.to_owned(), into.to_owned());
-                self.move_across(Move { source, from, into, exact: None, info: None, parents: Vec::new() });
-            }
-            Err(Errno::CANCELED) => {}
-            renamed => {
-                if let Some(to) = self.reported(source, renamed) {
-                    self.moved(source, to);
-                }
-            }
+        let renamed = sys::open_path(into).and_then(|folder| move_to_unique(self, &from, &folder, into, &from.name));
+        if renamed == Err(Errno::XDEV) {
+            let (source, into) = (source.to_owned(), into.to_owned());
+            self.move_across(Move { source, from, into, exact: None, info: None, parents: Vec::new() });
+        } else if let Some(to) = self.reported(source, renamed) {
+            self.moved(source, to);
         }
-    }
-
-    /// Fails with `XDEV` right away where a rename can't work, and with `CANCELED` if the task has been cancelled.
-    fn rename_within_mount<T>(&self, from: &Place, folder: &OwnedFd, rename: impl FnOnce() -> Result<T>) -> Result<T> {
-        if !Stat::of(folder)?.same_mount(&Stat::of(&from.folder)?) {
-            return Err(Errno::XDEV);
-        }
-        // Names are given in the order of the sources.
-        self.finish_moves();
-        // That has taken back the moves before this one.
-        if self.cancelled() { Err(Errno::CANCELED) } else { rename() }
     }
 
     pub fn moved(&self, from: &Path, to: PathBuf) {
@@ -234,9 +231,7 @@ impl Run<'_> {
         // When this fails, so does the rename, and reports it.
         let parents = make_folders(parent).unwrap_or_default();
         self.step(Step::Rename, to);
-        let renamed = sys::open_path(parent)
-            .and_then(|folder| self.rename_within_mount(&from, &folder, || rename_at(&from.folder, &from.name, &folder, name)));
-        match renamed {
+        match sys::open_path(parent).and_then(|folder| rename_at(&from.folder, &from.name, &folder, name)) {
             Ok(()) => {
                 // A leftover info file does no harm.
                 if let Some(info) = info {
@@ -248,7 +243,6 @@ impl Run<'_> {
                 let (source, into, exact) = (source.to_owned(), parent.to_owned(), Some(name.to_owned()));
                 return self.move_across(Move { source, from, into, exact, info, parents });
             }
-            Err(Errno::CANCELED) => {}
             Err(Errno::EXIST) => self.error(source, &format!("{} already exists", to.display())),
             Err(error) => self.os_error(source, error),
         }
