@@ -163,6 +163,33 @@ pub struct Progress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TaskId(pub u64);
 
+/// How many tasks of this process haven't ended.
+static UNENDED: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// Waits until every task of this process has ended, whoever started it. False if `limit` is over first.
+pub fn wait_for_all(limit: Duration) -> bool {
+    let (count, ended) = &UNENDED;
+    let count = count.lock().unwrap_or_else(PoisonError::into_inner);
+    let waited = ended.wait_timeout_while(count, limit, |count| *count > 0);
+    *waited.unwrap_or_else(PoisonError::into_inner).0 == 0
+}
+
+struct Unended;
+
+impl Unended {
+    fn new() -> Self {
+        *UNENDED.0.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        Self
+    }
+}
+
+impl Drop for Unended {
+    fn drop(&mut self) {
+        *UNENDED.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        UNENDED.1.notify_all();
+    }
+}
+
 /// A running or finished job. Clones watch the same one.
 #[derive(Clone)]
 pub struct Task {
@@ -199,6 +226,7 @@ impl Task {
             Arc::new(Shared { id, job, cancel: Cancel::default(), progress: Mutex::new(progress), ended: Condvar::new() });
         let turn = queue::QUEUE.enter(id);
         let changed = Arc::new(changed);
+        let unended = Unended::new();
         let work = {
             let (shared, changed) = (Arc::clone(&inner), Arc::clone(&changed));
             move || {
@@ -209,6 +237,7 @@ impl Task {
                 }));
                 drop(turn);
                 shared.end(ended.is_err().then(|| "scout failed unexpectedly; see scout.log".to_owned()));
+                drop(unended);
                 changed();
             }
         };

@@ -16,6 +16,16 @@ use crate::window::Scout;
 pub const NAME: &str = "dialog-name";
 
 const RADIUS: f32 = 4.0;
+const SIDE: f32 = 10.0;
+const GAP: f32 = 8.0;
+const NAME_LABEL: &str = "Name";
+/// Between the hint and the name, besides the gap.
+const BEFORE_NAME: f32 = 16.0;
+/// A shorter piece of the hint says nothing.
+const SHORTEST_HINT: f32 = 60.0;
+const BUTTON_SIDE: f32 = 14.0;
+/// Between a checkbox and its label.
+const TICK_GAP: f32 = 6.0;
 /// Above and below everything in the bar.
 const PADDING: f32 = 6.0;
 /// What the name field and the buttons add to a line of text.
@@ -44,19 +54,50 @@ pub fn option_key(row: usize) -> String {
 /// 0 in other windows.
 pub fn bar_height(s: &Scout) -> f32 {
     let around = |dialog: &Dialog| 2.0 * PADDING + if dialog.name.is_some() { FIELD } else { BUTTON };
-    s.dialog.as_ref().map_or(0.0, |dialog| s.look.line_height() + around(dialog))
+    s.dialog.as_ref().map_or(0.0, |dialog| s.look.line_height() + around(dialog) + 1.0)
 }
 
-pub fn bar(s: &Scout) -> Option<El> {
+/// What everything but the hint needs, without cutting a label.
+fn around_hint(look: &Look, dialog: &Dialog, accept: &str) -> f32 {
+    let mut widths = vec![2.0 * SIDE, card::width(look, "Cancel") + 2.0 * BUTTON_SIDE, accept_width(look, accept)];
+    if dialog.name.is_some() {
+        widths.push(BEFORE_NAME + card::width(look, NAME_LABEL) + GAP + shortest_name(dialog));
+    }
+    if dialog.filter.is_some() {
+        widths.push(drop_down_width(look, dialog, Picks::Filter));
+    }
+    for (i, choice) in dialog.request.choices.iter().enumerate() {
+        let label = card::width(look, &choice.label);
+        widths.push(match () {
+            () if choice.options.is_empty() => look.line_height() - 1.0 + TICK_GAP + label,
+            () if choice.label.is_empty() => drop_down_width(look, dialog, Picks::Choice(i)),
+            () => label + GAP + drop_down_width(look, dialog, Picks::Choice(i)),
+        });
+    }
+    widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32
+}
+
+fn accept_width(look: &Look, label: &str) -> f32 {
+    (card::width(look, label) + 2.0 * BUTTON_SIDE).min(100.0)
+}
+
+/// The caller's choices leave less for it.
+fn shortest_name(dialog: &Dialog) -> f32 {
+    if dialog.request.choices.is_empty() { 140.0 } else { 80.0 }
+}
+
+pub fn bar(s: &Scout, width: f32) -> Option<El> {
     let dialog = s.dialog.as_ref()?;
     let (look, p) = (&s.look, s.look.palette());
     let (hint, accept) = chooser::labels(&dialog.request, &s.current.path, &s.places.home);
-    let mut line = row().key("dialog-bar").w_full().px(10.0).py(PADDING).gap(8.0).center_y().fill(color(p.mantle));
+    let mut line = row().key("dialog-bar").w_full().px(SIDE).py(PADDING).gap(GAP).center_y().fill(color(p.mantle));
+    let shows_hint = width - around_hint(look, dialog, &accept) >= SHORTEST_HINT;
     let hint = card::words(look, hint, p.subtext).key("dialog-hint").min_w(0.0).shrink_by(FIRST).truncate();
     line = match &dialog.name {
         Some(name) => {
-            let label = card::words(look, "Name", p.text).pl(16.0).min_w(16.0).shrink();
-            line.child(hint).child(label).child(name_field(look, dialog, name))
+            let label = card::words(look, NAME_LABEL, p.text).min_w(0.0).shrink();
+            let label = if shows_hint { line.child(hint).child(label.pl(BEFORE_NAME)) } else { line.child(label) };
+            label.child(name_field(look, dialog, name))
         }
         None => line.child(hint.grow(1.0)),
     };
@@ -74,13 +115,13 @@ pub fn bar(s: &Scout) -> Option<El> {
         }
     }
     let cancel = button(look, "Cancel", false).key("dialog-cancel").on_press(|s: &mut Scout, tx: &mut Tx| s.cancel_dialog(tx));
-    let accept_width = card::width(look, &accept) + 28.0;
     let accept = button(look, &accept, true)
         .key("dialog-accept")
-        .min_w(accept_width.min(100.0))
+        .min_w(accept_width(look, &accept))
         .shrink()
         .on_press(|s: &mut Scout, tx: &mut Tx| s.accept(false, tx));
-    Some(line.child(cancel).child(accept))
+    let rule = card::rule(look).key("dialog-rule");
+    Some(col().w_full().child(rule).child(line.child(cancel).child(accept)))
 }
 
 fn name_field(look: &Look, dialog: &Dialog, name: &rune::TextEdit) -> El {
@@ -109,7 +150,7 @@ fn name_field(look: &Look, dialog: &Dialog, name: &rune::TextEdit) -> El {
     row()
         .key("dialog-name-box")
         .grow(1.0)
-        .min_w(if dialog.request.choices.is_empty() { 140.0 } else { 80.0 })
+        .min_w(shortest_name(dialog))
         .h(look.line_height() + FIELD)
         .px(9.0)
         .center_y()
@@ -125,7 +166,7 @@ fn button(look: &Look, label: &str, accepts: bool) -> El {
     let words = card::words(look, label, ink).font(if accepts { look.bold() } else { look.font() });
     row()
         .h(look.line_height() + BUTTON)
-        .px(14.0)
+        .px(BUTTON_SIDE)
         .center_y()
         .fill(color(bg))
         .hover_fill(color(hover))
@@ -142,15 +183,19 @@ fn lighter(c: Rgb) -> Rgb {
     mix(c, Rgb::WHITE, 0.15)
 }
 
+fn drop_down_width(look: &Look, dialog: &Dialog, picks: Picks) -> f32 {
+    let widest = dialog.options(picks).0.iter().map(|label| card::width(look, label)).fold(0.0, f32::max);
+    widest + ARROW + LIST_GAP + 2.0 * LIST_PADDING
+}
+
 fn drop_down(look: &Look, dialog: &Dialog, picks: Picks) -> El {
     let p = look.palette();
     let (options, on) = dialog.options(picks);
-    let widest = options.iter().map(|label| card::width(look, label)).fold(0.0, f32::max);
     let label = options.get(on).copied().unwrap_or_default();
     row()
         .key(list_key(picks))
         .h(look.row_height())
-        .w(widest + ARROW + LIST_GAP + 2.0 * LIST_PADDING)
+        .w(drop_down_width(look, dialog, picks))
         .min_w(40.0)
         .shrink()
         .px(LIST_PADDING)
@@ -191,7 +236,7 @@ fn checkbox(look: &Look, label: &str, i: usize, on: bool) -> El {
     row()
         .key(format!("dialog-choice-{i}"))
         .h(look.row_height())
-        .gap(6.0)
+        .gap(TICK_GAP)
         .center_y()
         .min_w(size)
         .shrink()

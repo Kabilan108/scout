@@ -114,6 +114,10 @@ impl Files {
         (!shares.is_empty()).then(|| format!("{} {share:.0}%", count(shares.len(), "task")))
     }
 
+    pub(crate) fn cancel(&self) {
+        self.running().for_each(Task::cancel);
+    }
+
     pub(crate) fn reading_since(&self) -> Option<f64> {
         self.reading_since
     }
@@ -122,15 +126,28 @@ impl Files {
         self.reading_since.is_none() && self.running().next().is_none()
     }
 
-    /// Cancels everything and waits for it to stop, so that no half-made copy is left behind.
-    pub(crate) fn stop(&mut self) {
-        self.running().for_each(Task::cancel);
+    /// Waits for what was cancelled to stop, so that no half-made copy is left behind.
+    pub(crate) fn wait(&self) {
         let end = Instant::now() + LAST_WAIT;
         for task in self.running() {
             if task.wait(end.saturating_duration_since(Instant::now())).is_none() {
                 logging::warning(&format!("still running at the end: {}", task.title()));
             }
         }
+    }
+}
+
+/// Also when the display is lost, and the window goes without closing.
+impl Drop for Files {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+/// For the end of the program. Everything should have been cancelled by now.
+pub(crate) fn wait_for_tasks() {
+    if !fileops::wait_for_all(LAST_WAIT) {
+        logging::warning("file tasks are still running at the end");
     }
 }
 

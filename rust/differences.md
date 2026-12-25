@@ -218,6 +218,13 @@ File dialogs and the service (U6):
 - Trashing that fails leaves no empty trash folder behind.
 - If the file a tab remembers was renamed in another tab, the cursor goes to the row it had. The Qt build may go to the first row.
 - Alt with a letter or digit types nothing in a prompt. In the Qt build it types the character.
+- Saving as "name/" says there is no such folder unless there is one. The Qt build saves a file called "name", or offers to replace it.
+- Choosing a folder, or saving several files into one, says so when the folder is gone by then. The Qt build answers with it.
+- Escape acts at once while a folder is being read, and calls off the keys typed before it that still wait. In the Qt build no
+  key waits.
+- In a dialog too narrow for a useful piece of the hint, there is none.
+- A line separates a dialog's bar from the columns, since both have the same color on the left.
+- Closing a window of the service while it copies or deletes doesn't wait for that to stop. The service stays until it has.
 - Keys typed right after changing folders wait until the new folder is listed, for a second at most. The Qt build applies them to
   the folder before.
 - After zooming, the list scrolls so that the cursor stays in sight.

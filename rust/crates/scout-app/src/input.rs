@@ -86,7 +86,10 @@ impl Scout {
 
     /// A key that neither a prompt nor a dialog's name field took.
     pub(crate) fn window_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.keys_wait(tx.clock()) {
+        if event.key == RuneKey::Escape {
+            // It calls off what still waits, and needs no listing itself.
+            self.typed_ahead.clear();
+        } else if self.keys_wait(tx.clock()) {
             self.typed_ahead.push(event.clone());
             tx.wake_at_key(WAITED, self.keys_wait_until());
             return true;

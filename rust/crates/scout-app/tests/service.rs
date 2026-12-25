@@ -9,13 +9,14 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use common::{CTRL, Window, places, root};
 use rune::{Env, Key, Mods, Runtime};
 use scout_app::service::{self, Opening, Service};
+use scout_core::fileops::{self, Job, Task, TaskState};
 use scout_service::ServiceHandle;
 use zbus::blocking::{Connection, connection::Builder};
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
@@ -230,9 +231,9 @@ fn a_withdrawn_dialog_closes_even_with_a_question_open() {
 }
 
 #[test]
-fn a_request_withdrawn_before_its_window_opens_leaves_none_behind() {
+fn a_request_withdrawn_before_its_window_opens_opens_none() {
     let Some(daemon) = Daemon::new() else { return };
-    let mut desktop = Desktop::new(&daemon, NEVER);
+    let mut desktop = Desktop::new(&daemon, Duration::from_millis(200));
     let open = desktop.dialog("OpenFile", "/request/1", "Gone");
     wait_until("the service has it", || {
         let peer = "org.freedesktop.DBus.Introspectable";
@@ -241,10 +242,8 @@ fn a_request_withdrawn_before_its_window_opens_leaves_none_behind() {
     });
     desktop.withdraw("/request/1");
     assert_eq!(open.join().unwrap().unwrap().0, 1);
-    let (mut window, _) = desktop.window();
-    desktop.rt.frame(0.016);
-    window.frame();
-    assert_eq!(window.rt.take_shell_request(), Some(rune::Shell::Close));
+    wait_until("it quits, idle", || desktop.quits());
+    assert!(desktop.opened.try_recv().is_err(), "a window opened");
 }
 
 #[test]
@@ -364,4 +363,72 @@ fn without_a_bus_it_ends_with_an_error() {
     });
     assert_eq!(status.load(Ordering::SeqCst), 1);
     service.stop();
+}
+
+/// A file task that goes on after it was cancelled, as on a dead network mount, until the sender is dropped.
+fn stuck(window: &mut Window) -> (Task, Sender<()>) {
+    let (release, held) = channel::<()>();
+    let (began, begun) = channel();
+    let held = std::sync::Mutex::new(held);
+    let sources = vec![window.path("nothing")];
+    let task = Task::start(Job::Delete { sources }, move || {
+        began.send(()).ok();
+        held.lock().unwrap().recv().ok();
+    });
+    begun.recv_timeout(LIMIT).unwrap();
+    assert_eq!(task.progress().state, TaskState::Running);
+    window.rt.state.files.tasks.push(task.clone());
+    (task, release)
+}
+
+#[test]
+fn closing_waits_for_no_file_task_but_the_service_does() {
+    let Some(daemon) = Daemon::new() else { return };
+    let mut desktop = Desktop::new(&daemon, Duration::from_millis(200));
+    let open = desktop.dialog("OpenFile", "/request/1", "Busy");
+    let (mut window, _) = desktop.window();
+    let (_task, release) = stuck(&mut window);
+    let closing = Instant::now();
+    close(window);
+    assert!(closing.elapsed() < Duration::from_secs(2), "every window of the service stood still");
+    assert_eq!(open.join().unwrap().unwrap().0, 1);
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        assert!(!desktop.quits(), "it left a task behind");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!fileops::wait_for_all(Duration::from_millis(50)), "the end of the program waits too");
+    drop(release);
+    assert!(fileops::wait_for_all(LIMIT));
+    wait_until("it quits", || desktop.quits());
+}
+
+#[test]
+fn other_windows_wait_for_their_tasks() {
+    let mut window = Window::open(root(), "home");
+    let (task, release) = stuck(&mut window);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        drop(release);
+    });
+    let closing = Instant::now();
+    close(window);
+    assert!(closing.elapsed() >= Duration::from_millis(300), "the process would end with the task still running");
+    assert_ne!(task.progress().state, TaskState::Running);
+}
+
+#[test]
+fn a_program_that_still_runs_keeps_the_service() {
+    let Some(daemon) = Daemon::new() else { return };
+    let mut desktop = Desktop::new(&daemon, Duration::from_millis(200));
+    let go = desktop.root.path().join("go");
+    let wait = format!("while [ ! -e '{}' ]; do sleep 0.05; done", go.display());
+    scout_core::launcher::run(&"sh".into(), &["-c".into(), wait.into()], desktop.root.path(), |_| {});
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        assert!(!desktop.quits());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::fs::write(go, "").unwrap();
+    wait_until("it quits", || desktop.quits());
 }

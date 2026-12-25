@@ -92,6 +92,7 @@ impl Scout {
         if !self.cd(&start.folder, start.select.as_deref(), false, tx) {
             let home = self.places.home.clone();
             self.cd(&home, None, false, tx);
+            self.error(format!("could not open {}", start.folder.display()), tx);
         }
         if self.dialog.as_ref().is_some_and(|d| d.request.mode == ChooserMode::Save) {
             self.set_name(&start.name, start.name_selection, tx);
@@ -296,7 +297,9 @@ impl Scout {
     }
 
     fn suggest_name(&mut self, tx: &mut Tx) {
-        let Some(name) = self.dialog.as_ref().map(|d| d.request.current_name.clone()) else { return };
+        let Some(dialog) = &mut self.dialog else { return };
+        dialog.request.current_file = None;
+        let name = dialog.request.current_name.clone();
         self.set_name(&name, stem(&name), tx);
     }
 
@@ -304,10 +307,8 @@ impl Scout {
     fn use_name(&mut self, name: &OsStr, tx: &mut Tx) {
         let shown = display_name(name);
         self.set_name(&shown, stem(&shown), tx);
-        // What the field shows of a name that isn't UTF-8 stands for this file from now on, wherever the cursor goes.
-        if name.to_str().is_none()
-            && let Some(dialog) = &mut self.dialog
-        {
+        // The field can't show every name, so what it shows stands for this one, wherever the cursor goes.
+        if let Some(dialog) = &mut self.dialog {
             dialog.request.current_file = Some(self.current.path.join(name));
         }
         self.focus_name(false, tx);
@@ -368,11 +369,6 @@ impl Scout {
             self.list_key(event, tx);
             return true;
         }
-        // Leaving needs no listing, which may never come.
-        if event.key == Key::Escape && !self.naming() && self.typed_ahead.is_empty() && self.keys_wait(tx.clock()) {
-            self.handle_key(event, tx);
-            return true;
-        }
         let plain_tab = event.key == Key::Tab && !event.mods.ctrl && !event.mods.alt;
         if plain_tab && !dialog.naming && dialog.name.is_some() && self.typed_ahead.is_empty() && !self.keys_wait(tx.clock()) {
             self.focus_name(true, tx);
@@ -409,6 +405,9 @@ impl Scout {
         }
         if self.dialog_key(event, tx) {
             return true;
+        }
+        if event.key == Key::Escape {
+            self.typed_ahead.clear();
         }
         if !self.typed_ahead.is_empty() {
             if self.keys_wait(tx.clock()) {

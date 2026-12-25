@@ -303,6 +303,9 @@ pub fn accept(request: &ChooserRequest, now: Situation<'_>) -> Decision {
             let paths: Vec<PathBuf> = if request.multiple && !now.marks.is_empty() {
                 now.marks.iter().filter(|p| p.is_dir() == request.directory).cloned().collect()
             } else if request.directory {
+                if !now.folder.is_dir() {
+                    return no_such_folder(now.folder, now.home);
+                }
                 vec![now.folder.into()]
             } else {
                 file.iter().map(|e| e.path.clone()).collect()
@@ -317,8 +320,13 @@ pub fn accept(request: &ChooserRequest, now: Situation<'_>) -> Decision {
             Some(entry) if now.from_cursor => Decision::UseName(entry.name.clone()),
             _ => save(request, now),
         },
+        ChooserMode::SaveFiles if !now.folder.is_dir() => no_such_folder(now.folder, now.home),
         ChooserMode::SaveFiles => save_files(&request.files, now.folder),
     }
+}
+
+fn no_such_folder(folder: &Path, home: &Path) -> Decision {
+    Decision::Problem(format!("no such folder: {}", tilde(folder, home)))
 }
 
 fn save(request: &ChooserRequest, now: Situation<'_>) -> Decision {
@@ -327,8 +335,9 @@ fn save(request: &ChooserRequest, now: Situation<'_>) -> Decision {
         return Decision::Problem("type a file name".into());
     }
     let shown = [request.current_file.as_deref().and_then(Path::file_name), now.cursor.map(|e| e.name.as_os_str())];
-    let path = match shown.into_iter().flatten().find(|name| name.to_str().is_none() && display_name(name) == now.name) {
-        // The field can't show this name's bytes, so it stands for the name it was filled with.
+    // The field shows U+FFFD for bytes that aren't UTF-8, so such a name stands for the one it was filled with.
+    let unclear = now.name.contains(char::REPLACEMENT_CHARACTER);
+    let path = match shown.into_iter().flatten().find(|name| unclear && display_name(name) == now.name) {
         Some(name) => now.folder.join(name),
         None if typed == "~" => now.home.into(),
         None => match typed.strip_prefix("~/") {
@@ -340,8 +349,11 @@ fn save(request: &ChooserRequest, now: Situation<'_>) -> Decision {
     if path.is_dir() {
         return Decision::EnterFolder(path);
     }
+    if typed.ends_with('/') || typed.ends_with("/.") {
+        return no_such_folder(&path, now.home);
+    }
     match path.parent() {
-        Some(parent) if !parent.is_dir() => Decision::Problem(format!("no such folder: {}", tilde(parent, now.home))),
+        Some(parent) if !parent.is_dir() => no_such_folder(parent, now.home),
         _ => match is_free(&path) {
             Ok(true) => Decision::Accept(vec![path]),
             Ok(false) => Decision::ConfirmReplace(path),
@@ -585,6 +597,26 @@ mod tests {
         let cursor = entry(&odd);
         assert_eq!(accept(&plain, Situation { cursor: Some(&cursor), ..now }), Decision::ConfirmReplace(odd));
         assert_eq!(accept(&plain, now), Decision::Accept(vec![folder.join(&shown)]), "typed by hand");
+    }
+
+    #[test]
+    fn folders_that_are_not_there() {
+        let tree = Tree::new();
+        let folder = tree.0.path();
+        let gone = |shown: &str| Decision::Problem(format!("no such folder: {shown}"));
+        let save = ChooserRequest { mode: ChooserMode::Save, ..ChooserRequest::default() };
+        for name in ["ghost/", "ghost//", "ghost/."] {
+            assert_eq!(accept(&save, Situation { name, ..tree.now(folder) }), gone("~/ghost"));
+        }
+        assert_eq!(accept(&save, Situation { name: "notes.md/", ..tree.now(folder) }), gone("~/notes.md"));
+        let enter = Decision::EnterFolder(tree.at("alpha"));
+        assert_eq!(accept(&save, Situation { name: "alpha/", ..tree.now(folder) }), enter);
+
+        let here = tree.at("gone");
+        let several = ChooserRequest { mode: ChooserMode::SaveFiles, files: vec!["a".into()], ..ChooserRequest::default() };
+        assert_eq!(accept(&several, tree.now(&here)), gone("~/gone"));
+        let choose = ChooserRequest { directory: true, ..ChooserRequest::default() };
+        assert_eq!(accept(&choose, tree.now(&here)), gone("~/gone"));
     }
 
     #[test]

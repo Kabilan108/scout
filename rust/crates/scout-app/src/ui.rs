@@ -49,7 +49,7 @@ pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
         .fill(color(p.base))
         .child(bars::header(s))
         .child(columns)
-        .children(dialog::bar(s))
+        .children(dialog::bar(s, width))
         .children(prompt::bar(s))
         .child(bars::status(s))
         .children(overlays::cards(s, cx))

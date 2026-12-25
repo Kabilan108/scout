@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use scout_core::{config, launcher, logging, report};
 
+use crate::files::wait_for_tasks;
 use crate::look::follow_desktop;
 use crate::service;
 use crate::window::{Places, app, default_keymap};
@@ -111,8 +112,12 @@ fn window(path: Option<PathBuf>, config: bool) -> u8 {
     // Rune ends the process with the last window, so nothing after `try_run` would run.
     rune::fast_exit(|| logging::log_exit(0));
     let app = app(places, path.as_deref());
+    // Scout draws everything itself and asks for light or dark below; the rest would only keep the portal busy.
+    rune::leave_preferences_to_app();
     let _colors = follow_desktop(app.handle());
-    match app.args([]).try_run() {
+    let ended = app.args([]).try_run();
+    wait_for_tasks();
+    match ended {
         Ok(()) => 0,
         Err(e) => {
             logging::error(&format!("the window failed: {e}"));
