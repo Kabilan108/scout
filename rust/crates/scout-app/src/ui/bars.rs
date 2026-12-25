@@ -1,5 +1,7 @@
 //! The header and the status bar. Qt source: HeaderBar and StatusBar in overlays.cpp.
 
+use rune::text::{MiddleTruncate, fit_middle};
+use rune::tok::TextStyle;
 use rune::{El, Tx, col, el, row, text};
 use scout_core::display_name;
 
@@ -37,6 +39,12 @@ pub fn header(s: &Scout) -> El {
 
 const LONGEST_LABEL: f32 = 140.0;
 
+/// Cut here and not by the layout, which would leave the tab as wide as the uncut label.
+fn shortened(label: &str, font: TextStyle) -> String {
+    let fit = fit_middle(label, font, LONGEST_LABEL, &MiddleTruncate::DEFAULT);
+    if fit.truncated { format!("{}…{}", &label[..fit.head], &label[fit.tail..]) } else { label.to_owned() }
+}
+
 fn tabs(s: &Scout) -> El {
     let p = s.look.palette();
     let height = s.look.bar_height();
@@ -48,7 +56,7 @@ fn tabs(s: &Scout) -> El {
             .pb(1.0)
             .center_y()
             .child(text(format!("{} ", i + 1)).font(s.look.font()).color(color(p.muted)).nowrap())
-            .child(text(label).font(font).color(color(c)).max_w(LONGEST_LABEL).truncate_middle());
+            .child(text(shortened(&label, font)).font(font).color(color(c)).nowrap());
         if active {
             words = words.child(el().absolute(0.0, height - 2.0).w_full().h(2.0).fill(color(p.accent)));
         }

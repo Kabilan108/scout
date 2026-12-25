@@ -226,7 +226,8 @@ fn more_tabs_than_fit_leave_room_for_the_path() {
     fs::create_dir(root.path().join("tree").join(long)).unwrap();
     let mut w = Window::open(root, &format!("tree/{long}"));
     let [_, _, width, _] = w.rect("tab-1").unwrap();
-    assert!((140.0..190.0).contains(&width), "{width}");
+    let words: f32 = w.texts_in("tab-1").iter().map(|(_, rect)| rect[2]).sum();
+    assert!(words < 165.0 && (width - words - 20.0).abs() < 1.0, "{width} for {words}");
     for _ in 0..12 {
         w.keys("gn");
     }
