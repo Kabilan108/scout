@@ -4,12 +4,14 @@
 #include <QMutex>
 #include <QObject>
 #include <QPair>
+#include <QSemaphore>
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
 
 #include <atomic>
 #include <functional>
+#include <memory>
 
 // Device, inode and birth time: inode numbers alone get reused right away.
 struct FileStamp {
@@ -108,6 +110,9 @@ private:
 
     QList<Task *> m_tasks;
     QSet<Task *> m_delivered;
+    int m_started = 0;
+    // Counts the workers that are done with their task. They share it, as one may outlive the manager.
+    std::shared_ptr<QSemaphore> m_ended = std::make_shared<QSemaphore>();
     QTimer m_poll;
 };
 
