@@ -22,6 +22,7 @@ scout-service.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+zbus.workspace = true
 
 [lints]
 workspace = true

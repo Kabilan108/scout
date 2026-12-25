@@ -3,6 +3,7 @@
 pub mod bars;
 pub mod card;
 pub mod columns;
+pub mod dialog;
 pub mod failure;
 pub mod icon;
 pub mod keysheet;
@@ -45,8 +46,10 @@ pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
         .fill(color(p.base))
         .child(bars::header(s))
         .child(columns)
+        .children(dialog::bar(s))
         .children(prompt::bar(s))
         .child(bars::status(s))
         .children(overlays::cards(s, cx))
         .children(prompt::overlay(s, cx).into_iter().flatten())
+        .children(dialog::list(s, cx).into_iter().flatten())
 }

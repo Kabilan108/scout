@@ -50,7 +50,7 @@ crossDeviceMoveKeepsLateArrivals	C1	scout-core:fileops::tests::faults::cross_dev
 undoLeavesReplacedFilesAlone	C1	scout-core:undo::tests::undo_leaves_replaced_files_alone
 bulkRenameKeepsCarriageReturnNames	C1	scout-core:bulk_rename::tests::bulk_rename_keeps_carriage_return_names
 crossDeviceMoveJudgesHardLinksByName	C1	scout-core:fileops::tests::cross_device_move_judges_hard_links_by_name
-chooserOpenSaveAndFolders	U6	
+chooserOpenSaveAndFolders	U6	scout-app:opening_a_file_with_a_filter, scout-app:choosing_a_folder, scout-app:saving_asks_before_replacing, scout-app:escape_cancels
 portalOptionsAndResults	C6	scout-service:portal::tests::options_and_results, scout-core:chooser::tests::filters_match_qt, scout-service:options_and_results_on_the_wire, scout-service:cancelled_withdrawn_and_dropped_dialogs
 goKeysAndRemovedBindings	APP	
 zoomIsRememberedAndReset	APP	

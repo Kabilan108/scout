@@ -15,6 +15,7 @@ use scout_core::marks::Marks;
 use scout_core::state::StateFile;
 use scout_core::undo::UndoStack;
 
+use crate::dialog::Dialog;
 use crate::files::{Files, task_hooks};
 use crate::folder::Folder;
 use crate::look::Look;
@@ -22,6 +23,7 @@ use crate::overlays::Overlays;
 use crate::palette::Work;
 use crate::prompt::Prompt;
 use crate::search::Search;
+use crate::service::Ticket;
 use crate::status::Message;
 use crate::ui;
 
@@ -113,6 +115,13 @@ pub struct Scout {
     /// This window is a file dialog.
     pub in_chooser: bool,
 
+    // File dialogs and the service
+    pub dialog: Option<Dialog>,
+    /// A command to run once the current folder is listed.
+    pub(crate) when_listed: Option<&'static str>,
+    /// Tells the service that this window is still there.
+    pub(crate) ticket: Option<Ticket>,
+
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     pub(crate) closing: Option<String>,
@@ -122,6 +131,18 @@ pub const SIZE: (f32, f32) = (1200.0, 720.0);
 
 /// The app for one window, ready to run or to test headless.
 pub fn app(places: Places, start: &Path) -> App<Scout> {
+    let start = start.to_owned();
+    app_with(places, None, None, move |s, tx| s.start(&start, tx))
+}
+
+/// `begin` runs before the first frame. A window that never opens may keep it waiting for good, so what
+/// has to be let go of then belongs into the state: the dialog's reply and the ticket.
+pub(crate) fn app_with(
+    places: Places,
+    dialog: Option<Dialog>,
+    ticket: Option<Ticket>,
+    begin: impl FnOnce(&mut Scout, &mut Tx) + Send + 'static,
+) -> App<Scout> {
     let spec = AppSpec {
         on_key: Some(Scout::on_key),
         poll: Some(Scout::poll),
@@ -130,9 +151,12 @@ pub fn app(places: Places, start: &Path) -> App<Scout> {
     };
     let app = App::new(spec).app_id("scout");
     let handle = app.handle();
-    let start = start.to_owned();
-    handle.update(move |s, tx| s.start(&start, tx));
-    app.with_state(Scout::new(places, handle)).on_close(Scout::on_close).on_focus(Scout::on_focus)
+    handle.update(begin);
+    let state = Scout { in_chooser: dialog.is_some(), dialog, ticket, ..Scout::new(places, handle) };
+    app.with_state(state)
+        .on_open_failed(Scout::open_failed)
+        .on_close(Scout::on_close)
+        .on_focus(Scout::on_focus)
 }
 
 pub fn default_keymap(downloads: &Path) -> KeyMap {
@@ -189,13 +213,16 @@ impl Scout {
             apps: Arc::default(),
             actions: Vec::new(),
             in_chooser: false,
+            dialog: None,
+            when_listed: None,
+            ticket: None,
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,
         }
     }
 
-    fn start(&mut self, path: &Path, tx: &mut Tx) {
+    pub(crate) fn start(&mut self, path: &Path, tx: &mut Tx) {
         self.load_config(tx);
         if !self.cd(path, None, false, tx) {
             let home = self.places.home.clone();
@@ -222,11 +249,18 @@ impl Scout {
         tx.close_window();
     }
 
+    /// There is no window, and won't be.
+    fn open_failed(&mut self, why: &str, _: &mut Tx) {
+        scout_core::logging::error(&format!("no window for {}: {why}", self.current.path.display()));
+        self.dialog_failed();
+    }
+
     /// The window is gone from the screen.
     pub fn on_close(&mut self, _: &mut Tx) {
         let reason = self.closing.take().unwrap_or_else(|| "the window manager".into());
         scout_core::logging::info(&format!("window closed by {reason}: {} (1 tab)", self.current.path.display()));
         self.files.stop();
+        self.dialog_closed();
     }
 
     /// Every folder on screen is listed and nothing waits to be applied.

@@ -1880,6 +1880,7 @@ dependencies = [
  "scout-preview",
  "scout-service",
  "tempfile",
+ "zbus",
 ]
 
 [[package]]

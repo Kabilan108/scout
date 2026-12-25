@@ -7,6 +7,7 @@ use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use scout_core::{config, launcher, logging, report};
 
 use crate::window::{Places, app, default_keymap};
+use crate::{scheme, service};
 
 const USAGE: &str = "\
 Usage: scout [options] path
@@ -92,10 +93,7 @@ pub fn main(arguments: Vec<OsString>) -> u8 {
             }
             let status = match command {
                 Command::Window { path, config } => window(path, config),
-                _ => {
-                    logging::error("scout --service is not ported yet");
-                    1
-                }
+                _ => service::run(Places::of_user()),
             };
             logging::log_exit(status.into());
             return status;
@@ -110,7 +108,10 @@ fn window(path: Option<PathBuf>, config: bool) -> u8 {
         places.config = None;
     }
     let start = path.unwrap_or_else(|| ".".into());
-    match app(places, &start).args([]).try_run() {
+    let app = app(places, &start).args([]);
+    let window = app.handle();
+    let _scheme = scheme::follow(move |dark| window.update_if(move |s, _| s.set_system_dark(dark)));
+    match app.try_run() {
         Ok(()) => 0,
         Err(e) => {
             logging::error(&format!("the window failed: {e}"));

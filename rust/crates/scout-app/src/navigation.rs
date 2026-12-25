@@ -51,7 +51,9 @@ impl Scout {
             self.back.push(self.current.path.clone());
             self.forward.clear();
         }
-        tx.set_title(format!("scout — {}", self.tilde(&target)));
+        if !self.in_chooser {
+            tx.set_title(format!("scout — {}", self.tilde(&target)));
+        }
         tx.instant();
         self.wanted = select.map(OsStr::to_owned);
         self.wanted_from = 0;
@@ -130,6 +132,9 @@ impl Scout {
         }
         self.place_cursor(slot, tx);
         if matches!(slot, Slot::Current) {
+            if let Some(line) = self.when_listed.take() {
+                self.run_line(line, None, tx);
+            }
             self.replay_keys(tx);
         }
         true
@@ -288,10 +293,14 @@ impl Scout {
         let mut paths = self.targets();
         if let [only] = paths.as_slice()
             && only.is_dir()
+            && !self.chooses_marks()
         {
             let only = only.clone();
             self.cd(&only, None, true, tx);
             return;
+        }
+        if self.in_chooser {
+            return self.accept(true, tx);
         }
         paths.retain(|p| !p.is_dir());
         if !paths.is_empty() {
