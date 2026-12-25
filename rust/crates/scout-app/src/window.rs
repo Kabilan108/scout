@@ -245,7 +245,7 @@ impl Scout {
 
     /// Every folder on screen is listed, the preview is of the file under the cursor, and nothing waits to be applied.
     pub fn is_idle(&self) -> bool {
-        let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded;
+        let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded && f.listed >= f.asked;
         ready(&self.parent)
             && ready(&self.current)
             && ready(&self.inside)

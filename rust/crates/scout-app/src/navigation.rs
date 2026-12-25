@@ -95,6 +95,7 @@ impl Scout {
         let path = self.folder(slot).path.clone();
         self.listings += 1;
         let (number, handle) = (self.listings, self.handle.clone());
+        self.folder(slot).asked = number;
         let spawned = rune::task::spawn("list-folder", move || {
             let listed = list_directory(&path).map_err(|e| os_message(&e));
             handle.update_if(move |s, tx| s.take_listing(number, slot, &path, listed, tx));
