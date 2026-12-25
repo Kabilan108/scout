@@ -15,19 +15,22 @@ use scout_core::marks::Marks;
 use scout_core::state::StateFile;
 use scout_core::undo::UndoStack;
 
+use crate::drag::Drag;
 use crate::files::{Files, task_hooks};
 use crate::folder::Folder;
 use crate::look::Look;
+use crate::menu::Menu;
 use crate::overlays::Overlays;
 use crate::palette::Work;
 use crate::preview::Pane;
+use crate::programs::Programs;
 use crate::prompt::Prompt;
 use crate::properties::Shelf;
 use crate::rename::OpenEditor;
 use crate::search::Search;
 use crate::status::{Message, count};
 use crate::tabs::Tabs;
-use crate::ui;
+use crate::ui::{self, splits::Splits};
 use crate::visual::Visual;
 
 /// Where the user's things are. Tests point every one at a temporary folder.
@@ -69,6 +72,7 @@ pub struct Scout {
     pub look: Look,
     pub options: ViewOptions,
     pub show_preview: bool,
+    pub splits: Splits,
     pub line_numbers: bool,
     pub editor: String,
 
@@ -138,6 +142,11 @@ pub struct Scout {
     /// This window is a file dialog.
     pub in_chooser: bool,
 
+    // The right-click menu, actions and dragging
+    pub menu: Menu,
+    pub programs: Programs,
+    pub drag: Drag,
+
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     _stylix_watcher: Option<FolderWatcher>,
@@ -164,6 +173,11 @@ pub fn app(places: Places, start: Option<&Path>) -> App<Scout> {
         .on_open_failed(|s, _, _| s.never_opened = true)
         .on_close(Scout::on_close)
         .on_focus(Scout::on_focus)
+        .on_modifiers(|s, mods, tx| {
+            s.drag.mods = mods;
+            tx.live_only();
+        })
+        .on_file_drag(Scout::file_drag)
 }
 
 pub fn default_keymap(downloads: &Path) -> KeyMap {
@@ -193,6 +207,7 @@ impl Scout {
             look,
             options: ViewOptions::default(),
             show_preview: true,
+            splits: Splits::default(),
             line_numbers: true,
             editor: String::new(),
             parent: Folder::default(),
@@ -224,6 +239,9 @@ impl Scout {
             files: Files::default(),
             undo_stack,
             prompt: None,
+            menu: Menu::default(),
+            programs: Programs::default(),
+            drag: Drag::default(),
             prompt_id: 0,
             work: Work::default(),
             search: Search::default(),
@@ -254,7 +272,7 @@ impl Scout {
         let moved = self.settle(tx);
         let released = self.release_held_keys(now, tx) | self.poll_keys(now, tx);
         let previewed = self.poll_preview(now, tx) | self.poll_properties();
-        self.expire_message(now) | moved | overlays | released | previewed
+        self.expire_message(now) | self.poll_menu(now) | moved | released | overlays | previewed
     }
 
     pub(crate) fn watch(&self) {
@@ -288,8 +306,8 @@ impl Scout {
             && ready(&self.current)
             && ready(&self.inside)
             && self.pending_moves == 0
+            && self.preview.is_idle()
             && self.work.is_done()
             && self.files.is_idle()
-            && self.preview.is_idle()
     }
 }

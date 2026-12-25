@@ -142,6 +142,18 @@ fn clicks_with_ctrl_shift_or_twice_end_visual_mode() {
 }
 
 #[test]
+fn a_right_click_ends_visual_mode_with_the_range_it_had() {
+    let mut w = Window::open(tree(), "tree");
+    w.keys("vj");
+    let [x, y, ..] = w.rect("current").unwrap();
+    let row = w.rt.state.look.row_height();
+    w.right_click(x + 60.0, y + 3.5 * row);
+    assert!(!is_visual(&w));
+    assert!(w.rt.state.menu.open.is_some());
+    assert_eq!((w.under_cursor(), marked(&w)), ("file10.txt".into(), vec!["alpha".into(), "beta".into()]));
+}
+
+#[test]
 fn the_range_follows_its_anchor_when_the_rows_change() {
     let mut w = Window::open(tree(), "tree");
     w.keys("jjvj");

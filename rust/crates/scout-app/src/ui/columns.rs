@@ -7,6 +7,7 @@ use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry, human_size};
 use scout_core::theme::{Palette, Rgb, mix, readable};
 
+use crate::drag;
 use crate::folder::{Emptiness, Folder};
 use crate::look::color;
 use crate::navigation::Slot;
@@ -45,7 +46,13 @@ fn folder(s: &Scout, slot: Slot) -> &Folder {
 pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
     let shown = folder(s, slot);
     let p = s.look.palette();
-    let base = col().key(format!("{}-column", key(slot))).h_full().min_w(0.0).clip_soft(0.0).fill(color(bg));
+    let mut base = col().key(format!("{}-column", key(slot))).h_full().min_w(0.0).clip_soft(0.0).fill(color(bg));
+    if !shown.path.as_os_str().is_empty() {
+        base = drag::takes_drops(base, &shown.path);
+    }
+    if matches!(slot, Slot::Current) {
+        base = base.on_secondary_press(|s: &mut Scout, at, tx| s.open_menu(None, (at.x, at.y), tx));
+    }
     let note =
         |words: String, c: Rgb| el().px(12.0).py(8.0).w_full().child(text(words).font(s.look.font()).color(color(c)).wrap());
     let viewport = shown.viewport.clone();
@@ -107,7 +114,8 @@ fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool
     let p = s.look.palette();
     let kind = EntryKind::of(entry);
     let marked = s.marks.contains(&entry.path);
-    let row_bg = if at_cursor { p.surface } else { bg };
+    let under_drag = s.drag.over.as_ref().is_some_and(|(over, path)| *over == slot && *path == entry.path);
+    let row_bg = if at_cursor || under_drag { p.surface } else { bg };
     let size = if entry.is_dir { String::new() } else { human_size(entry.size) };
     let right = match (entry.is_symlink, size.is_empty()) {
         (true, true) => "→".into(),
@@ -116,7 +124,9 @@ fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool
     };
     let icon_size = (s.look.line_height() * 0.8).round();
     let mut line = row().w_full().h(s.look.row_height() - 1.0).radius(4.0).center_y().pl(8.0).pr(4.0).gap(6.0);
-    if at_cursor {
+    if under_drag {
+        line = line.fill(color(p.surface)).border(1.5, color(p.accent)).border_dash(7.5, 1.5);
+    } else if at_cursor {
         line = line.fill(color(p.surface));
         if matches!(slot, Slot::Current) {
             line = line.border(1.2, color(p.accent));
@@ -148,12 +158,18 @@ fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool
         let height = s.look.row_height() - 7.0;
         line = line.child(el().w(3.0).h(height).radius(1.5).fill(color(p.yellow)).absolute(1.0, 3.0));
     }
-    el().w_full()
+    let line = el()
+        .w_full()
         .h(s.look.row_height())
         .px(3.0)
         .center_y()
         .child(line)
-        .on_press(move |s: &mut Scout, tx: &mut Tx| s.pressed(slot, i, tx))
+        .on_press(move |s: &mut Scout, tx: &mut Tx| s.pressed(slot, i, tx));
+    let mut line = drag::draggable_row(line, slot, &entry.path);
+    if matches!(slot, Slot::Current) {
+        line = line.on_secondary_press(move |s: &mut Scout, at, tx| s.open_menu(Some(i), (at.x, at.y), tx));
+    }
+    if entry.is_dir { drag::takes_drops_in_row(line, slot, &entry.path) } else { line }
 }
 
 impl Scout {

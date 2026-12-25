@@ -94,3 +94,23 @@ fn config_errors_reach_the_status_bar_and_the_log() {
     assert!(!from_config(&w, "gq"));
     scout_core::logging::close();
 }
+
+#[test]
+fn the_lines_between_the_columns_can_be_dragged() {
+    let mut w = Window::open(root(), "home");
+    w.resize(1280.0, 800.0);
+    let line = |w: &Window, key| w.rect(key).unwrap()[0] + 2.0;
+    assert_eq!((line(&w, "first-line"), line(&w, "second-line")), (179.0, 640.0));
+    w.rt.pointer_move(641.0, 300.0);
+    w.rt.pointer_down(641.0, 300.0);
+    w.frame();
+    w.rt.pointer_move(701.0, 310.0);
+    w.frame();
+    w.rt.pointer_up(701.0, 310.0);
+    w.settle();
+    assert_eq!((line(&w, "first-line"), line(&w, "second-line")), (179.0, 700.0));
+    let [left, _, width, _] = w.rect("current-column").unwrap();
+    assert_eq!((left, left + width), (180.0, 700.0));
+    w.run("set preview false");
+    assert_eq!(w.rect("second-line"), None);
+}

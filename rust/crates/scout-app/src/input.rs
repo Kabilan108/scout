@@ -58,6 +58,11 @@ pub fn token(event: &KeyEvent) -> Option<String> {
 
 impl Scout {
     pub(crate) fn on_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        self.drag_is_over();
+        if self.menu.open.is_some() {
+            self.menu_key(event, tx);
+            return true;
+        }
         if self.prompt.is_some() {
             // With the focus there, the field had no use for the key.
             if !tx.text_focused() {
@@ -88,7 +93,7 @@ impl Scout {
 
     /// Runs the keys that have waited long enough. True if there were any.
     pub(crate) fn poll_keys(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let late = self.prompt.is_none() && !self.typed_ahead.is_empty() && !self.keys_wait(now);
+        let late = self.prompt.is_none() && self.menu.open.is_none() && !self.typed_ahead.is_empty() && !self.keys_wait(now);
         if late {
             self.replay_keys(tx);
         }
@@ -117,8 +122,16 @@ impl Scout {
     }
 
     fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.menu.open.is_some() {
+            self.menu_key(event, tx);
+            return true;
+        }
         if self.prompt.is_some() {
             self.key_for_prompt(event, tx);
+            return true;
+        }
+        if self.overlays.open.is_none() && self.opens_menu(event) {
+            self.open_menu_at_cursor(tx);
             return true;
         }
         let Some(token) = token(event) else { return false };

@@ -7,6 +7,7 @@ use scout_core::display_name;
 
 use crate::look::color;
 use crate::status::Level;
+use crate::ui::drag;
 use crate::window::Scout;
 
 pub fn header(s: &Scout) -> El {
@@ -100,6 +101,8 @@ pub fn status(s: &Scout) -> El {
         None => el(),
     };
     bar = bar.child(message.grow(1.0).min_w(0.0).pl(if has_left { 24.0 } else { 0.0 }).pr(12.0));
+    let to_the_right = if s.is_visual() { 10.0 } else { 14.0 };
+    bar = bar.children(drag::chip(s).map(|chip| chip.mr(to_the_right)));
     if s.is_visual() {
         let badge = row()
             .key("mode")
