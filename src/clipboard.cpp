@@ -54,6 +54,8 @@ ClipboardFiles parseFileMimeData(const QMimeData *data) {
             return out;
     }
     if (data->hasText()) {
+        // Another format may have said "cut", but it didn't name these files.
+        out.cut = false;
         for (const QString &line : data->text().split(u'\n', Qt::SkipEmptyParts)) {
             const QString trimmed = line.trimmed();
             QString path;

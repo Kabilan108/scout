@@ -40,18 +40,72 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <csignal>
+#include <dirent.h>
+#include <dlfcn.h>
 #include <linux/landlock.h>
 #include <random>
+#include <sched.h>
+#include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+
+namespace {
+
+// Holds worker threads inside a system call, so tests can act in the middle of a task.
+struct Gate {
+    std::atomic_bool closed = false;
+    std::atomic_int waiting = 0;
+    void pass() {
+        ++waiting;
+        while (closed)
+            usleep(1000);
+        --waiting;
+    }
+};
+Gate copyGate, unlinkGate;
+std::function<int()> syncHook; // returns an errno
+std::atomic_bool breakReaddir = false; // reading any folder named "broken" fails after one entry
+
+} // namespace
+
+// These replace the libc functions for the whole test binary.
+extern "C" ssize_t copy_file_range(int in, off64_t *inOffset, int out, off64_t *outOffset, size_t size, unsigned flags) {
+    copyGate.pass();
+    return syscall(SYS_copy_file_range, in, inOffset, out, outOffset, size, flags);
+}
+
+extern "C" int unlinkat(int dir, const char *path, int flags) noexcept {
+    unlinkGate.pass();
+    return int(syscall(SYS_unlinkat, dir, path, flags));
+}
+
+// Never syncs: on a busy machine that takes minutes, and no test cuts the power.
+extern "C" int syncfs(int) noexcept {
+    errno = syncHook ? syncHook() : 0;
+    return errno == 0 ? 0 : -1;
+}
+
+extern "C" dirent *readdir(DIR *dir) {
+    static const auto real = reinterpret_cast<dirent *(*)(DIR *)>(dlsym(RTLD_NEXT, "readdir"));
+    if (breakReaddir) {
+        char path[4096];
+        const ssize_t n = readlink(qPrintable(QStringLiteral("/proc/self/fd/%1").arg(dirfd(dir))), path, sizeof path);
+        if (n > 0 && QByteArray(path, n).endsWith("/broken") && telldir(dir) != 0) {
+            errno = EIO;
+            return nullptr;
+        }
+    }
+    return real(dir);
+}
 
 namespace {
 
@@ -80,6 +134,47 @@ QString readAll(const QString &path) {
     logging::info(QStringLiteral("about to crash"));
     raise(SIGSEGV);
     _exit(3);
+}
+
+// `scout_tests --mount-child <root>`: deletes and moves folders that other file
+// systems are mounted in, inside a mount namespace of its own. Prints what is
+// left. Exits with 77 where such a namespace isn't allowed.
+int mountChild(const QString &root) {
+    auto write = [](const char *path, const QByteArray &text) {
+        QFile f(QString::fromLatin1(path));
+        return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+    };
+    const QByteArray uid = QByteArray::number(getuid()), gid = QByteArray::number(getgid());
+    if (unshare(CLONE_NEWUSER | CLONE_NEWNS) != 0 || !write("/proc/self/setgroups", "deny") ||
+        !write("/proc/self/uid_map", "0 " + uid + " 1") || !write("/proc/self/gid_map", "0 " + gid + " 1"))
+        return 77;
+    auto encoded = [&](const QString &name) { return QFile::encodeName(root + name); };
+    for (const char *dir : {"/doomed/sub/disk", "/doomed/sub/bound", "/kept", "/away/disk", "/other"})
+        QDir().mkpath(root + QLatin1String(dir));
+    writeFile(root + QStringLiteral("/kept/bound.txt"));
+    if (mount("none", "/", nullptr, MS_REC | MS_PRIVATE, nullptr) != 0 ||
+        mount("tmpfs", encoded(QStringLiteral("/doomed/sub/disk")).constData(), "tmpfs", 0, nullptr) != 0 ||
+        mount("tmpfs", encoded(QStringLiteral("/away/disk")).constData(), "tmpfs", 0, nullptr) != 0 ||
+        mount("tmpfs", encoded(QStringLiteral("/other")).constData(), "tmpfs", 0, nullptr) != 0 ||
+        // The same file system, so its device number is no different.
+        mount(encoded(QStringLiteral("/kept")).constData(), encoded(QStringLiteral("/doomed/sub/bound")).constData(), nullptr, MS_BIND, nullptr) != 0)
+        return 77;
+    writeFile(root + QStringLiteral("/doomed/plain.txt"));
+    writeFile(root + QStringLiteral("/doomed/sub/disk/mounted.txt"));
+    writeFile(root + QStringLiteral("/away/disk/mounted.txt"));
+
+    Task remove(Task::Delete, {root + QStringLiteral("/doomed")}, {});
+    remove.run();
+    Task removeMount(Task::Delete, {root + QStringLiteral("/doomed/sub/disk")}, {});
+    removeMount.run();
+    Task move(Task::Move, {root + QStringLiteral("/away")}, root + QStringLiteral("/other"));
+    move.run();
+    for (const char *file : {"/doomed/plain.txt", "/doomed/sub/disk/mounted.txt", "/kept/bound.txt", "/away/disk/mounted.txt"})
+        printf("%s %s\n", file, QFileInfo::exists(root + QLatin1String(file)) ? "exists" : "gone");
+    for (const Task *task : {&remove, &removeMount, &move})
+        for (const QString &error : task->progress().errors)
+            printf("%s\n", qPrintable(error));
+    return 0;
 }
 
 bool confineWritesTo(const QString &root) {
@@ -2732,6 +2827,346 @@ private slots:
         QVERIFY2(copied.contains(QStringLiteral("\nplatform: %1\n").arg(QGuiApplication::platformName())), qPrintable(copied));
     }
 
+    void deletingAFolderKeepsFilesMovedIntoIt() {
+        const QString base = makeTree(), doomed = base + QStringLiteral("/doomed");
+        for (const char *sub : {"/one", "/two"})
+            writeFile(doomed + QLatin1String(sub) + QStringLiteral("/old.txt"));
+        writeFile(base + QStringLiteral("/first.txt"));
+        writeFile(base + QStringLiteral("/second.txt"));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { unlinkGate.closed = false; });
+        unlinkGate.closed = true;
+        Task *remove = tasks.start(Task::Delete, {doomed});
+        QTRY_COMPARE(unlinkGate.waiting.load(), 1);
+        // The delete is in one of the two folders and has yet to list the other.
+        Task *first = tasks.start(Task::Move, {base + QStringLiteral("/first.txt")}, doomed + QStringLiteral("/one"));
+        Task *second = tasks.start(Task::Move, {base + QStringLiteral("/second.txt")}, doomed + QStringLiteral("/two"));
+        QTest::qWait(300);
+        unlinkGate.closed = false;
+        QTRY_COMPARE(finished.size(), 3);
+        QVERIFY(QFile::exists(base + QStringLiteral("/first.txt")) || QFile::exists(doomed + QStringLiteral("/one/first.txt")));
+        QVERIFY(QFile::exists(base + QStringLiteral("/second.txt")) || QFile::exists(doomed + QStringLiteral("/two/second.txt")));
+        QCOMPARE(remove->progress().state, Task::Done);
+        QVERIFY(!QFileInfo::exists(doomed));
+        for (const Task *move : {first, second}) {
+            QCOMPARE(move->progress().state, Task::Failed);
+            QVERIFY(move->progress().errors.value(0).contains(QStringLiteral("no such folder")));
+        }
+    }
+
+    void waitingTasksLetOthersPassAndCanBeCancelled() {
+        const QString base = makeTree(), beta = base + QStringLiteral("/beta");
+        QDir().mkpath(base + QStringLiteral("/gamma"));
+        TaskManager tasks, otherWindow;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { copyGate.closed = false; });
+        copyGate.closed = true;
+        Task *copy = tasks.start(Task::Copy, {base + QStringLiteral("/alpha")}, beta);
+        QTRY_COMPARE(copyGate.waiting.load(), 1);
+        Task *remove = otherWindow.start(Task::Delete, {beta});
+        Task *cancelled = tasks.start(Task::Trash, {beta});
+        Task *unrelated = tasks.start(Task::Move, {base + QStringLiteral("/notes.md")}, base + QStringLiteral("/gamma"));
+        QTRY_COMPARE(unrelated->progress().state, Task::Done);
+        QCOMPARE(remove->progress().state, Task::Running);
+        QVERIFY(remove->progress().current.contains(QStringLiteral("waiting")));
+        cancelled->cancel();
+        QTRY_COMPARE(cancelled->progress().state, Task::Cancelled);
+        QCOMPARE(copy->progress().state, Task::Running);
+        QVERIFY(QFileInfo::exists(beta));
+        copyGate.closed = false;
+        QTRY_COMPARE(remove->progress().state, Task::Done);
+        QCOMPARE(copy->progress().state, Task::Done);
+        QVERIFY(!QFileInfo::exists(beta));
+        QTRY_COMPARE(finished.size(), 3);
+    }
+
+    void aWaitingTaskLeavesReplacedFilesAlone() {
+        const QString base = makeTree(), pkg = base + QStringLiteral("/beta/pkg");
+        writeFile(pkg + QStringLiteral("/old.txt"));
+        writeFile(base + QStringLiteral("/new/pkg/new.txt"));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { unlinkGate.closed = false; });
+        unlinkGate.closed = true;
+        tasks.start(Task::Delete, {pkg});
+        QTRY_COMPARE(unlinkGate.waiting.load(), 1);
+        Task *move = tasks.start(Task::Move, {base + QStringLiteral("/new/pkg")}, base + QStringLiteral("/beta"));
+        // Given while the old folder was still there.
+        Task *again = tasks.start(Task::Delete, {pkg});
+        QTest::qWait(300);
+        unlinkGate.closed = false;
+        QTRY_COMPARE(finished.size(), 3);
+        QCOMPARE(move->progress().state, Task::Done);
+        QVERIFY(QFile::exists(pkg + QStringLiteral("/new.txt")));
+        QCOMPARE(again->progress().state, Task::Failed);
+        QVERIFY(again->progress().errors.value(0).contains(QStringLiteral("changed while waiting")));
+    }
+
+    void queuedDeleteLeavesANewerFileAlone() {
+        const QString base = makeTree(), path = base + QStringLiteral("/beta/doc.txt");
+        writeFile(base + QStringLiteral("/doc.txt"));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { copyGate.closed = false; });
+        copyGate.closed = true;
+        tasks.start(Task::Copy, {base + QStringLiteral("/doc.txt")}, base + QStringLiteral("/beta"));
+        QTRY_COMPARE(copyGate.waiting.load(), 1);
+        // For a file that was listed but is gone already; the copy takes its name.
+        Task *remove = tasks.start(Task::Delete, {path});
+        copyGate.closed = false;
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(remove->progress().state, Task::Failed);
+        QVERIFY(QFile::exists(path));
+    }
+
+    void closingAWindowKeepsOtherWindowsTasks() {
+        const QString base = makeTree();
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { copyGate.closed = false; });
+        copyGate.closed = true;
+        tasks.start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/alpha"));
+        tasks.start(Task::Copy, {base + QStringLiteral("/file10.txt")}, base + QStringLiteral("/alpha"));
+        QTRY_COMPARE(copyGate.waiting.load(), 2);
+        tasks.start(Task::Move, {base + QStringLiteral("/notes.md")}, base + QStringLiteral("/beta"));
+        QElapsedTimer clock;
+        clock.start();
+        { TaskManager closed; }
+        QVERIFY(clock.elapsed() < 4000);
+        copyGate.closed = false;
+        QTRY_COMPARE(finished.size(), 3);
+        QVERIFY(QFile::exists(base + QStringLiteral("/beta/notes.md")));
+    }
+
+    void overlappingTasksAreRecognized() {
+        const QString base = makeTree();
+        QVERIFY(QFile::link(base + QStringLiteral("/alpha"), base + QStringLiteral("/link")));
+        auto task = [&](Task::Kind kind, const char *source, const char *target = "") {
+            auto made = std::make_unique<Task>(kind, QStringList{base + QLatin1String(source)}, kind == Task::Restore ? QString() : base + QLatin1String(target));
+            if (kind == Task::Restore)
+                made->setDestinations({base + QLatin1String(target)});
+            return made;
+        };
+        struct Case {
+            std::unique_ptr<Task> a, b;
+            bool overlap;
+        };
+        const Case cases[] = {
+            // One goes into what the other takes away.
+            {task(Task::Move, "/y", "/alpha/inner"), task(Task::Delete, "/alpha"), true},
+            {task(Task::Copy, "/y", "/alpha"), task(Task::Trash, "/alpha"), true},
+            {task(Task::Move, "/y", "/alpha/inner"), task(Task::Move, "/alpha", "/beta"), true},
+            {task(Task::Link, "/y", "/alpha/inner"), task(Task::Delete, "/alpha"), true},
+            {task(Task::Restore, "/y", "/alpha/gone/y"), task(Task::Delete, "/alpha"), true},
+            {task(Task::Copy, "/y", "/link/inner"), task(Task::Delete, "/alpha"), true},
+            // One works on what the other is making.
+            {task(Task::Move, "/y/pkg", "/alpha"), task(Task::Delete, "/alpha/pkg"), true},
+            {task(Task::Move, "/y/pkg", "/alpha"), task(Task::Delete, "/alpha/.pkg.scout-partial-0123abcd"), true},
+            {task(Task::Restore, "/y", "/link/new"), task(Task::Restore, "/z", "/alpha/new"), true},
+            // The same files, or some of them.
+            {task(Task::Delete, "/alpha"), task(Task::Delete, "/alpha/inner/"), true},
+            {task(Task::Copy, "/alpha", "/beta"), task(Task::Delete, "/alpha/one.md"), true},
+            {task(Task::Delete, "/link/one.md"), task(Task::Copy, "/alpha/one.md", "/beta"), true},
+            // Neighbors don't disturb each other, and a link leaves alone what it names.
+            {task(Task::Copy, "/y", "/alpha"), task(Task::Delete, "/alpha/one.md"), false},
+            {task(Task::Move, "/y", "/alpha"), task(Task::Move, "/z", "/alpha"), false},
+            {task(Task::Delete, "/alpha"), task(Task::Delete, "/alphabet"), false},
+            {task(Task::Link, "/alpha", "/beta"), task(Task::Delete, "/alpha"), false},
+            {task(Task::Copy, "/y", "/alpha"), task(Task::Delete, "/link"), false},
+        };
+        for (const Case &c : cases) {
+            const QString what = c.a->title() + QStringLiteral(" / ") + c.b->title();
+            QVERIFY2(tasksOverlap(*c.a, *c.b) == c.overlap, qPrintable(what));
+            QVERIFY2(tasksOverlap(*c.b, *c.a) == c.overlap, qPrintable(what));
+        }
+    }
+
+    void deleteStopsAtMountPoints() {
+        QProcess child;
+        const QString root = makeTree();
+        child.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--mount-child"), root});
+        QVERIFY(child.waitForFinished());
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+        if (child.exitCode() == 77)
+            QSKIP("needs a user namespace to mount in");
+        const QString out = QString::fromUtf8(child.readAllStandardOutput());
+        for (const char *line : {"/doomed/plain.txt gone", "/doomed/sub/disk/mounted.txt exists", "/kept/bound.txt exists",
+                                 "/away/disk/mounted.txt exists"})
+            QVERIFY2(out.contains(QLatin1String(line)), qPrintable(out));
+        for (const char *mount : {"/doomed/sub/disk", "/doomed/sub/bound", "/away/disk"})
+            QVERIFY2(out.contains(root + QLatin1String(mount) + QStringLiteral(": is a mount point")), qPrintable(out));
+    }
+
+    void crossDeviceMoveWaitsForTheDisk() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QStringList sources = {other.path() + QStringLiteral("/one.txt"), other.path() + QStringLiteral("/pkg")};
+        const QString beta = makeTree() + QStringLiteral("/beta");
+        for (const int problem : {EIO, 0}) {
+            writeFile(sources[0]);
+            writeFile(sources[1] + QStringLiteral("/two.txt"));
+            QDir(beta).removeRecursively();
+            QDir().mkpath(beta);
+            std::atomic_int syncs = 0;
+            std::atomic_bool whole = true;
+            const auto reset = qScopeGuard([] { syncHook = {}; });
+            syncHook = [&] {
+                ++syncs;
+                whole = whole && QFile::exists(sources[0]) && QFile::exists(sources[1] + QStringLiteral("/two.txt")) &&
+                        QFile::exists(beta + QStringLiteral("/one.txt")) && QFile::exists(beta + QStringLiteral("/pkg/two.txt"));
+                return problem;
+            };
+            TaskManager tasks;
+            QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+            Task *move = tasks.start(Task::Move, sources, beta);
+            QTRY_COMPARE(finished.size(), 1);
+            QCOMPARE(syncs.load(), 1);
+            QVERIFY(whole);
+            QVERIFY(QFile::exists(beta + QStringLiteral("/pkg/two.txt")));
+            QCOMPARE(move->progress().state, problem ? Task::Failed : Task::Done);
+            QCOMPARE(move->progress().moved.size(), problem ? 0 : 2);
+            for (const QString &source : sources)
+                QCOMPARE(QFileInfo::exists(source), problem != 0);
+        }
+    }
+
+    void crossDeviceMoveOfAFolderAndSomethingInIt() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString pkg = other.path() + QStringLiteral("/pkg"), beta = makeTree() + QStringLiteral("/beta");
+        writeFile(pkg + QStringLiteral("/sub/a.txt"));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {pkg, pkg + QStringLiteral("/sub")}, beta);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(move->progress().moved.size(), 1);
+        QVERIFY(QFile::exists(beta + QStringLiteral("/pkg/sub/a.txt")));
+        QVERIFY(!QFileInfo::exists(beta + QStringLiteral("/sub")));
+        QVERIFY(!QFileInfo::exists(pkg));
+    }
+
+    void partlyReadFoldersFailTheCopy() {
+        const QString base = makeTree();
+        for (int i = 0; i < 5; ++i)
+            writeFile(base + QStringLiteral("/broken/%1.txt").arg(i));
+        const auto reset = qScopeGuard([] { breakReaddir = false; });
+        breakReaddir = true;
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *copy = tasks.start(Task::Copy, {base + QStringLiteral("/broken")}, base + QStringLiteral("/beta"));
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(copy->progress().state, Task::Failed);
+        QCOMPARE(QDir(base + QStringLiteral("/beta")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden), QStringList());
+    }
+
+    void newFolderIsMadeInTheCurrentOne() {
+        const QString base = makeTree();
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("A"));
+        QVERIFY(w.prompt()->isOpen());
+        keys(w, QStringLiteral("photos"));
+        key(w, Qt::Key_Return);
+        QVERIFY(QFileInfo(base + QStringLiteral("/photos")).isDir());
+        // Nothing typed, nothing made.
+        keys(w, QStringLiteral("A"));
+        key(w, Qt::Key_Return);
+        QVERIFY(!w.prompt()->isOpen());
+        QVERIFY(w.statusBar()->message().contains(QStringLiteral("photos")));
+    }
+
+    void contextMenuKeepsItsFile() {
+        const QString base = makeTree();
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        const int file = rowOf(w, QStringLiteral("file2.txt")), other = rowOf(w, QStringLiteral("notes.md"));
+        auto choose = [](QMenu *menu, const QString &label) {
+            for (QAction *a : menu->actions())
+                if (a->text().section(u'\t', 0, 0) == label)
+                    return a->trigger();
+            QFAIL(qPrintable(label));
+        };
+        for (const char *label : {"Copy", "Cut", "Copy Path", "Rename…", "Properties", "Move to Trash"}) {
+            withContextMenu(w, file, [&](QMenu *menu) {
+                w.currentView()->setCurrentRow(other);
+                choose(menu, QString::fromUtf8(label));
+            });
+            QCOMPARE(currentName(w), QStringLiteral("file2.txt"));
+            if (w.prompt()->isOpen()) {
+                QCOMPARE(w.prompt()->text(), QStringLiteral("file2.txt"));
+                key(w, Qt::Key_Escape);
+            } else if (QLatin1String(label).startsWith(QLatin1String("Copy")) || QLatin1String(label) == QLatin1String("Cut")) {
+                QCOMPARE(QGuiApplication::clipboard()->text(), base + QStringLiteral("/file2.txt"));
+            }
+        }
+        QTRY_VERIFY(!QFile::exists(base + QStringLiteral("/file2.txt")));
+        QVERIFY(QFile::exists(base + QStringLiteral("/notes.md")));
+        QTRY_COMPARE(rowOf(w, QStringLiteral("file2.txt")), -1);
+
+        // The file goes away while the menu is open, and the cursor lands on another one.
+        withContextMenu(w, rowOf(w, QStringLiteral("file10.txt")), [&](QMenu *menu) {
+            QVERIFY(QFile::remove(base + QStringLiteral("/file10.txt")));
+            w.currentModel()->reload();
+            QTRY_COMPARE(rowOf(w, QStringLiteral("file10.txt")), -1);
+            choose(menu, QStringLiteral("Move to Trash"));
+        });
+        QVERIFY(w.statusBar()->message().contains(QStringLiteral("file10.txt is not listed any more")));
+        // Another folder opens under the menu.
+        withContextMenu(w, -1, [&](QMenu *menu) {
+            QVERIFY(w.cd(base + QStringLiteral("/alpha")));
+            choose(menu, QStringLiteral("New Folder…"));
+        });
+        QVERIFY(!w.prompt()->isOpen());
+        QVERIFY(w.tasks()->waitForAll(5000));
+        QCOMPARE(w.tasks()->tasks().size(), 1);
+        QVERIFY(QFile::exists(base + QStringLiteral("/notes.md")));
+    }
+
+    void savingAsAFolderNeverTakesAFile() {
+        const QString base = makeTree();
+        ChooserRequest req;
+        req.mode = ChooserRequest::Mode::Save;
+        req.currentFolder = base;
+        int calls = 0;
+        MainWindow w(base, false);
+        w.setChooser(req, [&](const ChooserResult &) { ++calls; });
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        QLineEdit *name = w.chooserBar()->nameEdit();
+        for (const char *typed : {"notes.md/", "fresh/", "fresh/."}) {
+            name->setText(QLatin1String(typed));
+            QTest::keyClick(name, Qt::Key_Return);
+            QVERIFY(!w.prompt()->isOpen());
+            QCOMPARE(calls, 0);
+            QVERIFY2(w.statusBar()->message().startsWith(QStringLiteral("no such folder")), typed);
+        }
+        name->setText(QStringLiteral("alpha/"));
+        QTest::keyClick(name, Qt::Key_Return);
+        QCOMPARE(w.cwd(), base + QStringLiteral("/alpha"));
+        QCOMPARE(calls, 0);
+    }
+
+    void pastedTextIsNeverCut() {
+        const QString base = makeTree();
+        QMimeData data;
+        data.setData(QStringLiteral("x-special/gnome-copied-files"), "cut\nhttps://example.com/remote.txt");
+        data.setText(base + QStringLiteral("/notes.md"));
+        const ClipboardFiles files = parseFileMimeData(&data);
+        QCOMPARE(files.paths, QStringList{base + QStringLiteral("/notes.md")});
+        QVERIFY(!files.cut);
+    }
+
     void showItemsGroupsByFolder() {
         const QString base = makeTree();
         const QList<MainWindow *> windows = service::showItems(
@@ -2752,6 +3187,8 @@ private slots:
 int main(int argc, char *argv[]) {
     if (argc == 3 && std::strcmp(argv[1], "--crash-child") == 0)
         crashChild(argv[2]);
+    if (argc == 3 && std::strcmp(argv[1], "--mount-child") == 0)
+        return mountChild(QString::fromLocal8Bit(argv[2]));
     QApplication app(argc, argv);
     app.setAttribute(Qt::AA_Use96Dpi, true);
     ScoutTest test;

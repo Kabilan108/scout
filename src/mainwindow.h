@@ -28,16 +28,6 @@
 class QMenu;
 class QTemporaryDir;
 
-// Device, inode and birth time: inode numbers alone get reused right away.
-struct FileStamp {
-    quint64 dev = 0;
-    quint64 ino = 0;
-    qint64 born = 0;
-    bool exists() const { return ino != 0; }
-    bool operator==(const FileStamp &) const = default;
-};
-FileStamp fileStamp(const QString &path);
-
 class MainWindow : public QWidget {
     Q_OBJECT
 public:
@@ -167,7 +157,8 @@ private:
     void startTask(Task::Kind kind, const QStringList &paths, const QString &target);
     void onTaskFinished(Task *task);
     void promptRename();
-    void promptCreate(const QString &initial = {});
+    void promptCreate();
+    void promptCreateFolder();
     void createPath(const QString &input);
     void confirm(const QString &title, const QString &meta, const QList<PickerItem> &items, const QString &body,
                  const QString &yes, std::function<void()> accept, std::function<void()> reject);
@@ -183,7 +174,12 @@ private:
     void updateFinderList();
     void showContextMenu(int row, const QPoint &globalPos);
     void fillContextMenu(QMenu *menu, const FileEntry *entry);
-    void addOpenWithMenu(QMenu *menu, const FileEntry &entry);
+    void addOpenWithMenu(QMenu *menu, const FileEntry &entry, const std::function<void()> &other);
+    // Commands work on the cursor, the marks and the folder shown, and all of
+    // these can change under an open menu. Puts the cursor back on `entry`
+    // (empty for items that don't need one), and runs nothing if `cwd` or
+    // `paths` aren't what the menu was opened on.
+    void runFromMenu(const QString &command, const QString &cwd, const QString &entry, const QStringList &paths);
 
     void defineAction(const Action &action);
     const Action *findAction(const QString &name) const;

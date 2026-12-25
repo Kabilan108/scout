@@ -4,12 +4,24 @@
 #include <QMutex>
 #include <QObject>
 #include <QPair>
+#include <QSemaphore>
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
 
 #include <atomic>
 #include <functional>
+#include <memory>
+
+// Device, inode and birth time: inode numbers alone get reused right away.
+struct FileStamp {
+    quint64 dev = 0;
+    quint64 ino = 0;
+    qint64 born = 0;
+    bool exists() const { return ino != 0; }
+    bool operator==(const FileStamp &) const = default;
+};
+FileStamp fileStamp(const QString &path);
 
 class Task : public QObject {
     Q_OBJECT
@@ -37,32 +49,43 @@ public:
     Kind kind() const { return m_kind; }
     QStringList sources() const { return m_sources; }
     QString targetDir() const { return m_targetDir; }
+    QStringList destinations() const { return m_destinations; }
     QString title() const;
     QString verb() const;
     Progress progress() const;
     double fraction() const;
     bool isFinished() const { return progress().state != Running; }
     void cancel() { m_cancel = true; }
+    bool isCancelled() const { return m_cancel.load(); }
 
-    // Runs on a worker thread.
-    void run();
+    // Remembers which files the sources are now, for a run that has to wait.
+    void stampSources();
+    void noteWaiting();
+    // Runs on a worker thread. After other tasks `othersRan`, sources that
+    // aren't the files they were when the task was started are left alone.
+    void run(bool othersRan = false);
 
 signals:
     void finished();
 
 private:
     void update(const std::function<void(Progress &)> &fn);
-    bool cancelled() const { return m_cancel.load(); }
 
     Kind m_kind;
     QStringList m_sources;
     QString m_targetDir;
     QStringList m_destinations;
+    QList<FileStamp> m_stamps;
     mutable QMutex m_mutex;
     Progress m_progress;
     std::atomic_bool m_cancel{false};
 };
 
+// True if one task takes, or is going to create, something that is the same as
+// or inside something of the other's. Such tasks run one after the other.
+bool tasksOverlap(const Task &a, const Task &b);
+
+// Tasks of all managers share one queue, since every window works on the same files.
 class TaskManager : public QObject {
     Q_OBJECT
 public:
@@ -87,6 +110,9 @@ private:
 
     QList<Task *> m_tasks;
     QSet<Task *> m_delivered;
+    int m_started = 0;
+    // Counts the workers that are done with their task. They share it, as one may outlive the manager.
+    std::shared_ptr<QSemaphore> m_ended = std::make_shared<QSemaphore>();
     QTimer m_poll;
 };
 
