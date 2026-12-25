@@ -53,3 +53,4 @@ Each needs Tony's approval before the switch.
 - With more tabs than fit, the first ones are cut off beside the path. Qt draws the path over them.
 - Going back to a tab shows the files it had at once and then lists its folder again. Qt keeps the other tab's files on screen
   until the listing is there.
+- The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".

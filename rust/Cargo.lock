@@ -1876,6 +1876,7 @@ dependencies = [
  "landlock",
  "rune",
  "rune-kit",
+ "rustix",
  "scout-core",
  "scout-preview",
  "scout-service",

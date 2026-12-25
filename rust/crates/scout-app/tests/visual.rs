@@ -37,7 +37,7 @@ fn escape(w: &mut Window) {
 
 /// The badge as drawn, which must agree with the state.
 fn is_visual(w: &Window) -> bool {
-    let badge = w.rect("status", "mode").is_some();
+    let badge = w.rect("mode").is_some();
     assert_eq!(badge, w.rt.state.is_visual());
     badge
 }
@@ -62,7 +62,7 @@ fn visual_mode_marks_a_range() {
     assert_eq!(marked(&w), ["alpha", "beta", "notes.md"]);
     w.keys("k");
     assert_eq!(marked(&w), ["alpha", "notes.md"]);
-    w.click("current", "2", Mods::NONE);
+    w.click_on("current", "2", Mods::NONE);
     assert_eq!((w.under_cursor(), w.rt.state.marks.len()), ("file2.txt".into(), 4));
     w.keys("V");
     assert!(!is_visual(&w));
@@ -96,7 +96,7 @@ fn visual_mode_marks_a_range() {
     filter(&mut w, "l");
     w.keys("ggvj");
     assert_eq!(marked(&w), ["alpha", "file2.txt"]);
-    w.click("tabs", "tab-1", Mods::NONE);
+    w.click_on("tabs", "tab-1", Mods::NONE);
     assert!(!is_visual(&w));
     assert_eq!(marked(&w), ["alpha", "file2.txt"]);
 }
@@ -129,12 +129,12 @@ fn moves_and_commands_typed_in_one_go_mark_what_they_should() {
 fn clicks_with_ctrl_shift_or_twice_end_visual_mode() {
     let mut w = Window::open(tree(), "tree");
     w.keys("vj");
-    w.click("current", "3", CTRL);
+    w.click_on("current", "3", CTRL);
     assert!(!is_visual(&w));
     assert_eq!((marked(&w), w.under_cursor()), (vec!["alpha".into(), "beta".into(), "file10.txt".into()], "beta".into()));
     escape(&mut w);
     w.keys("v");
-    w.click("current", "3", SHIFT);
+    w.click_on("current", "3", SHIFT);
     assert!(!is_visual(&w));
     assert_eq!(marked(&w), ["beta", "file2.txt", "file10.txt"]);
     w.keys("k");
@@ -371,14 +371,14 @@ fn stop_visual(w: &mut Window, base: &Path, random: &mut Random) {
         }
         2 => type_keys(w, "H"),
         3 => match (w.rt.state.tabs.count(), random.below(2)) {
-            (..4, 0) => w.command_now("new-tab"),
-            (2.., 1) if random.below(2) == 0 => w.command_now("close-tab"),
-            _ => w.command_now("next-tab"),
+            (..4, 0) => w.run_now("new-tab"),
+            (2.., 1) if random.below(2) == 0 => w.run_now("close-tab"),
+            _ => w.run_now("next-tab"),
         },
-        4 => w.command_now(random.pick(&["invert-marks", "unmark-all"])),
+        4 => w.run_now(random.pick(&["invert-marks", "unmark-all"])),
         5 => w.rt.key(KeyEvent { key: Key::Escape, mods: Mods::NONE }),
-        6 => w.command_now("reload"),
-        7 => w.command_now("sort reverse"),
+        6 => w.run_now("reload"),
+        7 => w.run_now("sort reverse"),
         _ => type_keys(w, "V"),
     }
 }

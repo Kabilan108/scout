@@ -15,6 +15,7 @@ path = "src/main.rs"
 jiff = "0.2"
 rune.workspace = true
 rune-kit.workspace = true
+rustix = { version = "1.1.5", features = ["process"] }
 scout-core.workspace = true
 scout-preview.workspace = true
 scout-service.workspace = true

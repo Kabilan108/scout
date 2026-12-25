@@ -10,8 +10,10 @@ use scout_app::window::{Places, SIZE, Scout, app};
 pub struct Window {
     pub rt: Runtime<Scout>,
     pub root: tempfile::TempDir,
-    clock: f64,
 }
+
+/// Seconds between frames.
+const FRAME: f64 = 0.016;
 
 pub fn root() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
@@ -44,7 +46,7 @@ impl Window {
     pub fn open_at(root: tempfile::TempDir, start: Option<&Path>) -> Self {
         let app = app(places(root.path()), start);
         let rt = app.headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
-        let mut window = Self { rt, root, clock: 0.0 };
+        let mut window = Self { rt, root };
         window.settle();
         window
     }
@@ -54,8 +56,7 @@ impl Window {
     }
 
     pub fn frame(&mut self) {
-        self.clock += 0.016;
-        self.rt.frame(self.clock);
+        self.rt.frame(FRAME);
     }
 
     /// Draws until every folder is listed.
@@ -95,35 +96,22 @@ impl Window {
         self.settle();
     }
 
-    /// Runs a command line as the palette would.
-    pub fn command(&mut self, line: &str) {
-        self.command_now(line);
-        self.settle();
-    }
-
-    /// The same, without drawing afterwards.
-    pub fn command_now(&mut self, line: &str) {
+    /// Runs a command line without drawing afterwards.
+    pub fn run_now(&mut self, line: &str) {
         self.rt.update(|s, tx| {
             s.run_line(line, None, tx);
         });
     }
 
-    /// Where the element with this key was drawn, below the one keyed `within` if that isn't empty.
-    pub fn rect(&self, within: &str, key: &str) -> Option<[f32; 4]> {
-        let inside = |path: &str| within.is_empty() || path.split('/').any(|part| part == within);
+    /// Clicks the element with this key inside the one keyed `within`.
+    pub fn click_on(&mut self, within: &str, key: &str, mods: Mods) {
+        let inside = |path: &str| path.split('/').any(|part| part == within);
         let elements = self.rt.elements();
-        elements.into_iter().find(|e| e.key.as_deref() == Some(key) && inside(&e.path)).map(|e| e.rect)
-    }
-
-    pub fn click(&mut self, within: &str, key: &str, mods: Mods) {
-        let [x, y, width, height] = self.rect(within, key).unwrap_or_else(|| panic!("no {key} in {within}"));
-        let (x, y) = (x + width / 2.0, y + height / 2.0);
+        let found = elements.into_iter().find(|e| e.key.as_deref() == Some(key) && inside(&e.path));
+        let [x, y, width, height] = found.unwrap_or_else(|| panic!("no {key} in {within}")).rect;
         self.rt.physical_input(PhysicalInput::Modifiers(mods));
-        self.rt.pointer_move(x, y);
-        self.rt.pointer_down(x, y);
-        self.rt.pointer_up(x, y);
+        self.click(x + width / 2.0, y + height / 2.0);
         self.rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
-        self.settle();
     }
 
     pub fn message(&self) -> &str {
@@ -136,5 +124,48 @@ impl Window {
 
     pub fn names(&self) -> Vec<String> {
         self.rt.state.current.rows().map(|e| e.name.to_string_lossy().into_owned()).collect()
+    }
+
+    /// Lets time pass, a frame at a time.
+    pub fn wait(&mut self, seconds: f64) {
+        for _ in 0..(seconds / FRAME).ceil() as usize {
+            self.frame();
+        }
+    }
+
+    pub fn run(&mut self, line: &str) {
+        self.run_now(line);
+        self.settle();
+    }
+
+    pub fn resize(&mut self, width: f32, height: f32) {
+        self.rt.set_viewport((width, height), 1.0);
+        self.settle();
+    }
+
+    /// Where the element with this key is: left, top, width, height.
+    pub fn rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
+    }
+
+    /// The texts inside the element with this key, with their places, in the order they were drawn.
+    pub fn texts_in(&self, key: &str) -> Vec<(String, [f32; 4])> {
+        let elements = self.rt.elements();
+        let Some(path) = elements.iter().find(|e| e.key.as_deref() == Some(key)).map(|e| format!("{}/", e.path)) else {
+            return Vec::new();
+        };
+        elements.into_iter().filter(|e| e.path.starts_with(&path)).filter_map(|e| Some((e.text?, e.rect))).collect()
+    }
+
+    pub fn shows(&self, key: &str, words: &str) -> bool {
+        self.texts_in(key).iter().any(|(text, _)| text == words)
+    }
+
+    pub fn click(&mut self, x: f32, y: f32) {
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.frame();
+        self.rt.pointer_up(x, y);
+        self.settle();
     }
 }

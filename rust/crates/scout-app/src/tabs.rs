@@ -135,7 +135,7 @@ impl Scout {
     /// A click on the strip.
     pub(crate) fn press_tab(&mut self, index: usize, tx: &mut Tx) {
         // Whatever was typed so far was meant for the folder on screen.
-        self.keys.reset();
+        self.cancel_pending_keys(tx);
         self.typed_ahead.clear();
         if index < self.tabs.count() {
             self.save_tab(tx);

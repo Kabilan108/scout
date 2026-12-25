@@ -80,7 +80,19 @@ impl Folder {
         Some(listing)
     }
 
-    pub fn fill(&mut self, listed: Listing, options: ViewOptions) {
+    /// Takes a new listing. False when it says what the folder already shows, as the first report of a
+    /// watched folder usually does.
+    pub fn fill(&mut self, mut listed: Listing, options: ViewOptions) -> bool {
+        if let Ok(entries) = &mut listed {
+            sort_entries(entries, options);
+        }
+        let same = match &listed {
+            Ok(entries) => self.error.is_none() && self.all == *entries,
+            Err(error) => self.error.as_ref() == Some(error),
+        };
+        if self.loaded && same {
+            return false;
+        }
         self.loaded = true;
         match listed {
             Ok(entries) => {
@@ -93,6 +105,7 @@ impl Folder {
             }
         }
         self.arrange(options);
+        true
     }
 
     /// Sorts and filters again.
