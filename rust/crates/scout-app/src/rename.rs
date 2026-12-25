@@ -111,6 +111,7 @@ impl Scout {
 
     /// Asks before renaming. `edited` is what [`names::to_text`] gave, after the user changed it.
     pub fn finish_bulk_rename(&mut self, paths: &[PathBuf], edited: &[u8], folder: &Path, tx: &mut Tx) {
+        self.end_visual(tx);
         let renames = match names::from_text(paths, edited, folder) {
             Ok(renames) if renames.is_empty() => return self.info("no names changed", tx),
             Ok(renames) => renames,

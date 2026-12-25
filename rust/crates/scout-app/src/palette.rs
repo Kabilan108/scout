@@ -527,6 +527,7 @@ impl Scout {
     /// Opens each file with the app its type is set to, and what no app takes with the desktop's opener.
     pub(crate) fn open_with_defaults(&mut self, paths: Vec<PathBuf>) {
         let (folder, apps) = (self.current.path.clone(), Arc::clone(&self.apps));
+        self.programs.opening += 1;
         self.in_background("open", move || {
             let apps = apps.get_or_init(DesktopApps::load);
             let mut by_app: Vec<(&DesktopApp, Vec<PathBuf>)> = Vec::new();
@@ -556,6 +557,7 @@ impl Scout {
                 }
             }
             move |s: &mut Self, tx: &mut Tx| {
+                s.programs.opening -= 1;
                 if !names.is_empty() {
                     s.info(format!("opened with {}", names.join(", ")), tx);
                 }
