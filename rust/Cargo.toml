@@ -29,6 +29,8 @@ debug = false
 
 [profile.release]
 debug = "line-tables-only"
+[profile.release.package."*"]
+debug = false
 
 # See vendor/README.md.
 [patch."https://github.com/anomalyco/rune"]
