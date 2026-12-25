@@ -234,7 +234,7 @@ fn the_preview_image_is_dragged_out() {
     w.keys("G");
     w.until("the image shows", |w| w.rect("preview-image").is_some());
     let [x, y, width, height] = w.rect("preview-image").unwrap();
-    assert_eq!(dragged(&mut w, (x + width / 2.0, y + height / 2.0)), [image.clone()]);
+    assert_eq!(dragged(&mut w, (x + width / 2.0, y + height / 2.0)), std::slice::from_ref(&image));
     // Unlike a row, it copies in scout too.
     let beta = w.row_at("beta");
     assert_eq!(drop_at(&mut w, &[image], beta, Mods::NONE, BOTH).0, TaskKind::Copy);
