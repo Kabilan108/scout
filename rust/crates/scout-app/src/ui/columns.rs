@@ -1,5 +1,6 @@
 //! A column of files. Qt source: EntryDelegate::paint in columnview.cpp.
 
+use rune::text::TextHighlight;
 use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry, human_size};
@@ -110,14 +111,19 @@ fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool
             line = line.border(1.2, color(p.accent));
         }
     }
-    line = line.child(icon(kind, icon_size, p)).child(
-        text(display_name(&entry.name))
-            .font(s.look.font())
-            .color(color(name_color(entry, kind, marked, row_bg, p)))
-            .grow(1.0)
-            .min_w(0.0)
-            .truncate_middle(),
-    );
+    let name = display_name(&entry.name);
+    let hit = if matches!(slot, Slot::Current) { s.search.shown.find(&name) } else { None };
+    let mut name = text(name)
+        .font(s.look.font())
+        .color(color(name_color(entry, kind, marked, row_bg, p)))
+        .grow(1.0)
+        .min_w(0.0)
+        .truncate_middle();
+    if let Some(range) = hit {
+        let tint = TextHighlight::new(range, color(p.search_tint(row_bg))).color(color(p.yellow));
+        name = name.text_highlight(tint.pad(2.0).radius(3.0));
+    }
+    line = line.child(icon(kind, icon_size, p)).child(name);
     if !right.is_empty() {
         line = line.child(text(right).font(s.look.font()).color(color(p.subtext)).nowrap());
     }

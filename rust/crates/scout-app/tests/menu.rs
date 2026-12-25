@@ -2,7 +2,7 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use common::{SHIFT, Window, plain, root};
 use rune::{Key, Mods};
@@ -19,19 +19,19 @@ fn window() -> Window {
         fs::write(home.join(file), file).unwrap();
     }
     let mut w = Window::open(root, "home");
-    w.rt.state.programs.apps = Some(apps(w.root.path()));
+    w.rt.state.apps = apps(w.root.path());
     w
 }
 
 /// Two editors for text files.
-fn apps(root: &Path) -> Arc<DesktopApps> {
+fn apps(root: &Path) -> Arc<OnceLock<DesktopApps>> {
     let folder = root.join("share/applications");
     fs::create_dir_all(&folder).unwrap();
     for (id, name) in [("one", "Editor One"), ("two", "Editor Two")] {
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=scout-test-{id} %F\nMimeType=text/plain;\n");
         fs::write(folder.join(format!("{id}.desktop")), text).unwrap();
     }
-    Arc::new(DesktopApps::load_from(&[root.join("share")], &[], &[]))
+    Arc::new(OnceLock::from(DesktopApps::load_from(&[root.join("share")], &[], &[])))
 }
 
 fn labels(w: &Window) -> Vec<String> {
@@ -105,7 +105,13 @@ fn the_menu_follows_the_config() {
     w.run("menu bogus");
     assert_eq!(w.message(), "menu: no item or action named bogus");
     assert_eq!(menu_on(&mut w, "alpha").len(), 4);
-    w.rt.state.programs.in_chooser = true;
+    // The palette finds actions by label.
+    w.press(Key::Escape, Mods::NONE);
+    w.ctrl('k');
+    w.keys("send to nas");
+    assert!(w.shows_anywhere("Send to NAS"));
+    w.press(Key::Escape, Mods::NONE);
+    w.rt.state.in_chooser = true;
     assert_eq!(menu_on(&mut w, "alpha"), ["Copy"]);
 }
 

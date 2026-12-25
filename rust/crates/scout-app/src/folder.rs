@@ -121,6 +121,10 @@ impl Folder {
         self.accept = accept;
     }
 
+    /// Also what the filter and the options hide.
+    pub fn all(&self) -> &[FileEntry] {
+        &self.all
+    }
     pub fn len(&self) -> usize {
         self.rows.len()
     }

@@ -8,6 +8,7 @@ use std::rc::Rc;
 use rune::{Key, KeyEvent, TextEdit, Tx, WheelEvent};
 use scout_core::entry::EntryKind;
 
+use crate::palette::Work;
 use crate::ui::card;
 use crate::ui::prompt::FIELD;
 use crate::window::Scout;
@@ -287,6 +288,7 @@ impl Scout {
         self.settle(tx);
         self.keys.reset();
         self.close_prompt(tx);
+        self.prompt_id += 1;
         let mut edit = TextEdit::new(spec.text.clone());
         match &spec.selection {
             Some(range) => edit.set_selection(range.start, range.end),
@@ -316,6 +318,7 @@ impl Scout {
     /// Closes the prompt without telling its owner.
     fn take_prompt(&mut self, tx: &mut Tx) -> Option<Prompt> {
         tx.instant();
+        self.work = Work::default();
         self.prompt.take()
     }
 
@@ -358,6 +361,12 @@ impl Scout {
 
     /// What a key does before the text field sees it. False leaves it to the field.
     pub(crate) fn prompt_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.release_held_keys(tx.clock(), tx) && self.prompt.is_none() {
+            return self.on_key(event, tx);
+        }
+        if self.holds(event, tx) {
+            return true;
+        }
         let Some(prompt) = &mut self.prompt else { return false };
         tx.instant();
         let ctrl = event.mods.ctrl;
@@ -424,10 +433,38 @@ impl Scout {
         took
     }
 
-    /// A key the window got while a prompt is open: it was typed before the field had the focus, or
-    /// the field had no use for it.
+    /// Keeps a key that chooses a row until the rows are those for the text, and every key after it.
+    fn holds(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if event.key == Key::Escape {
+            self.typed_ahead.clear();
+            return false;
+        }
+        let moves = event.mods.ctrl && matches!(letter(event), Some('p' | 'k' | 'n' | 'j'));
+        let waits = !self.typed_ahead.is_empty()
+            || match &event.key {
+                Key::Enter => self.work.has_old_rows(),
+                Key::Up | Key::Down | Key::Tab => self.work.is_behind(tx.clock()),
+                _ => moves && self.work.is_behind(tx.clock()),
+            };
+        if waits {
+            self.typed_ahead.push(event.clone());
+            Work::hold(tx);
+        }
+        waits
+    }
+
+    /// Runs the keys that waited for rows that never came. True if there were any.
+    pub(crate) fn release_held_keys(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let late = self.prompt.is_some() && !self.typed_ahead.is_empty() && !self.work.is_behind(now);
+        if late {
+            self.replay_keys(tx);
+        }
+        late
+    }
+
+    /// A key typed before the field had the focus, or held back until now.
     pub(crate) fn key_for_prompt(&mut self, event: &KeyEvent, tx: &mut Tx) {
-        if tx.text_focused() || self.prompt_key(event, tx) {
+        if self.prompt_key(event, tx) {
             return;
         }
         let Some(prompt) = &mut self.prompt else { return };

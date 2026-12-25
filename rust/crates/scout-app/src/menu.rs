@@ -4,7 +4,6 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use rune::{Key, KeyEvent, Pixels, Tx, WakeKey};
 use scout_core::actions::{Clicked, MenuRow, menu_rows};
@@ -169,10 +168,9 @@ impl Scout {
     }
 
     fn menu_for(&self, entry: Option<&FileEntry>) -> Vec<Row> {
-        let programs = &self.programs;
         // Fixed now, so a folder that changes under the open menu can't swap the file.
         let paths = self.targets();
-        let picky = programs.actions.iter().any(|a| a.files_only);
+        let picky = self.actions.iter().any(|a| a.files_only);
         let folder_selected = picky && paths.iter().any(|p| p.is_dir());
         let clicked = entry.map(|e| Clicked { is_folder: e.is_dir, folder_selected });
         let row = |row: MenuRow| match row {
@@ -183,7 +181,7 @@ impl Scout {
                 Some(Row { keys: self.keys.keys_for(command), ..Row::new(label, Does::Command(command)) })
             }
             MenuRow::Action { name, enabled } => {
-                let action = programs.action(&name)?;
+                let action = self.action(&name)?;
                 Some(Row {
                     keys: self.keys.keys_for(&format!("run-action {name}")),
                     icon: action.icon.clone(),
@@ -192,7 +190,7 @@ impl Scout {
                 })
             }
         };
-        menu_rows(&programs.menu, &programs.actions, clicked, programs.in_chooser).into_iter().filter_map(row).collect()
+        menu_rows(&self.programs.menu, &self.actions, clicked, self.in_chooser).into_iter().filter_map(row).collect()
     }
 
     /// On a row of the middle column, or below its last one.
@@ -221,16 +219,12 @@ impl Scout {
 
     /// Finding out a file's type may read it, and the applications are hundreds of files.
     fn load_apps(&self, menu: u64, entry: FileEntry) {
-        let (known, handle, targets) = (self.programs.apps.clone(), self.handle.clone(), self.targets());
-        self.in_background("menu-apps", move || {
-            let apps = known.unwrap_or_else(|| Arc::new(DesktopApps::load()));
+        let (apps, handle, targets) = (self.apps.clone(), self.handle.clone(), self.targets());
+        self.on_thread("menu-apps", move || {
             let kind = mime::for_path(&entry.path).name;
-            let found = apps.apps_for(&[kind]).into_iter().take(APPS);
+            let found = apps.get_or_init(DesktopApps::load).apps_for(&[kind]).into_iter().take(APPS);
             let rows: Vec<Row> = found.map(|app| Row::new(&app.name, Does::App(app.id.clone(), targets.clone()))).collect();
-            handle.update_if(move |s, tx| {
-                s.programs.apps = Some(apps);
-                s.apps_loaded(menu, rows, tx)
-            });
+            handle.update_if(move |s, tx| s.apps_loaded(menu, rows, tx));
         });
     }
 
@@ -259,7 +253,7 @@ impl Scout {
                 continue;
             }
             let handle = self.handle.clone();
-            self.in_background("menu-icon", move || {
+            self.on_thread("menu-icon", move || {
                 let frame = scout_preview::icon(&key.0, key.1, key.2);
                 handle.update(move |s, tx| {
                     tx.instant();
@@ -387,8 +381,8 @@ impl Scout {
             }
             Does::Action(name, paths) => self.run_action_on(&name, paths, tx),
             Does::App(id, paths) => {
-                if let Some(app) = self.programs.apps.clone().and_then(|apps| apps.find(&id).cloned()) {
-                    self.launch_app(&app, paths, tx);
+                if let Some(app) = self.apps.get().and_then(|apps| apps.find(&id)).cloned() {
+                    self.launch(app, paths);
                 }
             }
             Does::OpensSubmenu => {}

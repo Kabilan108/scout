@@ -116,7 +116,7 @@ fn actions_run_on_the_selection() {
     w.run("filter nothing-has-this-name");
     w.run("run-action show");
     assert_eq!(w.message(), "nothing selected for Show");
-    w.rt.state.programs.in_chooser = true;
+    w.rt.state.in_chooser = true;
     w.run("run-action show");
     assert_eq!(w.message(), "actions don't run in file dialogs");
 }
@@ -170,6 +170,31 @@ fn running_actions_show_in_the_status_bar() {
     w.until("both end", |w| w.rt.state.programs.running.is_empty());
     w.frame();
     assert!(!w.shows_anywhere("Send…") && !w.shows_anywhere("Pack…"));
+}
+
+#[test]
+fn a_failed_action_shows_why() {
+    let mut w = window();
+    let card = |w: &Window| w.rt.state.overlays.failure.as_ref().map(|f| (f.title.clone(), f.meta.clone(), f.lines.clone()));
+    let fail = script(&w, "fail", "echo unrelated\necho 'no route' >&2\nexit 3\n");
+    w.run(&format!("action fail Send {fail}"));
+    w.run("run-action fail");
+    w.until("the card shows", |w| card(w).is_some());
+    assert_eq!(card(&w), Some(("Send failed".into(), "exit 3".into(), vec!["no route".into()])));
+    w.press(Key::Escape, Mods::NONE);
+    assert_eq!(card(&w), None);
+    let quiet = script(&w, "quiet", "echo only this\nkill -KILL $$\n");
+    w.run(&format!("action quiet Quiet {quiet}"));
+    w.run("run-action quiet");
+    w.until("the card shows", |w| card(w).is_some());
+    assert_eq!(card(&w), Some(("Quiet failed".into(), "crashed".into(), vec!["only this".into()])));
+    w.press(Key::Escape, Mods::NONE);
+    w.run("action gone Gone scout-no-such-program");
+    w.run("run-action gone");
+    w.until("the card shows", |w| card(w).is_some());
+    let why = vec!["scout-no-such-program isn't on scout's PATH".into()];
+    assert_eq!(card(&w), Some(("Gone failed".into(), "didn't start".into(), why)));
+    assert!(w.rt.state.programs.running.is_empty());
 }
 
 #[test]

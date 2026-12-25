@@ -52,7 +52,7 @@ impl Scout {
             Id::Reload => {
                 use crate::navigation::Slot::{Current, Parent};
                 [Current, Parent].into_iter().for_each(|slot| self.list(slot));
-                self.programs.apps = None;
+                self.apps = Default::default();
             }
             Id::ToggleMark => {
                 if let Some(path) = self.current.at_cursor().map(|e| e.path.clone()) {
@@ -81,7 +81,7 @@ impl Scout {
             Id::Map if args.len() < 2 => self.error("usage: map <keys> <command>", tx),
             Id::Map => {
                 let command = map_command(args);
-                let action = command.strip_prefix("run-action ").and_then(|name| self.programs.action(name));
+                let action = command.strip_prefix("run-action ").and_then(|name| self.action(name));
                 let label = action.map_or_else(|| command.clone(), |a| a.label.clone());
                 self.keys.bind(&args[0], &command, &label, self.programs.loading_config);
             }

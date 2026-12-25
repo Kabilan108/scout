@@ -4,12 +4,11 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use rune::{ClipboardOffer, Tx};
 use scout_core::actions::{self, Action};
 use scout_core::clipboard::PLAIN;
-use scout_core::desktop::{self, DesktopApp, DesktopApps};
+use scout_core::desktop;
 use scout_core::entry::{EntryKind, FileEntry};
 use scout_core::launcher::{self, RunResult};
 use scout_core::{config, display_name, logging, os_message, report};
@@ -29,16 +28,10 @@ pub(crate) enum TextOf {
 }
 
 pub struct Programs {
-    /// In the order scout.conf defines them.
-    pub actions: Vec<Action>,
     /// The words of the `menu` line.
     pub menu: Vec<String>,
     /// Labels of the actions running now.
     pub running: Vec<String>,
-    /// Read when first needed, and again after `reload`.
-    pub apps: Option<Arc<DesktopApps>>,
-    /// File dialogs offer no actions.
-    pub in_chooser: bool,
     /// The whole config was checked before it runs, so its lines may name actions defined further down.
     pub(crate) loading_config: bool,
     /// Whether the window has the keyboard.
@@ -50,11 +43,8 @@ pub struct Programs {
 impl Default for Programs {
     fn default() -> Self {
         Self {
-            actions: Vec::new(),
             menu: actions::default_menu(),
             running: Vec::new(),
-            apps: None,
-            in_chooser: false,
             loading_config: false,
             active: false,
             waiting_copy: None,
@@ -63,10 +53,6 @@ impl Default for Programs {
 }
 
 impl Programs {
-    pub fn action(&self, name: &str) -> Option<&Action> {
-        self.actions.iter().find(|a| a.name == name)
-    }
-
     /// "Send…" or "2 actions running…"
     pub fn status(&self) -> Option<String> {
         match self.running.as_slice() {
@@ -86,6 +72,10 @@ fn base_name(path: &Path) -> &OsStr {
 }
 
 impl Scout {
+    pub(crate) fn action(&self, name: &str) -> Option<&Action> {
+        self.actions.iter().find(|a| a.name == name)
+    }
+
     /// An `action` line.
     pub(crate) fn define_action(&mut self, words: &[String], tx: &mut Tx) {
         let (action, problem) = actions::parse(words, &self.places.home);
@@ -97,21 +87,21 @@ impl Scout {
         self.keys.describe(&format!("run-action {}", action.name), &action.label);
         if let Some(icon) = action.icon.clone() {
             let name = action.name.clone();
-            self.in_background("check-icon", move || {
+            self.on_thread("check-icon", move || {
                 if std::fs::File::open(&icon).is_err() {
                     logging::warning(&format!("action {name}: can't read the icon {}", icon.display()));
                 }
             });
         }
-        match self.programs.actions.iter_mut().find(|a| a.name == action.name) {
+        match self.actions.iter_mut().find(|a| a.name == action.name) {
             Some(old) => *old = action,
-            None => self.programs.actions.push(action),
+            None => self.actions.push(action),
         }
     }
 
     /// A `menu` line.
     pub(crate) fn set_menu(&mut self, items: &[String], tx: &mut Tx) {
-        let names = self.programs.actions.iter().map(|a| a.name.clone()).collect();
+        let names = self.actions.iter().map(|a| a.name.clone()).collect();
         match actions::check_menu(items, &names) {
             Some(problem) if !self.programs.loading_config => self.error(problem, tx),
             _ => self.programs.menu = items.to_vec(),
@@ -125,11 +115,11 @@ impl Scout {
     }
 
     pub(crate) fn run_action_on(&mut self, name: &str, paths: Vec<PathBuf>, tx: &mut Tx) {
-        let Some(action) = self.programs.action(name).cloned() else {
+        let Some(action) = self.action(name).cloned() else {
             self.error(format!("no action named {name}"), tx);
             return;
         };
-        if self.programs.in_chooser {
+        if self.in_chooser {
             self.error("actions don't run in file dialogs", tx);
         } else if paths.is_empty() {
             self.info(format!("nothing selected for {}", action.label), tx);
@@ -243,7 +233,7 @@ impl Scout {
 
     fn start_program(&self, program: OsString, arguments: Vec<OsString>, folder: PathBuf) {
         let handle = self.handle.clone();
-        self.in_background("start-program", move || {
+        self.on_thread("start-program", move || {
             if let Err(e) = launcher::start_detached(&program, &arguments, &folder, None) {
                 let problem = format!("could not start {}: {}", display_name(&program), os_message(&e));
                 handle.update(move |s, tx| s.error(problem, tx));
@@ -251,18 +241,7 @@ impl Scout {
         });
     }
 
-    pub(crate) fn launch_app(&mut self, app: &DesktopApp, paths: Vec<PathBuf>, _: &mut Tx) {
-        let (app, folder, handle) = (app.clone(), self.current.path.clone(), self.handle.clone());
-        self.in_background("start-program", move || {
-            let started = app.launch(&paths, &folder, None);
-            handle.update(move |s, tx| match started {
-                Ok(()) => s.info(format!("opened with {}", app.name), tx),
-                Err(problem) => s.error(problem, tx),
-            });
-        });
-    }
-
-    pub(crate) fn in_background(&self, name: &str, work: impl FnOnce() + Send + 'static) {
+    pub(crate) fn on_thread(&self, name: &str, work: impl FnOnce() + Send + 'static) {
         if let Err(e) = rune::task::spawn(name, work) {
             logging::error(&format!("can't start a thread for {name}: {}", os_message(&e)));
         }
@@ -304,7 +283,7 @@ impl Scout {
             ..report::Environment::current("wayland")
         };
         let (keys, handle) = (self.default_keys.clone(), self.handle.clone());
-        self.in_background("debug-report", move || {
+        self.on_thread("debug-report", move || {
             let home = environment.home.clone();
             let text = report::build(&environment, |text| config::analyze(text, &keys, &home));
             handle.update(move |s, tx| {
