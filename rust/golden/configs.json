@@ -1,0 +1,625 @@
+[
+    {
+        "errors": [
+        ],
+        "lines": [
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nno errors\n",
+        "text": ""
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nno errors\n",
+        "text": "# only a comment\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "set hidden true"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "set sort modified"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nno errors\n",
+        "text": "set hidden true\nset sort modified\n"
+    },
+    {
+        "errors": [
+            "line 1: set needs <option> <value>",
+            "line 2: unknown option: nope",
+            "line 3: font-size needs a number from 6 to 32",
+            "line 4: hidden takes true, false or toggle, not maybe"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": false,
+                "text": "set"
+            },
+            {
+                "number": 2,
+                "run": false,
+                "text": "set nope 1"
+            },
+            {
+                "number": 3,
+                "run": false,
+                "text": "set font-size 99"
+            },
+            {
+                "number": 4,
+                "run": false,
+                "text": "set hidden maybe"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nerrors:\n  line 1: set needs <option> <value>\n  line 2: unknown option: nope\n  line 3: font-size needs a number from 6 to 32\n  line 4: hidden takes true, false or toggle, not maybe\n4 errors\n",
+        "text": "set\nset nope 1\nset font-size 99\nset hidden maybe\n"
+    },
+    {
+        "errors": [
+            "line 3: map g is a prefix of other bindings (g/, gb, gc, gd, gg, gh and 5 more), so it only runs after a pause"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map gd cd ~/x"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "unmap q"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "map g top"
+            }
+        ],
+        "notes": [
+            "line 1: map gd overrides the default gd (cd /home/you/Downloads)",
+            "line 2: unmap q removes the default q (close-tab)"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 1: map gd overrides the default gd (cd /home/you/Downloads)\n  line 2: unmap q removes the default q (close-tab)\nerrors:\n  line 3: map g is a prefix of other bindings (g/, gb, gc, gd, gg, gh and 5 more), so it only runs after a pause\n1 error\n",
+        "text": "map gd cd ~/x\nunmap q\nmap g top\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map gw 'cd ~/work'"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "map gw cd ~/other"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nno errors\n",
+        "text": "map gw 'cd ~/work'\nmap gw cd ~/other\n"
+    },
+    {
+        "errors": [
+            "line 1: unknown command frobnicate",
+            "line 2: map gz: unknown command frobnicate",
+            "line 3: map <Foo>: unknown key <Foo>"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": false,
+                "text": "frobnicate"
+            },
+            {
+                "number": 2,
+                "run": false,
+                "text": "map gz frobnicate"
+            },
+            {
+                "number": 3,
+                "run": false,
+                "text": "map <Foo> down"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nerrors:\n  line 1: unknown command frobnicate\n  line 2: map gz: unknown command frobnicate\n  line 3: map <Foo>: unknown key <Foo>\n3 errors\n",
+        "text": "frobnicate\nmap gz frobnicate\nmap <Foo> down\n"
+    },
+    {
+        "errors": [
+            "line 1: map needs <keys> <command>",
+            "line 2: usage: map <keys> <command>",
+            "line 3: unmap needs <keys>"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": false,
+                "text": "map"
+            },
+            {
+                "number": 2,
+                "run": false,
+                "text": "map x"
+            },
+            {
+                "number": 3,
+                "run": false,
+                "text": "unmap"
+            },
+            {
+                "number": 4,
+                "run": true,
+                "text": "unmap zz"
+            }
+        ],
+        "notes": [
+            "line 4: unmap zz does nothing; zz isn't bound"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 4: unmap zz does nothing; zz isn't bound\nerrors:\n  line 1: map needs <keys> <command>\n  line 2: usage: map <keys> <command>\n  line 3: unmap needs <keys>\n3 errors\n",
+        "text": "map\nmap x\nunmap\nunmap zz\n"
+    },
+    {
+        "errors": [
+            "line 1: map ggg starts with gg, which is bound on its own, so gg only runs after a pause",
+            "line 2: map ggh starts with gg, which is bound on its own, so gg only runs after a pause"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map ggg down"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "map ggh up"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nerrors:\n  line 1: map ggg starts with gg, which is bound on its own, so gg only runs after a pause\n  line 2: map ggh starts with gg, which is bound on its own, so gg only runs after a pause\n2 errors\n",
+        "text": "map ggg down\nmap ggh up\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map gn run-action share"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "action share 'Share it' --files-only prog a b"
+            }
+        ],
+        "notes": [
+            "line 1: map gn overrides the default gn (new-tab)"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 1: map gn overrides the default gn (new-tab)\nno errors\n",
+        "text": "map gn run-action share\naction share 'Share it' --files-only prog a b\n"
+    },
+    {
+        "errors": [
+            "line 1: action needs <name> <label> [options] <program>",
+            "line 2: action needs a name made of letters, digits, - and _",
+            "line 3: action open: that name belongs to a built-in menu item",
+            "line 4: action s needs a program to run",
+            "line 5: action s: unknown option --nope"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": false,
+                "text": "action"
+            },
+            {
+                "number": 2,
+                "run": false,
+                "text": "action Bad!Name x y"
+            },
+            {
+                "number": 3,
+                "run": false,
+                "text": "action open Open prog"
+            },
+            {
+                "number": 4,
+                "run": false,
+                "text": "action s 'S'"
+            },
+            {
+                "number": 5,
+                "run": false,
+                "text": "action s 'S' --nope p"
+            },
+            {
+                "number": 6,
+                "run": true,
+                "text": "action t T --icon /none p"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nerrors:\n  line 1: action needs <name> <label> [options] <program>\n  line 2: action needs a name made of letters, digits, - and _\n  line 3: action open: that name belongs to a built-in menu item\n  line 4: action s needs a program to run\n  line 5: action s: unknown option --nope\n5 errors\n",
+        "text": "action\naction Bad!Name x y\naction open Open prog\naction s 'S'\naction s 'S' --nope p\naction t T --icon /none p\n"
+    },
+    {
+        "errors": [
+            "line 2: action a is already defined on line 1",
+            "line 3: menu: no item or action named nope"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "action a A p"
+            },
+            {
+                "number": 2,
+                "run": false,
+                "text": "action a B q"
+            },
+            {
+                "number": 3,
+                "run": false,
+                "text": "menu open | nope | actions"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nerrors:\n  line 2: action a is already defined on line 1\n  line 3: menu: no item or action named nope\n2 errors\n",
+        "text": "action a A p\naction a B q\nmenu open | nope | actions\n"
+    },
+    {
+        "errors": [
+            "line 1: menu needs <items>",
+            "line 2: menu lists open twice",
+            "line 3: menu: no item or action named ||"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": false,
+                "text": "menu"
+            },
+            {
+                "number": 2,
+                "run": false,
+                "text": "menu open open"
+            },
+            {
+                "number": 3,
+                "run": false,
+                "text": "menu open || cut"
+            },
+            {
+                "number": 4,
+                "run": true,
+                "text": "menu actions copy"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nerrors:\n  line 1: menu needs <items>\n  line 2: menu lists open twice\n  line 3: menu: no item or action named ||\n3 errors\n",
+        "text": "menu\nmenu open open\nmenu open || cut\nmenu actions copy\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "action a A p"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "action b B p"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "menu open a"
+            }
+        ],
+        "notes": [
+            "line 3: menu leaves out b; list them or add `actions`"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 3: menu leaves out b; list them or add `actions`\nno errors\n",
+        "text": "action a A p\naction b B p\nmenu open a\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map <C-t> terminal"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "map r rename"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "map cw set hidden toggle"
+            },
+            {
+                "number": 4,
+                "run": true,
+                "text": "unmap gg"
+            },
+            {
+                "number": 5,
+                "run": true,
+                "text": "map gg bottom"
+            }
+        ],
+        "notes": [
+            "line 1: map <C-t> overrides the default <C-t> (new-tab)",
+            "line 3: map cw overrides the default cw (rename)",
+            "line 4: unmap gg removes the default gg (top)",
+            "line 5: map gg overrides the default gg (top)"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 1: map <C-t> overrides the default <C-t> (new-tab)\n  line 3: map cw overrides the default cw (rename)\n  line 4: unmap gg removes the default gg (top)\n  line 5: map gg overrides the default gg (top)\nno errors\n",
+        "text": "map <C-t> terminal\nmap r rename\nmap cw set hidden toggle\nunmap gg\nmap gg bottom\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "set   hidden   true"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "set theme dark"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nno errors\n",
+        "text": "  set   hidden   true  \n\n\tset theme dark\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map gx sort size"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "sort size"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "cd ~/work"
+            }
+        ],
+        "notes": [
+            "line 1: map gx overrides the default gx (open)"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 1: map gx overrides the default gx (open)\nno errors\n",
+        "text": "map gx sort size\nsort size\ncd ~/work\n"
+    },
+    {
+        "errors": [
+            "line 1: no action named none"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": false,
+                "text": "run-action none"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nerrors:\n  line 1: no action named none\n1 error\n",
+        "text": "run-action none\n"
+    },
+    {
+        "errors": [
+            "line 2: map g is a prefix of other bindings (g/, gb, gc, gd, gg, gh and 5 more), so it only runs after a pause"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "unmap g"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "map g top"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "unmap <C-w>"
+            }
+        ],
+        "notes": [
+            "line 1: unmap g does nothing; g isn't bound",
+            "line 3: unmap <C-w> removes the default <C-w> (close-tab)"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 1: unmap g does nothing; g isn't bound\n  line 3: unmap <C-w> removes the default <C-w> (close-tab)\nerrors:\n  line 2: map g is a prefix of other bindings (g/, gb, gc, gd, gg, gh and 5 more), so it only runs after a pause\n1 error\n",
+        "text": "unmap g\nmap g top\nunmap <C-w>\n"
+    },
+    {
+        "errors": [
+            "line 1: map needs keys before the command",
+            "line 2: map zx: no command"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": false,
+                "text": "map '' top"
+            },
+            {
+                "number": 2,
+                "run": false,
+                "text": "map zx ''"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "map zs sort"
+            },
+            {
+                "number": 4,
+                "run": true,
+                "text": "map zc cd"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nerrors:\n  line 1: map needs keys before the command\n  line 2: map zx: no command\n2 errors\n",
+        "text": "map '' top\nmap zx ''\nmap zs sort\nmap zc cd\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "menu open"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "menu copy"
+            }
+        ],
+        "notes": [
+            "line 2: menu replaces the one on line 1"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 2: menu replaces the one on line 1\nno errors\n",
+        "text": "menu open\nmenu copy\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "menu open share"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "action share S p"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nno errors\n",
+        "text": "menu open share\naction share S p\n"
+    },
+    {
+        "errors": [
+            "line 2: map a is a prefix of other bindings (ab), so it only runs after a pause"
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map ab down"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "map a up"
+            }
+        ],
+        "notes": [
+            "line 2: map a overrides the default a (create)"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 2: map a overrides the default a (create)\nerrors:\n  line 2: map a is a prefix of other bindings (ab), so it only runs after a pause\n1 error\n",
+        "text": "map ab down\nmap a up\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 1,
+                "run": true,
+                "text": "map a down"
+            },
+            {
+                "number": 2,
+                "run": true,
+                "text": "map ab up"
+            },
+            {
+                "number": 3,
+                "run": true,
+                "text": "unmap a"
+            }
+        ],
+        "notes": [
+            "line 1: map a overrides the default a (create)"
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\ninfo:\n  line 1: map a overrides the default a (create)\nno errors\n",
+        "text": "map a down\nmap ab up\nunmap a\n"
+    },
+    {
+        "errors": [
+        ],
+        "lines": [
+            {
+                "number": 2,
+                "run": true,
+                "text": "set font A # b"
+            }
+        ],
+        "notes": [
+        ],
+        "report": "scout.conf: /home/you/.config/scout/scout.conf\nno errors\n",
+        "text": "  # indented comment\nset font A # b\n"
+    }
+]

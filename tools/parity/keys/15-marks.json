@@ -1,0 +1,17 @@
+{
+  "about": "Space * Ctrl-a uv, and marks kept across folders",
+  "open": "files",
+  "steps": [
+    "<Space>",
+    "<Space>",
+    "*",
+    "uv",
+    "<C-a>",
+    "*",
+    "<Space>",
+    "l",
+    "<Space>",
+    "h",
+    "<Esc>"
+  ]
+}

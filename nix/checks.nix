@@ -7,9 +7,9 @@
 
 let
   inherit (pkgs) lib;
-  scout = self.packages.${pkgs.stdenv.hostPlatform.system}.scout;
+  inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) scout scout-rune;
   home =
-    hmPkgs:
+    hmPkgs: extra:
     home-manager.lib.homeManagerConfiguration {
       pkgs = hmPkgs;
       modules = [
@@ -64,9 +64,12 @@ let
             '';
           };
         }
+        extra
       ];
     };
-  plain = (home pkgs).config;
+  plain = (home pkgs { }).config;
+  # Its scout.conf is checked by the Rust version while it is built.
+  rune = (home pkgs { programs.scout.package = scout-rune; }).config;
   # An overlay that marks its scout as the file manager wins over this flake's package.
   overlaid =
     (home (
@@ -77,7 +80,7 @@ let
           };
         }
       )
-    )).config;
+    ) { }).config;
   expected = pkgs.writeText "expected-scout.conf" (
     lib.concatStringsSep "\n" [
       "set editor 'code --wait'"
@@ -104,22 +107,26 @@ in
     assert plain.programs.scout.package.outPath == scout.outPath;
     assert overlaid.programs.scout.package.pname == "hello";
     assert lib.any (p: p.outPath == scout.outPath) plain.home.packages;
+    assert lib.any (p: p.outPath == scout-rune.outPath) rune.home.packages;
     pkgs.runCommand "scout-home-manager-module" { } ''
       diff -u ${expected} ${plain.xdg.configFile."scout/scout.conf".source}
+      diff -u ${expected} ${rune.xdg.configFile."scout/scout.conf".source}
       touch $out
     '';
 
   check-config-rejects-errors = pkgs.runCommand "scout-check-config-rejects-errors" { } ''
     export HOME=$(mktemp -d)
     printf 'map g cd ~\nbogus\n' > bad.conf
-    if ${scout}/bin/scout --check-config bad.conf > report; then
+    for package in ${scout} ${scout-rune}; do
+      if $package/bin/scout --check-config bad.conf > report; then
+        cat report
+        echo "expected $package's --check-config to fail"
+        exit 1
+      fi
       cat report
-      echo "expected --check-config to fail"
-      exit 1
-    fi
-    cat report
-    grep -q 'line 1: map g is a prefix of other bindings' report
-    grep -q 'line 2: unknown command bogus' report
+      grep -q 'line 1: map g is a prefix of other bindings' report
+      grep -q 'line 2: unknown command bogus' report
+    done
     touch $out
   '';
 }

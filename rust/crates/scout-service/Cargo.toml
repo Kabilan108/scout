@@ -1,0 +1,18 @@
+[package]
+name = "scout-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+scout-core.workspace = true
+serde = "1"
+zbus.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+zbus = { workspace = true, features = ["bus-impl"] }
+
+[lints]
+workspace = true

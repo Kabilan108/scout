@@ -1,0 +1,408 @@
+[
+    {
+        "display": "gg",
+        "sequence": "gg",
+        "tokens": [
+            "g",
+            "g"
+        ],
+        "valid": [
+            true,
+            true
+        ]
+    },
+    {
+        "display": "<C-d>",
+        "sequence": "<C-d>",
+        "tokens": [
+            "<C-d>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<C-S-d>",
+        "sequence": "<c-D>",
+        "tokens": [
+            "<C-S-d>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "␣",
+        "sequence": "<Space>",
+        "tokens": [
+            "<Space>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": " ",
+        "sequence": " ",
+        "tokens": [
+            " "
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<CR>",
+        "sequence": "<CR>",
+        "tokens": [
+            "<CR>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<CR>",
+        "sequence": "<Enter>",
+        "tokens": [
+            "<CR>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<CR>",
+        "sequence": "<Return>",
+        "tokens": [
+            "<CR>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<Esc>",
+        "sequence": "<Esc>",
+        "tokens": [
+            "<Esc>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<S-Tab>",
+        "sequence": "<S-Tab>",
+        "tokens": [
+            "<S-Tab>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<C-S-Tab>",
+        "sequence": "<C-S-Tab>",
+        "tokens": [
+            "<C-S-Tab>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<A-1>",
+        "sequence": "<A-1>",
+        "tokens": [
+            "<A-1>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<A-1>",
+        "sequence": "<M-1>",
+        "tokens": [
+            "<A-1>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<C-A-x>",
+        "sequence": "<C-A-x>",
+        "tokens": [
+            "<C-A-x>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "A",
+        "sequence": "<S-a>",
+        "tokens": [
+            "A"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<",
+        "sequence": "<lt>",
+        "tokens": [
+            "<"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<",
+        "sequence": "<",
+        "tokens": [
+            "<"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<Foo>",
+        "sequence": "<Foo>",
+        "tokens": [
+            "<Foo>"
+        ],
+        "valid": [
+            false
+        ]
+    },
+    {
+        "display": "<F12>",
+        "sequence": "<F12>",
+        "tokens": [
+            "<F12>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<F99>",
+        "sequence": "<F99>",
+        "tokens": [
+            "<F99>"
+        ],
+        "valid": [
+            false
+        ]
+    },
+    {
+        "display": "g<Down>",
+        "sequence": "g<Down>",
+        "tokens": [
+            "g",
+            "<Down>"
+        ],
+        "valid": [
+            true,
+            true
+        ]
+    },
+    {
+        "display": "<C-->",
+        "sequence": "<C-->",
+        "tokens": [
+            "<C-->"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<C-=>",
+        "sequence": "<C-=>",
+        "tokens": [
+            "<C-=>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<C-+>",
+        "sequence": "<C-+>",
+        "tokens": [
+            "<C-+>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<BS>",
+        "sequence": "<BS>",
+        "tokens": [
+            "<BS>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<Del>",
+        "sequence": "<Del>",
+        "tokens": [
+            "<Del>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<S-Del>",
+        "sequence": "<S-Del>",
+        "tokens": [
+            "<S-Del>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "é",
+        "sequence": "é",
+        "tokens": [
+            "é"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<C-é>",
+        "sequence": "<C-é>",
+        "tokens": [
+            "<C-é>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<>",
+        "sequence": "<>",
+        "tokens": [
+            "<",
+            ">"
+        ],
+        "valid": [
+            true,
+            true
+        ]
+    },
+    {
+        "display": "<C->",
+        "sequence": "<C->",
+        "tokens": [
+            "<C->"
+        ],
+        "valid": [
+            false
+        ]
+    },
+    {
+        "display": "<PageDown>",
+        "sequence": "<PageDown>",
+        "tokens": [
+            "<PageDown>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<PageDown>",
+        "sequence": "<pagedown>",
+        "tokens": [
+            "<PageDown>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<Insert>",
+        "sequence": "<Insert>",
+        "tokens": [
+            "<Insert>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<F1>",
+        "sequence": "<F1>",
+        "tokens": [
+            "<F1>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<F24>",
+        "sequence": "<F24>",
+        "tokens": [
+            "<F24>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<F0>",
+        "sequence": "<F0>",
+        "tokens": [
+            "<F0>"
+        ],
+        "valid": [
+            false
+        ]
+    },
+    {
+        "display": "<F25>",
+        "sequence": "<F25>",
+        "tokens": [
+            "<F25>"
+        ],
+        "valid": [
+            false
+        ]
+    },
+    {
+        "display": "<S-F2>",
+        "sequence": "<S-F2>",
+        "tokens": [
+            "<S-F2>"
+        ],
+        "valid": [
+            true
+        ]
+    },
+    {
+        "display": "<C-Space>",
+        "sequence": "<C-Space>",
+        "tokens": [
+            "<C-Space>"
+        ],
+        "valid": [
+            true
+        ]
+    }
+]

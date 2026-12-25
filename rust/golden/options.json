@@ -1,0 +1,2042 @@
+[
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": ""
+    },
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": "true"
+    },
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not maybe",
+        "value": "maybe"
+    },
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": "0"
+    },
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": "1"
+    },
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": "false"
+    },
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": "on"
+    },
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": "off"
+    },
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": "yes"
+    },
+    {
+        "name": "hidden",
+        "problem": "",
+        "value": "no"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not light",
+        "value": "light"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not modified reverse",
+        "value": "modified reverse"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not mtime",
+        "value": "mtime"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not extension",
+        "value": "extension"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not reverse reverse",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not nan",
+        "value": "nan"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not inf",
+        "value": "inf"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not -1",
+        "value": "-1"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not 10.5",
+        "value": "10.5"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not  11 ",
+        "value": " 11 "
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not name",
+        "value": "name"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not size reverse",
+        "value": "size reverse"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not reverse",
+        "value": "reverse"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not reverse size",
+        "value": "reverse size"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not ext",
+        "value": "ext"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not auto",
+        "value": "auto"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not Dark",
+        "value": "Dark"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not 5.9",
+        "value": "5.9"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not 6",
+        "value": "6"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not 32",
+        "value": "32"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not 32.1",
+        "value": "32.1"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not 11pt",
+        "value": "11pt"
+    },
+    {
+        "name": "hidden",
+        "problem": "hidden takes true, false or toggle, not JetBrains Mono",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": ""
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": "true"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not maybe",
+        "value": "maybe"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": "0"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": "1"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": "false"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": "on"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": "off"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": "yes"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "",
+        "value": "no"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not light",
+        "value": "light"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not modified reverse",
+        "value": "modified reverse"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not mtime",
+        "value": "mtime"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not extension",
+        "value": "extension"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not reverse reverse",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not nan",
+        "value": "nan"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not inf",
+        "value": "inf"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not -1",
+        "value": "-1"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not 10.5",
+        "value": "10.5"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not  11 ",
+        "value": " 11 "
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not name",
+        "value": "name"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not size reverse",
+        "value": "size reverse"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not reverse",
+        "value": "reverse"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not reverse size",
+        "value": "reverse size"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not ext",
+        "value": "ext"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not auto",
+        "value": "auto"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not Dark",
+        "value": "Dark"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not 5.9",
+        "value": "5.9"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not 6",
+        "value": "6"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not 32",
+        "value": "32"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not 32.1",
+        "value": "32.1"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not 11pt",
+        "value": "11pt"
+    },
+    {
+        "name": "dirs-first",
+        "problem": "dirs-first takes true, false or toggle, not JetBrains Mono",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": ""
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": "true"
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not maybe",
+        "value": "maybe"
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": "0"
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": "1"
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": "false"
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": "on"
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": "off"
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": "yes"
+    },
+    {
+        "name": "reverse",
+        "problem": "",
+        "value": "no"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not light",
+        "value": "light"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not modified reverse",
+        "value": "modified reverse"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not mtime",
+        "value": "mtime"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not extension",
+        "value": "extension"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not reverse reverse",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not nan",
+        "value": "nan"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not inf",
+        "value": "inf"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not -1",
+        "value": "-1"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not 10.5",
+        "value": "10.5"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not  11 ",
+        "value": " 11 "
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not name",
+        "value": "name"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not size reverse",
+        "value": "size reverse"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not reverse",
+        "value": "reverse"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not reverse size",
+        "value": "reverse size"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not ext",
+        "value": "ext"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not auto",
+        "value": "auto"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not Dark",
+        "value": "Dark"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not 5.9",
+        "value": "5.9"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not 6",
+        "value": "6"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not 32",
+        "value": "32"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not 32.1",
+        "value": "32.1"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not 11pt",
+        "value": "11pt"
+    },
+    {
+        "name": "reverse",
+        "problem": "reverse takes true, false or toggle, not JetBrains Mono",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": ""
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": "true"
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not maybe",
+        "value": "maybe"
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": "0"
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": "1"
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": "false"
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": "on"
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": "off"
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": "yes"
+    },
+    {
+        "name": "preview",
+        "problem": "",
+        "value": "no"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not light",
+        "value": "light"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not modified reverse",
+        "value": "modified reverse"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not mtime",
+        "value": "mtime"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not extension",
+        "value": "extension"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not reverse reverse",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not nan",
+        "value": "nan"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not inf",
+        "value": "inf"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not -1",
+        "value": "-1"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not 10.5",
+        "value": "10.5"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not  11 ",
+        "value": " 11 "
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not name",
+        "value": "name"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not size reverse",
+        "value": "size reverse"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not reverse",
+        "value": "reverse"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not reverse size",
+        "value": "reverse size"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not ext",
+        "value": "ext"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not auto",
+        "value": "auto"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not Dark",
+        "value": "Dark"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not 5.9",
+        "value": "5.9"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not 6",
+        "value": "6"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not 32",
+        "value": "32"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not 32.1",
+        "value": "32.1"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not 11pt",
+        "value": "11pt"
+    },
+    {
+        "name": "preview",
+        "problem": "preview takes true, false or toggle, not JetBrains Mono",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": ""
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": "true"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not maybe",
+        "value": "maybe"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": "0"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": "1"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": "false"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": "on"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": "off"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": "yes"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "",
+        "value": "no"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not light",
+        "value": "light"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not modified reverse",
+        "value": "modified reverse"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not mtime",
+        "value": "mtime"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not extension",
+        "value": "extension"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not reverse reverse",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not nan",
+        "value": "nan"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not inf",
+        "value": "inf"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not -1",
+        "value": "-1"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not 10.5",
+        "value": "10.5"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not  11 ",
+        "value": " 11 "
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not name",
+        "value": "name"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not size reverse",
+        "value": "size reverse"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not reverse",
+        "value": "reverse"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not reverse size",
+        "value": "reverse size"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not ext",
+        "value": "ext"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not auto",
+        "value": "auto"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not Dark",
+        "value": "Dark"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not 5.9",
+        "value": "5.9"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not 6",
+        "value": "6"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not 32",
+        "value": "32"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not 32.1",
+        "value": "32.1"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not 11pt",
+        "value": "11pt"
+    },
+    {
+        "name": "line-numbers",
+        "problem": "line-numbers takes true, false or toggle, not JetBrains Mono",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": ""
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "true"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "maybe"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "0"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "1"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "false"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "on"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "off"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "yes"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "no"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "light"
+    },
+    {
+        "name": "sort",
+        "problem": "",
+        "value": "modified reverse"
+    },
+    {
+        "name": "sort",
+        "problem": "",
+        "value": "mtime"
+    },
+    {
+        "name": "sort",
+        "problem": "",
+        "value": "extension"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "nan"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "inf"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "-1"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "10.5"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": " 11 "
+    },
+    {
+        "name": "sort",
+        "problem": "",
+        "value": "name"
+    },
+    {
+        "name": "sort",
+        "problem": "",
+        "value": "size reverse"
+    },
+    {
+        "name": "sort",
+        "problem": "",
+        "value": "reverse"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "reverse size"
+    },
+    {
+        "name": "sort",
+        "problem": "",
+        "value": "ext"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "auto"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "Dark"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "5.9"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "6"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "32"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "32.1"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "11pt"
+    },
+    {
+        "name": "sort",
+        "problem": "sort takes name, size, modified or extension, then optionally reverse",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": ""
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "true"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "maybe"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "0"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "1"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "false"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "on"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "off"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "yes"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "no"
+    },
+    {
+        "name": "theme",
+        "problem": "",
+        "value": "light"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "modified reverse"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "mtime"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "extension"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "nan"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "inf"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "-1"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "10.5"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": " 11 "
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "name"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "size reverse"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "reverse"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "reverse size"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "ext"
+    },
+    {
+        "name": "theme",
+        "problem": "",
+        "value": "auto"
+    },
+    {
+        "name": "theme",
+        "problem": "",
+        "value": "Dark"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "5.9"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "6"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "32"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "32.1"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "11pt"
+    },
+    {
+        "name": "theme",
+        "problem": "theme takes auto, dark or light",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "font",
+        "problem": "font needs a family name",
+        "value": ""
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "true"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "maybe"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "0"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "1"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "false"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "on"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "off"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "yes"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "no"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "light"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "modified reverse"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "mtime"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "extension"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "nan"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "inf"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "-1"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "10.5"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": " 11 "
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "name"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "size reverse"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "reverse"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "reverse size"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "ext"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "auto"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "Dark"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "5.9"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "6"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "32"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "32.1"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "11pt"
+    },
+    {
+        "name": "font",
+        "problem": "",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": ""
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "true"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "maybe"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "0"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "1"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "false"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "on"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "off"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "yes"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "no"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "light"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "modified reverse"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "mtime"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "extension"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "nan"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "inf"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "-1"
+    },
+    {
+        "name": "font-size",
+        "problem": "",
+        "value": "10.5"
+    },
+    {
+        "name": "font-size",
+        "problem": "",
+        "value": " 11 "
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "name"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "size reverse"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "reverse"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "reverse size"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "ext"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "auto"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "Dark"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "5.9"
+    },
+    {
+        "name": "font-size",
+        "problem": "",
+        "value": "6"
+    },
+    {
+        "name": "font-size",
+        "problem": "",
+        "value": "32"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "32.1"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "11pt"
+    },
+    {
+        "name": "font-size",
+        "problem": "font-size needs a number from 6 to 32",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": ""
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "true"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "maybe"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "0"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "1"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "false"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "on"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "off"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "yes"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "no"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "light"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "modified reverse"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "mtime"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "extension"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "nan"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "inf"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "-1"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "10.5"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": " 11 "
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "name"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "size reverse"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "reverse"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "reverse size"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "ext"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "auto"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "Dark"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "5.9"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "6"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "32"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "32.1"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "11pt"
+    },
+    {
+        "name": "editor",
+        "problem": "",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": ""
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "true"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "maybe"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "0"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "1"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "false"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "on"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "off"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "yes"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "no"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "light"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "modified reverse"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "mtime"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "extension"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "nan"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "inf"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "-1"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "10.5"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": " 11 "
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "name"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "size reverse"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "reverse"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "reverse size"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "ext"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "auto"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "Dark"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "5.9"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "6"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "32"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "32.1"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "11pt"
+    },
+    {
+        "name": "",
+        "problem": "set needs an option: hidden, dirs-first, reverse, preview, line-numbers, sort, theme, font, font-size, editor",
+        "value": "JetBrains Mono"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": ""
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "true"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "TOGGLE"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "maybe"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "0"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "1"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "false"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "on"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "off"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "yes"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "no"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "light"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "modified reverse"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "mtime"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "extension"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "reverse reverse"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "nan"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "inf"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "-1"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "10.5"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": " 11 "
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "name"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "size reverse"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "reverse"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "reverse size"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "ext"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "auto"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "Dark"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "5.9"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "6"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "32"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "32.1"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "11pt"
+    },
+    {
+        "name": "nope",
+        "problem": "unknown option: nope",
+        "value": "JetBrains Mono"
+    }
+]

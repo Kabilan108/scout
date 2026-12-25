@@ -1,0 +1,11 @@
+{
+  "about": "settings and bindings from scout.conf, with its errors in the status bar",
+  "open": "files",
+  "config": "set hidden true\nset sort modified reverse\nset dirs-first false\nmap x cd ~/many\nmap gw cd ~/repos\nunmap q\nfrobnicate\n",
+  "steps": [
+    "x",
+    "gw",
+    "j",
+    {"keys": "q", "same": true}
+  ]
+}

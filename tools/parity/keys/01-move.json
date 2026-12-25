@@ -1,0 +1,21 @@
+{
+  "about": "h j k l and the arrows",
+  "open": "files",
+  "steps": [
+    "j",
+    "k",
+    "<Down>",
+    "<Up>",
+    "j",
+    "k",
+    "l",
+    "j",
+    "h",
+    "<Right>",
+    "<Left>",
+    "<BS>",
+    "-",
+    "l",
+    "k"
+  ]
+}

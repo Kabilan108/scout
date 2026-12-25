@@ -1,0 +1,31 @@
+[package]
+name = "scout-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "scout_app"
+
+[[bin]]
+name = "scout"
+path = "src/main.rs"
+
+[dependencies]
+jiff = "0.2"
+rune.workspace = true
+rune-fs-watch = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-kit.workspace = true
+rustix = { version = "1.1.5", features = ["process"] }
+scout-core.workspace = true
+scout-preview.workspace = true
+scout-service.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+landlock = "0.4"
+serde_json.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

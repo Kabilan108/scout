@@ -93,3 +93,13 @@ enable_testing()
 add_executable(scout_tests tests/test_scout.cpp)
 target_link_libraries(scout_tests PRIVATE scoutcore Qt6::Test)
 add_test(NAME scout_tests COMMAND scout_tests)
+
+# Reference data for the Rust port; see tools/parity/dump.sh.
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/parity/qtdump.cpp)
+  add_executable(qtdump EXCLUDE_FROM_ALL tools/parity/qtdump.cpp)
+  target_link_libraries(qtdump PRIVATE scoutcore)
+endif()
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/parity/launchdump.cpp)
+  add_executable(launchdump EXCLUDE_FROM_ALL tools/parity/launchdump.cpp)
+  target_link_libraries(launchdump PRIVATE scoutcore)
+endif()

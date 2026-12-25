@@ -1,0 +1,20 @@
+{
+  "about": "moves that have to copy, in both directions",
+  "tree": [
+    {"path": "other/pkg/a/one.txt", "text": "one\n", "mode": "0640"},
+    {"path": "other/pkg/a/link", "link": "one.txt"},
+    {"path": "other/pkg/pair", "text": "linked"},
+    {"path": "other/pkg/pair too", "same_as": "other/pkg/pair"},
+    {"path": "other/pkg/big.bin", "bytes": 5000000},
+    {"path": "other/pkg/empty/"},
+    {"path": "other/pkg/shut/", "mode": "0500"},
+    {"path": "other/loose.txt", "text": "loose"},
+    {"path": "files/pkg/taken.txt", "text": "in the way"},
+    {"path": "files/home/letter.txt", "text": "dear"}
+  ],
+  "operations": [
+    {"op": "copy", "sources": ["other/pkg"], "into": "files/home"},
+    {"op": "move", "sources": ["other/pkg", "other/loose.txt"], "into": "files"},
+    {"op": "move", "sources": ["files/home"], "into": "other"}
+  ]
+}

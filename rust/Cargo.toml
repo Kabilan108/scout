@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.5.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+scout-core = { path = "crates/scout-core" }
+scout-preview = { path = "crates/scout-preview" }
+scout-service = { path = "crates/scout-service" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["avif", "heif", "jxl", "svg-text"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+serde_json = "1"
+tempfile = "3"
+zbus = "5"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+# Nearly four fifths of a test program was debug data. Backtraces still name files and lines.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = "line-tables-only"
+[profile.release.package."*"]
+debug = false
+
+# See vendor/README.md.
+[patch."https://github.com/anomalyco/rune"]
+rune-runtime-paint = { path = "vendor/rune-runtime-paint" }

@@ -1,0 +1,21 @@
+{
+  "about": "gt gp, Ctrl-Tab, Ctrl-Shift-Tab, Alt-1 to Alt-9, with counts, all with the same marks",
+  "open": "files",
+  "steps": [
+    "<Space>",
+    "k",
+    "gn",
+    "gh",
+    "gn",
+    "gd",
+    "gt",
+    "gt",
+    "gp",
+    "<C-Tab>",
+    "<C-S-Tab>",
+    "<A-2>",
+    "<A-1>",
+    "<A-3>",
+    "<A-9>"
+  ]
+}

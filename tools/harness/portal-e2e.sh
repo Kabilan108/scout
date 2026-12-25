@@ -35,47 +35,96 @@ rm -f "$OUT/xdp.log"
 
 cat > "$E/dialogs.sh" <<'EOF'
 source "$LIB"
+open_keyboard
+# Everything on the private bus, to see what the dialogs answer.
+dbus-monitor --session > "$E/bus.log" 2>&1 8>&- 9<&- &
+until_true 5 test -s "$E/bus.log" || fail "dbus-monitor did not start"
 # Portal paths are byte strings ("ay"); a bare b'...' in gdbus loses all but two bytes.
 bytes() { printf '%s\0' "$1" | od -An -tx1 -v | tr -s ' \n' ' ' | sed 's/^ //; s/ $//; s/ /, 0x/g; s/^/[byte 0x/; s/$/]/'; }
 FOLDER=$(bytes "$E/files")
+# gdbus hangs up once a call returns, and the portal withdraws the dialogs of a program that has gone. An app stays,
+# so these calls go through a proxy that keeps each connection open.
+socat "UNIX-LISTEN:$E/proxy,fork,ignoreeof" "UNIX-CONNECT:$(sed 's/^unix:path=//; s/,.*//' <<< "$DBUS_SESSION_BUS_ADDRESS")" 8>&- 9<&- &
+PROXY=$!
+until_true 5 test -S "$E/proxy" || fail "the proxy did not start"
+has_window() { swaymsg -t get_tree | grep -q "\"name\": \"$1"; }
+no_window() { ! has_window "$1"; }
 open_dialog() { # METHOD TITLE OPTIONS
-    gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=$E/proxy gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop \
         -m "org.freedesktop.portal.FileChooser.$1" "" "$2" "$3" > /dev/null
-    for _ in $(seq 60); do swaymsg -t get_tree | grep -q "\"name\": \"$2" && return 0; sleep 0.2; done
-    fail "no window titled $2"
+    until_true 12 has_window "$2" || fail "no window titled $2"
+    await_change 400
+}
+closes() { # TITLE
+    until_true 5 no_window "$1" || fail "the dialog $1 is still open"
+    tell settle 200 "$LIMIT" || fail "after $1: $ANSWER"
 }
 open_dialog OpenFile "Pick a note" "{'handle_token': <'t1'>, 'current_folder': <$FOLDER>, 'filters': <[('Markdown', [(uint32 0, '*.md')]), ('All', [(uint32 0, '*')])]>}"
-shot portal-1-open 1
-keys jj -k Return
-sleep 1.5
+shot portal-1-open
+keys jj
+keys -k Return
+closes "Pick a note"
 open_dialog SaveFile "Save report" "{'handle_token': <'t2'>, 'current_name': <'report.txt'>, 'current_folder': <$FOLDER>}"
-shot portal-2-save 1
-keys -M ctrl a -m ctrl final.txt -k Return
-sleep 1.5
+shot portal-2-save
+keys -M ctrl a -m ctrl final.txt
+keys -k Return
+closes "Save report"
 open_dialog OpenFile "Choose folder" "{'handle_token': <'t3'>, 'directory': <true>, 'current_folder': <$FOLDER>}"
-sleep 1
-keys l -s 400 -M ctrl -k Return -m ctrl
-sleep 1.5
-open_dialog OpenFile "Find one" "{'handle_token': <'t4'>, 'current_folder': <$FOLDER>}"
-sleep 1
-keys -M ctrl f -m ctrl -s 600 b.t -s 600 -k Return -s 500 -k Return
-sleep 1.5
+keys l
+keys -M ctrl -k Return -m ctrl
+closes "Choose folder"
+# With the second filter, so that an answer that always names the first one shows.
+open_dialog OpenFile "Find one" "{'handle_token': <'t4'>, 'current_folder': <$FOLDER>, 'filters': <[('Markdown', [(uint32 0, '*.md')]), ('All', [(uint32 0, '*')])]>}"
+keys -M alt f -m alt
+keys -M ctrl f -m ctrl
+keys --settle 500 b.t
+keys -k Return
+keys -k Return
+closes "Find one"
 open_dialog OpenFile "Cancel me" "{'handle_token': <'t5'>}"
-sleep 0.8
 keys -k Escape
-sleep 1.5
-swaymsg -t get_tree | grep -q '"name": "Cancel me' && fail "the cancelled dialog is still open"
+closes "Cancel me"
 gdbus call --session -d org.freedesktop.FileManager1 -o /org/freedesktop/FileManager1 \
     -m org.freedesktop.FileManager1.ShowItems "['file://$E/files/c.md']" "" > /dev/null
-sleep 2
-swaymsg -t get_tree | grep -q '"name": "scout — ' || fail "Show in folder opened no window"
-shot portal-3-show-in-folder 0
+until_true 12 has_window "scout — " || fail "Show in folder opened no window"
+await_change 400
+shot portal-3-show-in-folder
+all_answered() { [ "$(answers "$E/bus.log" | wc -l)" -ge 5 ]; }
+until_true 5 all_answered || fail "not every dialog was answered"
+# The connections it holds have processes of their own.
+pkill -P "$PROXY"
+kill "$PROXY"
 echo "FAILED=$FAILED" > "$E/result"
 EOF
+mark_log
 LIB=$(dirname "$0")/lib.sh
 LIB=$(realpath "$LIB") E=$E OUT=$OUT XDG_DATA_DIRS=$E/share:${XDG_DATA_DIRS:-/run/current-system/sw/share} \
-    dbus-run-session -- bash -c 'source "$LIB"; FAILED=0; SWAY_PID=; source "$E/dialogs.sh"'
-pkill -f "$BIN --service"
+    dbus-run-session -- bash -c 'source "$E/dialogs.sh"' 8>&- 9<&-
+# Only this run's service: others, and the user's own, may run the same binary.
+SERVICES=0
+for pid in $(pgrep -f -- "$BIN --service"); do
+    tr '\0' '\n' < "/proc/$pid/environ" 2> /dev/null | grep -qxF "SCOUT_HARNESS_DIR=$HARNESS" || continue
+    SERVICES=$((SERVICES + 1))
+    kill "$pid"
+done
+# D-Bus starts the service again after a crash, so only the log tells.
+[ "$SERVICES" = 1 ] || fail "$SERVICES services were running at the end, not 1"
+service_ended() { log_since_mark | grep "terminated by signal 15" > /dev/null; }
+until_true 5 service_ended || fail "scout.log doesn't say that the service was ended"
+service_log=$(log_since_mark)
+grep "crash:" <<< "$service_log" >&2 && fail "scout.log has a crash trace"
+starts=$(grep -c "starting: mode service" <<< "$service_log")
+[ "$starts" = 1 ] || fail "the service started $starts times"
+
+# 0 is a choice, 1 cancelled by the user, 2 ended some other way. Then the
+# filter that was chosen, and whether the app may write to the file.
+want=$'Pick a note\t0\tMarkdown\ttrue
+Save report\t0\t-\t-
+Choose folder\t0\t-\ttrue
+Find one\t0\tAll\ttrue
+Cancel me\t1\t-\t-'
+got=$(answers "$E/bus.log")
+[ "$got" = "$want" ] || fail "the dialogs answered:"$'\n'"$got"
 grep -q "FAILED=0" "$E/result" 2> /dev/null || FAILED=1
 
 # The portal logs every path it hands back to the calling app.

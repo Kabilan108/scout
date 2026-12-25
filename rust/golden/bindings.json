@@ -1,0 +1,891 @@
+[
+    {
+        "command": "invert-marks",
+        "description": "Invert marks in this folder",
+        "display": "*",
+        "keys": [
+            "*"
+        ]
+    },
+    {
+        "command": "leave",
+        "description": "Go to the parent folder",
+        "display": "-",
+        "keys": [
+            "-"
+        ]
+    },
+    {
+        "command": "search",
+        "description": "Jump to a matching name",
+        "display": "/",
+        "keys": [
+            "/"
+        ]
+    },
+    {
+        "command": "tab 1",
+        "description": "Go to tab 1",
+        "display": "<A-1>",
+        "keys": [
+            "<A-1>"
+        ]
+    },
+    {
+        "command": "tab 2",
+        "description": "Go to tab 2",
+        "display": "<A-2>",
+        "keys": [
+            "<A-2>"
+        ]
+    },
+    {
+        "command": "tab 3",
+        "description": "Go to tab 3",
+        "display": "<A-3>",
+        "keys": [
+            "<A-3>"
+        ]
+    },
+    {
+        "command": "tab 4",
+        "description": "Go to tab 4",
+        "display": "<A-4>",
+        "keys": [
+            "<A-4>"
+        ]
+    },
+    {
+        "command": "tab 5",
+        "description": "Go to tab 5",
+        "display": "<A-5>",
+        "keys": [
+            "<A-5>"
+        ]
+    },
+    {
+        "command": "tab 6",
+        "description": "Go to tab 6",
+        "display": "<A-6>",
+        "keys": [
+            "<A-6>"
+        ]
+    },
+    {
+        "command": "tab 7",
+        "description": "Go to tab 7",
+        "display": "<A-7>",
+        "keys": [
+            "<A-7>"
+        ]
+    },
+    {
+        "command": "tab 8",
+        "description": "Go to tab 8",
+        "display": "<A-8>",
+        "keys": [
+            "<A-8>"
+        ]
+    },
+    {
+        "command": "tab 9",
+        "description": "Go to tab 9",
+        "display": "<A-9>",
+        "keys": [
+            "<A-9>"
+        ]
+    },
+    {
+        "command": "properties",
+        "description": "Show or hide details and total size under the preview",
+        "display": "<A-CR>",
+        "keys": [
+            "<A-CR>"
+        ]
+    },
+    {
+        "command": "back",
+        "description": "Go back in history",
+        "display": "<A-Left>",
+        "keys": [
+            "<A-Left>"
+        ]
+    },
+    {
+        "command": "forward",
+        "description": "Go forward in history",
+        "display": "<A-Right>",
+        "keys": [
+            "<A-Right>"
+        ]
+    },
+    {
+        "command": "leave",
+        "description": "Go to the parent folder",
+        "display": "<BS>",
+        "keys": [
+            "<BS>"
+        ]
+    },
+    {
+        "command": "zoom-in",
+        "description": "Bigger text",
+        "display": "<C-+>",
+        "keys": [
+            "<C-+>"
+        ]
+    },
+    {
+        "command": "zoom-out",
+        "description": "Smaller text",
+        "display": "<C-->",
+        "keys": [
+            "<C-->"
+        ]
+    },
+    {
+        "command": "zoom-reset",
+        "description": "Text back to the configured size",
+        "display": "<C-0>",
+        "keys": [
+            "<C-0>"
+        ]
+    },
+    {
+        "command": "zoom-in",
+        "description": "Bigger text",
+        "display": "<C-=>",
+        "keys": [
+            "<C-=>"
+        ]
+    },
+    {
+        "command": "prev-tab",
+        "description": "Go to the previous tab",
+        "display": "<C-S-Tab>",
+        "keys": [
+            "<C-S-Tab>"
+        ]
+    },
+    {
+        "command": "next-tab",
+        "description": "Go to the next tab",
+        "display": "<C-Tab>",
+        "keys": [
+            "<C-Tab>"
+        ]
+    },
+    {
+        "command": "mark-all",
+        "description": "Mark everything in this folder",
+        "display": "<C-a>",
+        "keys": [
+            "<C-a>"
+        ]
+    },
+    {
+        "command": "copy",
+        "description": "Copy to the clipboard",
+        "display": "<C-c>",
+        "keys": [
+            "<C-c>"
+        ]
+    },
+    {
+        "command": "half-page-down",
+        "description": "Move half a page down",
+        "display": "<C-d>",
+        "keys": [
+            "<C-d>"
+        ]
+    },
+    {
+        "command": "find",
+        "description": "Fuzzy find files below this folder",
+        "display": "<C-f>",
+        "keys": [
+            "<C-f>"
+        ]
+    },
+    {
+        "command": "toggle-hidden",
+        "description": "Show or hide dotfiles",
+        "display": "<C-h>",
+        "keys": [
+            "<C-h>"
+        ]
+    },
+    {
+        "command": "command",
+        "description": "Open the command palette",
+        "display": "<C-k>",
+        "keys": [
+            "<C-k>"
+        ]
+    },
+    {
+        "command": "new-window",
+        "description": "Open another window here",
+        "display": "<C-n>",
+        "keys": [
+            "<C-n>"
+        ]
+    },
+    {
+        "command": "quit",
+        "description": "Close the window",
+        "display": "<C-q>",
+        "keys": [
+            "<C-q>"
+        ]
+    },
+    {
+        "command": "reload",
+        "description": "Reload the listing",
+        "display": "<C-r>",
+        "keys": [
+            "<C-r>"
+        ]
+    },
+    {
+        "command": "new-tab",
+        "description": "Open a tab here (or at a path)",
+        "display": "<C-t>",
+        "keys": [
+            "<C-t>"
+        ]
+    },
+    {
+        "command": "half-page-up",
+        "description": "Move half a page up",
+        "display": "<C-u>",
+        "keys": [
+            "<C-u>"
+        ]
+    },
+    {
+        "command": "paste",
+        "description": "Paste here",
+        "display": "<C-v>",
+        "keys": [
+            "<C-v>"
+        ]
+    },
+    {
+        "command": "close-tab",
+        "description": "Close this tab (the window, if it is the last)",
+        "display": "<C-w>",
+        "keys": [
+            "<C-w>"
+        ]
+    },
+    {
+        "command": "cut",
+        "description": "Cut to the clipboard",
+        "display": "<C-x>",
+        "keys": [
+            "<C-x>"
+        ]
+    },
+    {
+        "command": "undo",
+        "description": "Undo the last trash, move, rename or copy",
+        "display": "<C-z>",
+        "keys": [
+            "<C-z>"
+        ]
+    },
+    {
+        "command": "open",
+        "description": "Open with the default application",
+        "display": "<CR>",
+        "keys": [
+            "<CR>"
+        ]
+    },
+    {
+        "command": "trash",
+        "description": "Move to the trash",
+        "display": "<Del>",
+        "keys": [
+            "<Del>"
+        ]
+    },
+    {
+        "command": "down",
+        "description": "Move the cursor down",
+        "display": "<Down>",
+        "keys": [
+            "<Down>"
+        ]
+    },
+    {
+        "command": "bottom",
+        "description": "Go to the last entry (or line N)",
+        "display": "<End>",
+        "keys": [
+            "<End>"
+        ]
+    },
+    {
+        "command": "rename",
+        "description": "Rename the entry under the cursor (several marked: bulk rename)",
+        "display": "<F2>",
+        "keys": [
+            "<F2>"
+        ]
+    },
+    {
+        "command": "top",
+        "description": "Go to the first entry (or line N)",
+        "display": "<Home>",
+        "keys": [
+            "<Home>"
+        ]
+    },
+    {
+        "command": "leave",
+        "description": "Go to the parent folder",
+        "display": "<Left>",
+        "keys": [
+            "<Left>"
+        ]
+    },
+    {
+        "command": "page-down",
+        "description": "Move a page down",
+        "display": "<PageDown>",
+        "keys": [
+            "<PageDown>"
+        ]
+    },
+    {
+        "command": "page-up",
+        "description": "Move a page up",
+        "display": "<PageUp>",
+        "keys": [
+            "<PageUp>"
+        ]
+    },
+    {
+        "command": "enter",
+        "description": "Enter the folder or open the file",
+        "display": "<Right>",
+        "keys": [
+            "<Right>"
+        ]
+    },
+    {
+        "command": "delete",
+        "description": "Delete permanently (asks first)",
+        "display": "<S-Del>",
+        "keys": [
+            "<S-Del>"
+        ]
+    },
+    {
+        "command": "toggle-mark",
+        "description": "Mark or unmark, then move down",
+        "display": "␣",
+        "keys": [
+            "<Space>"
+        ]
+    },
+    {
+        "command": "up",
+        "description": "Move the cursor up",
+        "display": "<Up>",
+        "keys": [
+            "<Up>"
+        ]
+    },
+    {
+        "command": "create-folder",
+        "description": "Create a folder",
+        "display": "A",
+        "keys": [
+            "A"
+        ]
+    },
+    {
+        "command": "bottom",
+        "description": "Go to the last entry (or line N)",
+        "display": "G",
+        "keys": [
+            "G"
+        ]
+    },
+    {
+        "command": "back",
+        "description": "Go back in history",
+        "display": "H",
+        "keys": [
+            "H"
+        ]
+    },
+    {
+        "command": "preview-down",
+        "description": "Scroll the preview down, or turn to the next PDF page",
+        "display": "J",
+        "keys": [
+            "J"
+        ]
+    },
+    {
+        "command": "preview-up",
+        "description": "Scroll the preview up, or turn to the previous PDF page",
+        "display": "K",
+        "keys": [
+            "K"
+        ]
+    },
+    {
+        "command": "forward",
+        "description": "Go forward in history",
+        "display": "L",
+        "keys": [
+            "L"
+        ]
+    },
+    {
+        "command": "search-prev",
+        "description": "Previous search match",
+        "display": "N",
+        "keys": [
+            "N"
+        ]
+    },
+    {
+        "command": "open-with",
+        "description": "Choose an application to open with",
+        "display": "O",
+        "keys": [
+            "O"
+        ]
+    },
+    {
+        "command": "bulk-rename",
+        "description": "Rename marked items (or the whole folder) in $EDITOR",
+        "display": "R",
+        "keys": [
+            "R"
+        ]
+    },
+    {
+        "command": "terminal",
+        "description": "Open a terminal in this folder",
+        "display": "T",
+        "keys": [
+            "T"
+        ]
+    },
+    {
+        "command": "visual",
+        "description": "Visual mode: mark everything between here and the cursor as it moves",
+        "display": "V",
+        "keys": [
+            "V"
+        ]
+    },
+    {
+        "command": "create",
+        "description": "Create a file, or a folder if it ends with /",
+        "display": "a",
+        "keys": [
+            "a"
+        ]
+    },
+    {
+        "command": "rename",
+        "description": "Rename the entry under the cursor (several marked: bulk rename)",
+        "display": "cw",
+        "keys": [
+            "c",
+            "w"
+        ]
+    },
+    {
+        "command": "trash",
+        "description": "Move to the trash",
+        "display": "dD",
+        "keys": [
+            "d",
+            "D"
+        ]
+    },
+    {
+        "command": "delete",
+        "description": "Delete permanently (asks first)",
+        "display": "dX",
+        "keys": [
+            "d",
+            "X"
+        ]
+    },
+    {
+        "command": "cut",
+        "description": "Cut to the clipboard",
+        "display": "dd",
+        "keys": [
+            "d",
+            "d"
+        ]
+    },
+    {
+        "command": "filter",
+        "description": "Filter this folder as you type",
+        "display": "f",
+        "keys": [
+            "f"
+        ]
+    },
+    {
+        "command": "cd /",
+        "description": "Root /",
+        "display": "g/",
+        "keys": [
+            "g",
+            "/"
+        ]
+    },
+    {
+        "command": "cd ~/.local/share/Trash/files",
+        "description": "Trash (bin)",
+        "display": "gb",
+        "keys": [
+            "g",
+            "b"
+        ]
+    },
+    {
+        "command": "cd ~/.config",
+        "description": "~/.config",
+        "display": "gc",
+        "keys": [
+            "g",
+            "c"
+        ]
+    },
+    {
+        "command": "cd /home/you/Downloads",
+        "description": "Downloads",
+        "display": "gd",
+        "keys": [
+            "g",
+            "d"
+        ]
+    },
+    {
+        "command": "top",
+        "description": "Go to the first entry (or line N)",
+        "display": "gg",
+        "keys": [
+            "g",
+            "g"
+        ]
+    },
+    {
+        "command": "cd ~",
+        "description": "Home",
+        "display": "gh",
+        "keys": [
+            "g",
+            "h"
+        ]
+    },
+    {
+        "command": "new-tab",
+        "description": "Open a tab here (or at a path)",
+        "display": "gn",
+        "keys": [
+            "g",
+            "n"
+        ]
+    },
+    {
+        "command": "prev-tab",
+        "description": "Go to the previous tab",
+        "display": "gp",
+        "keys": [
+            "g",
+            "p"
+        ]
+    },
+    {
+        "command": "cd ~/repos",
+        "description": "~/repos",
+        "display": "gr",
+        "keys": [
+            "g",
+            "r"
+        ]
+    },
+    {
+        "command": "next-tab",
+        "description": "Go to the next tab",
+        "display": "gt",
+        "keys": [
+            "g",
+            "t"
+        ]
+    },
+    {
+        "command": "open",
+        "description": "Open with the default application",
+        "display": "gx",
+        "keys": [
+            "g",
+            "x"
+        ]
+    },
+    {
+        "command": "leave",
+        "description": "Go to the parent folder",
+        "display": "h",
+        "keys": [
+            "h"
+        ]
+    },
+    {
+        "command": "down",
+        "description": "Move the cursor down",
+        "display": "j",
+        "keys": [
+            "j"
+        ]
+    },
+    {
+        "command": "up",
+        "description": "Move the cursor up",
+        "display": "k",
+        "keys": [
+            "k"
+        ]
+    },
+    {
+        "command": "enter",
+        "description": "Enter the folder or open the file",
+        "display": "l",
+        "keys": [
+            "l"
+        ]
+    },
+    {
+        "command": "search-next",
+        "description": "Next search match",
+        "display": "n",
+        "keys": [
+            "n"
+        ]
+    },
+    {
+        "command": "open-with",
+        "description": "Choose an application to open with",
+        "display": "o",
+        "keys": [
+            "o"
+        ]
+    },
+    {
+        "command": "paste-link",
+        "description": "Paste as symbolic links",
+        "display": "pl",
+        "keys": [
+            "p",
+            "l"
+        ]
+    },
+    {
+        "command": "paste",
+        "description": "Paste here",
+        "display": "pp",
+        "keys": [
+            "p",
+            "p"
+        ]
+    },
+    {
+        "command": "close-tab",
+        "description": "Close this tab (the window, if it is the last)",
+        "display": "q",
+        "keys": [
+            "q"
+        ]
+    },
+    {
+        "command": "rename",
+        "description": "Rename the entry under the cursor (several marked: bulk rename)",
+        "display": "r",
+        "keys": [
+            "r"
+        ]
+    },
+    {
+        "command": "sort extension",
+        "description": "Sort by extension",
+        "display": "se",
+        "keys": [
+            "s",
+            "e"
+        ]
+    },
+    {
+        "command": "sort modified",
+        "description": "Sort by modified time",
+        "display": "sm",
+        "keys": [
+            "s",
+            "m"
+        ]
+    },
+    {
+        "command": "sort name",
+        "description": "Sort by name",
+        "display": "sn",
+        "keys": [
+            "s",
+            "n"
+        ]
+    },
+    {
+        "command": "sort reverse",
+        "description": "Reverse the sort",
+        "display": "sr",
+        "keys": [
+            "s",
+            "r"
+        ]
+    },
+    {
+        "command": "sort size",
+        "description": "Sort by size",
+        "display": "ss",
+        "keys": [
+            "s",
+            "s"
+        ]
+    },
+    {
+        "command": "reopen-tab",
+        "description": "Reopen the last closed tab",
+        "display": "uq",
+        "keys": [
+            "u",
+            "q"
+        ]
+    },
+    {
+        "command": "restore",
+        "description": "Restore from trash",
+        "display": "ur",
+        "keys": [
+            "u",
+            "r"
+        ]
+    },
+    {
+        "command": "undo",
+        "description": "Undo the last trash, move, rename or copy",
+        "display": "uu",
+        "keys": [
+            "u",
+            "u"
+        ]
+    },
+    {
+        "command": "unmark-all",
+        "description": "Clear all marks",
+        "display": "uv",
+        "keys": [
+            "u",
+            "v"
+        ]
+    },
+    {
+        "command": "visual",
+        "description": "Visual mode: mark everything between here and the cursor as it moves",
+        "display": "v",
+        "keys": [
+            "v"
+        ]
+    },
+    {
+        "command": "tasks",
+        "description": "Show copy, move and delete progress",
+        "display": "w",
+        "keys": [
+            "w"
+        ]
+    },
+    {
+        "command": "copy-dir",
+        "description": "Copy this folder's path as text",
+        "display": "yd",
+        "keys": [
+            "y",
+            "d"
+        ]
+    },
+    {
+        "command": "copy-name",
+        "description": "Copy the file name as text",
+        "display": "yn",
+        "keys": [
+            "y",
+            "n"
+        ]
+    },
+    {
+        "command": "copy-path",
+        "description": "Copy the full path as text",
+        "display": "yp",
+        "keys": [
+            "y",
+            "p"
+        ]
+    },
+    {
+        "command": "copy",
+        "description": "Copy to the clipboard",
+        "display": "yy",
+        "keys": [
+            "y",
+            "y"
+        ]
+    },
+    {
+        "command": "filter",
+        "description": "Filter this folder as you type",
+        "display": "zf",
+        "keys": [
+            "z",
+            "f"
+        ]
+    },
+    {
+        "command": "toggle-hidden",
+        "description": "Show or hide dotfiles",
+        "display": "zh",
+        "keys": [
+            "z",
+            "h"
+        ]
+    },
+    {
+        "command": "toggle-preview",
+        "description": "Show or hide the preview column",
+        "display": "zp",
+        "keys": [
+            "z",
+            "p"
+        ]
+    },
+    {
+        "command": "cd ~",
+        "description": "Home",
+        "display": "~",
+        "keys": [
+            "~"
+        ]
+    }
+]

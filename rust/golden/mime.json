@@ -1,0 +1,1294 @@
+[
+    {
+        "aliases": [
+        ],
+        "comment": "Plain text document",
+        "mime": "text/plain",
+        "name": "a.txt",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "text/x-markdown"
+        ],
+        "comment": "Markdown document",
+        "mime": "text/markdown",
+        "name": "a.md",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Rust source code",
+        "mime": "text/rust",
+        "name": "a.rs",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "C++ source code",
+        "mime": "text/x-c++src",
+        "name": "a.cpp",
+        "parents": [
+            "text/x-objc++src",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "C header",
+        "mime": "text/x-chdr",
+        "name": "a.h",
+        "parents": [
+            "text/x-csrc",
+            "text/x-c++src",
+            "text/x-objcsrc",
+            "text/x-objc++src",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "text/x-c"
+        ],
+        "comment": "C source code",
+        "mime": "text/x-csrc",
+        "name": "a.c",
+        "parents": [
+            "text/x-c++src",
+            "text/x-objcsrc",
+            "text/x-objc++src",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Python script",
+        "mime": "text/x-python",
+        "name": "a.py",
+        "parents": [
+            "application/x-executable",
+            "text/x-cython",
+            "application/octet-stream",
+            "text/plain"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "application/javascript",
+            "application/x-javascript",
+            "text/jscript"
+        ],
+        "comment": "JavaScript program",
+        "mime": "text/javascript",
+        "name": "a.js",
+        "parents": [
+            "application/typescript",
+            "application/x-executable",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "application/x-linguist",
+            "text/vnd.qt.linguist"
+        ],
+        "comment": "Message catalog",
+        "mime": "text/vnd.trolltech.linguist",
+        "name": "a.ts",
+        "parents": [
+            "application/xml",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Tiled tileset files",
+        "mime": "application/x-tiled-tsx",
+        "name": "a.tsx",
+        "parents": [
+            "application/xml",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "JSON document",
+        "mime": "application/json",
+        "name": "a.json",
+        "parents": [
+            "application/json5",
+            "application/ecmascript",
+            "text/javascript",
+            "application/typescript",
+            "application/x-executable",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "TOML document",
+        "mime": "application/toml",
+        "name": "a.toml",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "application/x-yaml",
+            "text/x-yaml",
+            "text/yaml"
+        ],
+        "comment": "YAML document",
+        "mime": "application/yaml",
+        "name": "a.yaml",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "application/x-yaml",
+            "text/x-yaml",
+            "text/yaml"
+        ],
+        "comment": "YAML document",
+        "mime": "application/yaml",
+        "name": "a.yml",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Nix source code",
+        "mime": "text/x-nix",
+        "name": "a.nix",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Lua script",
+        "mime": "text/x-lua",
+        "name": "a.lua",
+        "parents": [
+            "application/x-executable",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Go source code",
+        "mime": "text/x-go",
+        "name": "a.go",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "application/x-shellscript",
+            "text/x-sh"
+        ],
+        "comment": "Shell script",
+        "mime": "text/x-shellscript",
+        "name": "a.sh",
+        "parents": [
+            "application/x-executable",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "HTML document",
+        "mime": "text/html",
+        "name": "a.html",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "CSS stylesheet",
+        "mime": "text/css",
+        "name": "a.css",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "text/xml"
+        ],
+        "comment": "XML document",
+        "mime": "application/xml",
+        "name": "a.xml",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "text/x-comma-separated-values",
+            "text/x-csv"
+        ],
+        "comment": "CSV document",
+        "mime": "text/csv",
+        "name": "a.csv",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Application log",
+        "mime": "text/x-log",
+        "name": "a.log",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": "a.conf",
+        "parents": [
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": "a.ini",
+        "parents": [
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "text/x-diff"
+        ],
+        "comment": "Differences between files",
+        "mime": "text/x-patch",
+        "name": "a.patch",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "text/x-diff"
+        ],
+        "comment": "Differences between files",
+        "mime": "text/x-patch",
+        "name": "a.diff",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "PNG image",
+        "mime": "image/png",
+        "name": "a.png",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "image/pjpeg"
+        ],
+        "comment": "JPEG image",
+        "mime": "image/jpeg",
+        "name": "a.JPG",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "image/pjpeg"
+        ],
+        "comment": "JPEG image",
+        "mime": "image/jpeg",
+        "name": "a.jpeg",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "WebP image",
+        "mime": "image/webp",
+        "name": "a.webp",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "GIF image",
+        "mime": "image/gif",
+        "name": "a.gif",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "SVG image",
+        "mime": "image/svg+xml",
+        "name": "a.svg",
+        "parents": [
+            "application/xml",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Compressed SVG image",
+        "mime": "image/svg+xml-compressed",
+        "name": "a.svgz",
+        "parents": [
+            "application/gzip",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "image/avif-sequence"
+        ],
+        "comment": "AVIF image",
+        "mime": "image/avif",
+        "name": "a.avif",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "image/heic",
+            "image/heic-sequence",
+            "image/heif-sequence"
+        ],
+        "comment": "HEIF image",
+        "mime": "image/heif",
+        "name": "a.heic",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "image/heic",
+            "image/heic-sequence",
+            "image/heif-sequence"
+        ],
+        "comment": "HEIF image",
+        "mime": "image/heif",
+        "name": "a.heif",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "JPEG XL image",
+        "mime": "image/jxl",
+        "name": "a.jxl",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "TIFF image",
+        "mime": "image/tiff",
+        "name": "a.tiff",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "TIFF image",
+        "mime": "image/tiff",
+        "name": "a.tif",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "image/x-MS-bmp",
+            "image/x-bmp"
+        ],
+        "comment": "Windows BMP image",
+        "mime": "image/bmp",
+        "name": "a.bmp",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/ico",
+            "image/ico",
+            "image/icon",
+            "image/x-ico",
+            "image/x-icon",
+            "text/ico"
+        ],
+        "comment": "Windows icon",
+        "mime": "image/vnd.microsoft.icon",
+        "name": "a.ico",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/photoshop",
+            "application/x-photoshop",
+            "image/photoshop",
+            "image/psd",
+            "image/x-photoshop",
+            "image/x-psd"
+        ],
+        "comment": "Photoshop image",
+        "mime": "image/vnd.adobe.photoshop",
+        "name": "a.psd",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "GIMP image",
+        "mime": "image/x-xcf",
+        "name": "a.xcf",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/acrobat",
+            "application/nappdf",
+            "application/x-pdf",
+            "image/pdf"
+        ],
+        "comment": "PDF document",
+        "mime": "application/pdf",
+        "name": "a.pdf",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Electronic book document",
+        "mime": "application/epub+zip",
+        "name": "a.epub",
+        "parents": [
+            "application/zip",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-zip",
+            "application/x-zip-compressed"
+        ],
+        "comment": "Zip archive",
+        "mime": "application/zip",
+        "name": "a.zip",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-gtar"
+        ],
+        "comment": "Tar archive",
+        "mime": "application/x-tar",
+        "name": "a.tar",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Tar archive (gzip-compressed)",
+        "mime": "application/x-compressed-tar",
+        "name": "a.tar.gz",
+        "parents": [
+            "application/gzip",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Tar archive (gzip-compressed)",
+        "mime": "application/x-compressed-tar",
+        "name": "a.tgz",
+        "parents": [
+            "application/gzip",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Tar archive (XZ-compressed)",
+        "mime": "application/x-xz-compressed-tar",
+        "name": "a.tar.xz",
+        "parents": [
+            "application/x-xz",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Tar archive (Zstandard-compressed)",
+        "mime": "application/x-zstd-compressed-tar",
+        "name": "a.tar.zst",
+        "parents": [
+            "application/zstd",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "7-zip archive",
+        "mime": "application/x-7z-compressed",
+        "name": "a.7z",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-rar",
+            "application/x-rar-compressed"
+        ],
+        "comment": "RAR archive",
+        "mime": "application/vnd.rar",
+        "name": "a.rar",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-gzip"
+        ],
+        "comment": "Gzip archive",
+        "mime": "application/gzip",
+        "name": "a.gz",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Zstandard archive",
+        "mime": "application/zstd",
+        "name": "a.zst",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-cd-image",
+            "application/x-iso9660-image"
+        ],
+        "comment": "Raw CD image",
+        "mime": "application/vnd.efi.iso",
+        "name": "a.iso",
+        "parents": [
+            "application/vnd.efi.img",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-deb",
+            "application/x-debian-package"
+        ],
+        "comment": "Debian package",
+        "mime": "application/vnd.debian.binary-package",
+        "name": "a.deb",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-redhat-package-manager"
+        ],
+        "comment": "RPM package",
+        "mime": "application/x-rpm",
+        "name": "a.rpm",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-jar",
+            "application/x-java-archive"
+        ],
+        "comment": "Java archive",
+        "mime": "application/java-archive",
+        "name": "a.jar",
+        "parents": [
+            "application/zip",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "video/mp4v-es",
+            "video/x-m4v"
+        ],
+        "comment": "MPEG-4 video",
+        "mime": "video/mp4",
+        "name": "a.mp4",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "video/x-matroska"
+        ],
+        "comment": "Matroska video",
+        "mime": "video/matroska",
+        "name": "a.mkv",
+        "parents": [
+            "application/x-matroska",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "WebM video",
+        "mime": "video/webm",
+        "name": "a.webm",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "QuickTime video",
+        "mime": "video/quicktime",
+        "name": "a.mov",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "video/avi",
+            "video/divx",
+            "video/msvideo",
+            "video/vnd.divx",
+            "video/x-avi",
+            "video/x-msvideo"
+        ],
+        "comment": "AVI video",
+        "mime": "video/vnd.avi",
+        "name": "a.avi",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "audio/mp3",
+            "audio/x-mp3",
+            "audio/x-mpeg",
+            "audio/x-mpg"
+        ],
+        "comment": "MP3 audio",
+        "mime": "audio/mpeg",
+        "name": "a.mp3",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "audio/x-flac"
+        ],
+        "comment": "FLAC audio",
+        "mime": "audio/flac",
+        "name": "a.flac",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "audio/x-ogg"
+        ],
+        "comment": "Ogg audio",
+        "mime": "audio/ogg",
+        "name": "a.ogg",
+        "parents": [
+            "application/ogg",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "audio/x-ogg"
+        ],
+        "comment": "Ogg audio",
+        "mime": "audio/ogg",
+        "name": "a.opus",
+        "parents": [
+            "application/ogg",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "audio/wav",
+            "audio/x-wav"
+        ],
+        "comment": "WAV audio",
+        "mime": "audio/vnd.wave",
+        "name": "a.wav",
+        "parents": [
+            "application/x-riff",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "audio/m4a",
+            "audio/x-m4a"
+        ],
+        "comment": "MPEG-4 audio",
+        "mime": "audio/mp4",
+        "name": "a.m4a",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Word 2007 document",
+        "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "name": "a.docx",
+        "parents": [
+            "application/zip",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Excel 2007 spreadsheet",
+        "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "name": "a.xlsx",
+        "parents": [
+            "application/zip",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "ODT document",
+        "mime": "application/vnd.oasis.opendocument.text",
+        "name": "a.odt",
+        "parents": [
+            "application/zip",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-font-ttf"
+        ],
+        "comment": "TrueType font",
+        "mime": "font/ttf",
+        "name": "a.ttf",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "ODF template",
+        "mime": "application/vnd.oasis.opendocument.formula-template",
+        "name": "a.otf",
+        "parents": [
+            "application/zip",
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "WOFF2 font",
+        "mime": "font/woff2",
+        "name": "a.woff2",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": "a.sqlite",
+        "parents": [
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "application/x-gnome-app-info"
+        ],
+        "comment": "Desktop entry",
+        "mime": "application/x-desktop",
+        "name": "a.desktop",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "BitTorrent seed file",
+        "mime": "application/x-bittorrent",
+        "name": "a.torrent",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Blender scene",
+        "mime": "application/x-blender",
+        "name": "a.blend",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "glTF model",
+        "mime": "model/gltf-binary",
+        "name": "a.glb",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+            "model/x.stl-ascii",
+            "model/x.stl-binary"
+        ],
+        "comment": "STL 3D model",
+        "mime": "model/stl",
+        "name": "a.stl",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Makefile build file",
+        "mime": "text/x-makefile",
+        "name": "Makefile",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "CMake source code",
+        "mime": "text/x-cmake",
+        "name": "CMakeLists.txt",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Docker container build file",
+        "mime": "text/x-dockerfile",
+        "name": "Dockerfile",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "README document",
+        "mime": "text/x-readme",
+        "name": "README",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": "LICENSE",
+        "parents": [
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": ".gitignore",
+        "parents": [
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": ".bashrc",
+        "parents": [
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": "a.unknownext",
+        "parents": [
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": "noext",
+        "parents": [
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Plain text document",
+        "mime": "text/plain",
+        "name": "a.TXT",
+        "parents": [
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Jupyter notebook document",
+        "mime": "application/x-ipynb+json",
+        "name": "a.ipynb",
+        "parents": [
+            "application/json",
+            "application/json5",
+            "application/ecmascript",
+            "text/javascript",
+            "application/typescript",
+            "application/x-executable",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "application/x-tex"
+        ],
+        "comment": "TeX document",
+        "mime": "text/x-tex",
+        "name": "a.tex",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "BibTeX document",
+        "mime": "text/x-bibtex",
+        "name": "a.bib",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "text/x-sql"
+        ],
+        "comment": "SQL code",
+        "mime": "application/sql",
+        "name": "a.sql",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Java source code",
+        "mime": "text/x-java",
+        "name": "a.java",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Kotlin source code",
+        "mime": "text/x-kotlin",
+        "name": "a.kt",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+            "text/x-ruby"
+        ],
+        "comment": "Ruby script",
+        "mime": "application/x-ruby",
+        "name": "a.rb",
+        "parents": [
+            "application/x-executable",
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "PHP script",
+        "mime": "application/x-php",
+        "name": "a.php",
+        "parents": [
+            "text/plain",
+            "application/octet-stream"
+        ],
+        "text": true
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": "a.swift",
+        "parents": [
+        ],
+        "text": false
+    },
+    {
+        "aliases": [
+        ],
+        "comment": "Unknown",
+        "mime": "application/octet-stream",
+        "name": "a.vue",
+        "parents": [
+        ],
+        "text": false
+    }
+]

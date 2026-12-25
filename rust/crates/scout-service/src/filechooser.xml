@@ -1,0 +1,29 @@
+  <interface name="org.freedesktop.impl.portal.FileChooser">
+    <method name="OpenFile">
+      <arg name="handle" type="o" direction="in"/>
+      <arg name="appId" type="s" direction="in"/>
+      <arg name="parentWindow" type="s" direction="in"/>
+      <arg name="title" type="s" direction="in"/>
+      <arg name="options" type="a{sv}" direction="in"/>
+      <arg name="response" type="u" direction="out"/>
+      <arg name="results" type="a{sv}" direction="out"/>
+    </method>
+    <method name="SaveFile">
+      <arg name="handle" type="o" direction="in"/>
+      <arg name="appId" type="s" direction="in"/>
+      <arg name="parentWindow" type="s" direction="in"/>
+      <arg name="title" type="s" direction="in"/>
+      <arg name="options" type="a{sv}" direction="in"/>
+      <arg name="response" type="u" direction="out"/>
+      <arg name="results" type="a{sv}" direction="out"/>
+    </method>
+    <method name="SaveFiles">
+      <arg name="handle" type="o" direction="in"/>
+      <arg name="appId" type="s" direction="in"/>
+      <arg name="parentWindow" type="s" direction="in"/>
+      <arg name="title" type="s" direction="in"/>
+      <arg name="options" type="a{sv}" direction="in"/>
+      <arg name="response" type="u" direction="out"/>
+      <arg name="results" type="a{sv}" direction="out"/>
+    </method>
+  </interface>
