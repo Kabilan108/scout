@@ -115,3 +115,14 @@ fn a_listing_that_says_nothing_new_changes_nothing() {
     }
     assert_eq!(w.rt.state.current.version, before);
 }
+
+#[test]
+fn bindings_from_the_config_are_the_users_own() {
+    let root = tree();
+    fs::write(root.path().join("config/scout.conf"), "map gw cd ~/alpha\n").unwrap();
+    let mut w = Window::open(root, "home");
+    let binding = w.rt.state.keys.binding("gw").unwrap();
+    assert_eq!((binding.description.as_str(), binding.from_config), ("cd ~/alpha", true));
+    w.keys("gw");
+    assert_eq!(w.rt.state.current.path, w.path("home/alpha"));
+}

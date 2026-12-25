@@ -1,6 +1,7 @@
 //! A column of files. Qt source: EntryDelegate::paint in columnview.cpp.
 
 use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
+use rune_kit::ScrollBarStyle;
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry, human_size};
 use scout_core::theme::{Palette, Rgb, mix, readable};
@@ -10,6 +11,18 @@ use crate::look::color;
 use crate::navigation::Slot;
 use crate::ui::icon::icon;
 use crate::window::Scout;
+
+/// The width of a scroll bar.
+pub const BAR: f32 = 8.0;
+
+/// A thin thumb, there whenever the content overflows.
+pub fn scroll_bar(p: &Palette) -> ScrollBarStyle {
+    ScrollBarStyle::native(color(p.overlay), color(p.overlay))
+        .inside()
+        .always_visible()
+        .webkit_parts(BAR, 1.0, 0.0)
+        .min_thumb(24.0)
+}
 
 pub fn key(slot: Slot) -> &'static str {
     match slot {
@@ -30,7 +43,7 @@ fn folder(s: &Scout, slot: Slot) -> &Folder {
 pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
     let shown = folder(s, slot);
     let p = s.look.palette();
-    let base = col().key(key(slot)).h_full().min_w(0.0).fill(color(bg));
+    let base = col().key(format!("{}-column", key(slot))).h_full().min_w(0.0).clip_soft(0.0).fill(color(bg));
     let note =
         |words: String, c: Rgb| el().px(12.0).py(8.0).w_full().child(text(words).font(s.look.font()).color(color(c)).wrap());
     let viewport = shown.viewport.clone();
@@ -41,7 +54,11 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
         Emptiness::Rows => {
             let height = s.look.row_height();
             let (version, cursor) = (shown.version, shown.cursor);
-            base.scroll(ScrollSpec::default())
+            // The bar takes its room from the rows, as in Qt.
+            let overflows = viewport.height.get() > 0.0 && shown.len() as f32 * height > viewport.height.get();
+            let list = col()
+                .key(key(slot))
+                .scroll(ScrollSpec::default())
                 .on_scroll_offset(move |at| {
                     viewport.height.set(at.viewport[1]);
                     viewport.offset.set(at.offset[1]);
@@ -50,6 +67,7 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
                     col()
                         .key("rows")
                         .w_full()
+                        .pr(if overflows { BAR } else { 0.0 })
                         .growth(GrowthSpec::default())
                         .virtual_rows(
                             shown.len(),
@@ -63,7 +81,8 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
                         .virtual_rows_version(version)
                         .virtual_row_heights(move |_: &Scout, _| height)
                         .virtual_row_heights_version(height.to_bits()),
-                )
+                );
+            base.child(scroll_bar(p).fill_viewport(list).grow(1.0).w_full().min_h(0.0))
         }
     }
 }
