@@ -30,14 +30,14 @@ nameMatcherTakesSubstringsAndGlobs	C2	scout-core:matcher::tests::takes_substring
 filterTakesGlobs	U1	
 searchBarCountsMatchesAndTakesGlobs	U1	
 paletteMergesHelpAndRunsArguments	U1	
-keyMapSheetFollowsTheBindings	U2	
+keyMapSheetFollowsTheBindings	U2	scout-app:key_map_sheet_follows_the_bindings, scout-app:the_key_map_scrolls_and_the_list_stays
 propertiesShelfFollowsTheCursor	U3	
 tabsShowEvenWhenThereIsOne	U4	
 crossDeviceMoveCopiesThenRemoves	C1	
 unreadableFolderCopyCleansUp	C1	
 dropCopiesIntoFolder	U5	
 tabsKeepTheirOwnPlace	U4	
-whichKeySkipsCountsAndFitsSmallWindows	U2	
+whichKeySkipsCountsAndFitsSmallWindows	U2	scout-app:which_key_skips_counts_and_fits_small_windows, scout-app:which_key_waits_then_follows_the_keys
 visualModeMarksARange	U4	
 visualModeSurvivesRandomUse	U4	
 undoTrashMoveRenameAndCopy	C1	
@@ -64,7 +64,8 @@ contextMenuFollowsTheConfig	U5
 actionIconsKeepTheirColors	C5	scout-preview:tests::action_icons_keep_their_colors
 actionsRunOnTheSelection	U5	
 actionOutputIsCopied	U5	
-failedActionsShowACard	U2	
+# U5 adds app tests to the next row: a failing action and one whose program is missing show the card. Those listed only call show_failure.
+failedActionsShowACard	U2	scout-app:a_failure_shows_until_dismissed, scout-app:long_failures_wrap_and_keep_their_end, scout-core:launcher::tests::a_failure_keeps_its_last_words
 # U5 adds an app test to the next row: a real window, closed while its action runs. The one listed only drops a stand-in.
 actionsOutliveTheirWindow	C4	scout-core:actions_outlive_their_window
 logWritesLinesAndRotates	C7	scout-core:lines_are_written_and_the_file_rotates

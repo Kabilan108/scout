@@ -77,16 +77,39 @@ impl Scout {
 
     fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(token) = token(event) else { return false };
+        if let Some(overlay) = self.overlays.open {
+            self.handle_overlay_key(overlay, &token, tx);
+            return true;
+        }
         if token == "<Esc>" {
             self.settle(tx);
             if self.keys.is_pending() {
-                self.keys.reset();
+                self.cancel_pending_keys(tx);
+            } else if self.overlays.failure.take().is_some() {
+                tx.instant();
             } else {
                 self.escape(tx);
             }
             return true;
         }
-        match self.keys.feed(&token) {
+        let result = self.keys.feed(&token);
+        self.run_keys(result, tx);
+        true
+    }
+
+    /// Runs a binding that waited for a longer one.
+    pub(crate) fn flush_keys(&mut self, tx: &mut Tx) {
+        let result = self.keys.flush();
+        self.run_keys(result, tx);
+    }
+
+    fn run_keys(&mut self, result: KeyResult, tx: &mut Tx) {
+        if result == KeyResult::Pending {
+            return self.await_more_keys(tx);
+        }
+        self.overlays.ambiguity_timer.stop(tx);
+        self.hide_which_key(tx);
+        match result {
             KeyResult::Command { command, count, keys } => {
                 self.trigger = keymap::display(&keys);
                 let moves = match command.as_str() {
@@ -96,7 +119,8 @@ impl Scout {
                 };
                 if moves != 0 {
                     self.move_cursor(moves * i64::from(count.unwrap_or(1)), tx);
-                    if count.is_none() {
+                    // Keys that waited are still in the status bar.
+                    if count.is_none() && keys.len() == 1 {
                         tx.live_only();
                     }
                 } else {
@@ -107,7 +131,6 @@ impl Scout {
             }
             KeyResult::Pending | KeyResult::None => {}
         }
-        true
     }
 
     /// Clears one thing at a time. False when nothing was left to clear.

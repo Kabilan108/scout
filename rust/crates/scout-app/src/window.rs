@@ -13,6 +13,7 @@ use scout_core::state::StateFile;
 
 use crate::folder::Folder;
 use crate::look::Look;
+use crate::overlays::Overlays;
 use crate::status::Message;
 use crate::ui;
 
@@ -77,6 +78,9 @@ pub struct Scout {
     pub(crate) trigger: String,
     pub message: Option<Message>,
 
+    // Which-key, tasks, the key map and the failure card.
+    pub overlays: Overlays,
+
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     pub(crate) closing: Option<String>,
@@ -96,7 +100,7 @@ pub fn app(places: Places, start: &Path) -> App<Scout> {
     let handle = app.handle();
     let start = start.to_owned();
     handle.update(move |s, tx| s.start(&start, tx));
-    app.with_state(Scout::new(places, handle)).on_close(Scout::on_close)
+    app.with_state(Scout::new(places, handle)).on_close(Scout::on_close).on_focus(Scout::on_focus)
 }
 
 pub fn default_keymap(downloads: &Path) -> KeyMap {
@@ -138,6 +142,7 @@ impl Scout {
             keys,
             trigger: String::new(),
             message: None,
+            overlays: Overlays::default(),
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             closing: None,
@@ -153,8 +158,9 @@ impl Scout {
     }
 
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let overlays = self.poll_overlays(now, tx);
         let moved = self.settle(tx);
-        self.expire_message(now) | moved
+        self.expire_message(now) | moved | overlays
     }
 
     pub(crate) fn watch(&self) {
