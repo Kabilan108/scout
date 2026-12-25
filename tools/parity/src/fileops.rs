@@ -79,6 +79,11 @@ pub fn compare(options: &Options, a: &OsString, b: &OsString, lists: &[OsString]
             let mut list = random_list(seed);
             if options.plain {
                 list.operations.retain(|o| !matches!(o, Operation::RenameAll { .. } | Operation::Restore { .. }));
+                // Qt creates these even for something it then can't trash.
+                list.tree.extend(
+                    serde_json::from_value::<Vec<Item>>(serde_json::json!([{"path": "trash/files/"}, {"path": "trash/info/"}]))
+                        .unwrap_or_default(),
+                );
             }
             (format!("random {seed}"), list)
         }));
@@ -197,7 +202,7 @@ fn read_outcomes(output: &str, operations: usize, trash: &str) -> Result<Vec<Out
         let mut outcome: Outcome = serde_json::from_str(line).map_err(|e| format!("not an outcome: {line:?}: {e}"))?;
         // Folders list their entries in no particular order, and staging names are random.
         for error in &mut outcome.errors {
-            *error = without_random_names(error);
+            *error = final_names(&without_random_names(error));
         }
         outcome.errors.sort();
         for (from, to) in &mut outcome.moved {
@@ -210,6 +215,15 @@ fn read_outcomes(output: &str, operations: usize, trash: &str) -> Result<Vec<Out
     } else {
         Err(format!("{} outcomes for {operations} operations", outcomes.len()).into())
     }
+}
+
+/// Qt names the hidden copy in its errors, and Rust the file it will be.
+fn final_names(text: &str) -> String {
+    let final_name = |part: &str| {
+        let staged = part.strip_prefix('.').and_then(|part| part.split_once(".scout-partial-*"));
+        staged.map_or_else(|| part.to_owned(), |(name, rest)| format!("{name}{rest}"))
+    };
+    text.split('/').map(final_name).collect::<Vec<_>>().join("/")
 }
 
 /// ".a.scout-partial-0123abcd" and ".a.scout-rename-0123abcd" end in eight random digits.
