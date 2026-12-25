@@ -26,7 +26,10 @@ impl Scout {
             Setting::Hidden(v) => self.options.show_hidden = flip(self.options.show_hidden, v),
             Setting::DirsFirst(v) => self.options.dirs_first = flip(self.options.dirs_first, v),
             Setting::Reverse(v) => self.options.reverse = flip(self.options.reverse, v),
-            Setting::Preview(v) => self.show_preview = flip(self.show_preview, v),
+            Setting::Preview(v) => {
+                self.show_preview = flip(self.show_preview, v);
+                self.let_go_of_hidden_preview();
+            }
             Setting::LineNumbers(v) => self.line_numbers = flip(self.line_numbers, v),
             Setting::Sort(Some(key), reverse) => {
                 self.options.sort = key;

@@ -118,9 +118,20 @@ fn zero_of(unit: u16) -> Option<u16> {
 /// A folder that can't be read to its end is an error, not a shorter list. A file that can't be
 /// examined, having just gone or sitting in a folder without `x`, is listed by name alone.
 pub fn list_directory(path: &Path) -> io::Result<Vec<FileEntry>> {
+    Ok(list_unless_cancelled(path, &Cancel::default())?.unwrap_or_default())
+}
+
+/// As [`list_directory`], and `None` once cancelled.
+pub fn list_unless_cancelled(path: &Path, cancel: &Cancel) -> io::Result<Option<Vec<FileEntry>>> {
+    if cancel.is_cancelled() {
+        return Ok(None);
+    }
     let mut folder = open_folder(path)?;
     let mut entries = Vec::new();
     while let Some(found) = folder.read() {
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
         let found = found?;
         let name = found.file_name();
         if matches!(name.to_bytes(), b"." | b"..") {
@@ -131,7 +142,7 @@ pub fn list_directory(path: &Path) -> io::Result<Vec<FileEntry>> {
         let _listed_by_name_alone = entry.fill_at(folder.fd()?, name);
         entries.push(entry);
     }
-    Ok(entries)
+    Ok(Some(entries))
 }
 
 const OPEN_FOLDER: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
@@ -221,6 +232,9 @@ pub fn sort_entries(entries: &mut [FileEntry], options: ViewOptions) {
 /// count as empty. `progress` gets the running total. Cancelling returns what was counted so far.
 pub fn count_tree(path: &Path, cancel: &Cancel, progress: &dyn Fn(u64)) -> u64 {
     const REPORT_EVERY: usize = 4096;
+    if cancel.is_cancelled() {
+        return 0;
+    }
     let Ok(top) = rustix::fs::statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW) else { return 0 };
     let size_of = |stat: &rustix::fs::Stat| match FileType::from_raw_mode(stat.st_mode) {
         FileType::RegularFile => u64::try_from(stat.st_size).unwrap_or(0),

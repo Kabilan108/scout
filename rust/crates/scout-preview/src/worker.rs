@@ -79,6 +79,74 @@ impl Drop for Slot {
     }
 }
 
+/// Decoders run one after another on the same thread where they can. A held key would otherwise start one for
+/// every photo it passes.
+mod threads {
+    use std::io;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use std::time::Duration;
+
+    use super::STACK;
+
+    type Work = Box<dyn FnOnce() + Send>;
+
+    /// Threads with nothing to do, and how to give them something.
+    static IDLE: Mutex<Vec<(u64, Sender<Work>)>> = Mutex::new(Vec::new());
+    /// How many of those are kept, and for how long.
+    const KEPT: usize = 2;
+    const REST: Duration = Duration::from_secs(10);
+
+    fn idle() -> MutexGuard<'static, Vec<(u64, Sender<Work>)>> {
+        IDLE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn run(work: impl FnOnce() + Send + 'static) -> io::Result<()> {
+        static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let mut work: Work = Box::new(work);
+        loop {
+            let Some((_, thread)) = idle().pop() else { break };
+            match thread.send(work) {
+                Ok(()) => return Ok(()),
+                Err(refused) => work = refused.0,
+            }
+        }
+        let number = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (sender, jobs) = channel();
+        let thread = std::thread::Builder::new().name("preview-decode".into()).stack_size(STACK);
+        thread.spawn(move || serve(number, work, &sender, &jobs)).map(drop)
+    }
+
+    fn serve(number: u64, first: Work, sender: &Sender<Work>, jobs: &Receiver<Work>) {
+        let mut work = first;
+        loop {
+            work();
+            {
+                let mut idle = idle();
+                if idle.len() >= KEPT {
+                    return;
+                }
+                idle.push((number, sender.clone()));
+            }
+            work = match jobs.recv_timeout(REST) {
+                Ok(next) => next,
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => {
+                    let mut idle = idle();
+                    if let Some(at) = idle.iter().position(|(other, _)| *other == number) {
+                        idle.remove(at);
+                        return;
+                    }
+                    drop(idle);
+                    // Someone took it from the list just now, and its job is on the way.
+                    let Ok(next) = jobs.recv() else { return };
+                    next
+                }
+            };
+        }
+    }
+}
+
 enum Message<T> {
     Early(T),
     Done(Option<T>),
@@ -95,7 +163,7 @@ pub fn run<T: Send + 'static>(
     let slot = Slot::wait(cancel, cost)?;
     let id = slot.0;
     let (sender, receiver) = channel();
-    let started = std::thread::Builder::new().name("preview-decode".into()).stack_size(STACK).spawn(move || {
+    let started = threads::run(move || {
         let _slot = slot;
         // Nobody is listening after a cancel, so a failed send doesn't matter.
         let mut hand_out = |value| drop(sender.send(Message::Early(value)));
@@ -155,6 +223,20 @@ mod tests {
         let started = Instant::now();
         leave_behind(0, Duration::from_secs(2));
         assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn one_decode_after_another_uses_the_same_thread() {
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let threads: std::collections::HashSet<_> = (0..50)
+            .map(|_| {
+                let thread = run(&Cancel::default(), 0, &mut |_| {}, |_| Some(std::thread::current().id()));
+                std::thread::sleep(Duration::from_millis(1));
+                thread.unwrap().unwrap()
+            })
+            .collect();
+        // The other tests decode at the same time.
+        assert!(threads.len() < 10, "{}", threads.len());
     }
 
     #[test]

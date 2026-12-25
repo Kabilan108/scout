@@ -460,3 +460,258 @@ fn navigation_and_preview() {
     w.keys("H");
     assert_eq!(w.rt.state.current.path, w.path("home/alpha"));
 }
+
+fn first_row_of_inside(w: &Window) -> String {
+    let top = w.rect("preview").unwrap()[1];
+    w.texts_in("inside").into_iter().find(|(_, at)| at[1] >= top).map(|(text, _)| text).unwrap_or_default()
+}
+
+#[test]
+fn a_folder_that_became_a_file_is_shown_as_one_and_back() {
+    let root = tree();
+    let thing = root.path().join("home/thing");
+    fs::create_dir(&thing).unwrap();
+    fs::write(thing.join("within"), "").unwrap();
+    let mut w = Window::open(root, "home");
+    w.go("home/notes.md");
+    w.keys("j");
+    assert_eq!((w.under_cursor(), first_row_of_inside(&w)), ("notes.md".into(), String::new()));
+    w.keys("gg");
+    while w.under_cursor() != "thing" {
+        w.keys("j");
+    }
+    assert_eq!(first_row_of_inside(&w), "within");
+    fs::remove_dir_all(&thing).unwrap();
+    fs::write(&thing, "now a file").unwrap();
+    w.wait_for("the file", |w| words(w).iter().any(|t| t == "now a file"));
+    assert!(w.rt.state.inside.path.as_os_str().is_empty());
+    fs::remove_file(&thing).unwrap();
+    fs::create_dir(&thing).unwrap();
+    fs::write(thing.join("again"), "").unwrap();
+    w.wait_for("the folder", |w| first_row_of_inside(w) == "again");
+}
+
+#[test]
+fn a_hidden_preview_lets_go_of_everything() {
+    let root = tree();
+    let home = root.path().join("home");
+    fs::write(home.join("two.gif"), GIF).unwrap();
+    let png = rune::image::encode_png_rgba8(3000, 3000, &vec![255; 3000 * 3000 * 4]).unwrap();
+    fs::write(home.join("big.png"), png).unwrap();
+    let mut w = Window::open(root, "home/two.gif");
+    let nothing = |w: &Window| matches!(w.rt.state.preview.shown, Shown::Nothing);
+    w.run_now("set preview false");
+    assert!(nothing(&w) && !w.rt.state.preview.is_animating());
+    w.run("set preview true");
+    assert!(image(&w).is_some());
+
+    w.keys("gg");
+    assert_eq!(w.rt.state.inside.path, w.path("home/alpha"));
+    w.run("zp");
+    w.run("toggle-preview");
+    assert!(nothing(&w) && w.rt.state.inside.path.as_os_str().is_empty(), "the folder isn't watched any more");
+    w.keys("j");
+    assert!(nothing(&w));
+
+    // One that is on its way doesn't come any more.
+    w.run("set preview true");
+    let big = w.path("home/big.png");
+    w.rt.update(move |s, tx| {
+        s.cd(&big, None, true, tx);
+    });
+    w.wait_for("it is listed", |w| w.under_cursor() == "big.png");
+    w.frame();
+    w.run_now("set preview false");
+    assert!(nothing(&w));
+    w.wait(0.5);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    w.wait(0.1);
+    assert!(nothing(&w));
+}
+
+#[test]
+fn no_late_preview_appears_where_nothing_is_selected() {
+    let root = tree();
+    fs::create_dir(root.path().join("home/empty")).unwrap();
+    let png = rune::image::encode_png_rgba8(3000, 3000, &vec![255; 3000 * 3000 * 4]).unwrap();
+    fs::write(root.path().join("home/empty/big.png"), png).unwrap();
+    let mut w = Window::open(root, "home/notes.md");
+    let nothing = |w: &Window| matches!(w.rt.state.preview.shown, Shown::Nothing);
+    w.go("home/empty");
+    w.run("filter nothing-like-it");
+    assert!(nothing(&w));
+    // The image begins to load, and is filtered out again.
+    w.run_now("filter big");
+    w.frame();
+    assert!(!w.rt.state.is_idle(), "it loads");
+    w.run_now("filter nothing-like-it");
+    w.settle();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    w.wait(0.1);
+    assert!(nothing(&w) && w.names().is_empty());
+}
+
+#[test]
+fn reload_looks_into_the_previewed_folder() {
+    let mut w = Window::open(tree(), "home");
+    let sizes = |w: &Window| w.texts_in("inside").into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    assert!(sizes(&w).contains(&"1 B".into()), "{:?}", sizes(&w));
+    w.wait(1.0);
+    // Written in place, which no folder's watch reports.
+    fs::write(w.path("home/alpha/one.txt"), "12345").unwrap();
+    w.run("reload");
+    w.wait_for("the new size", |w| sizes(w).contains(&"5 B".into()));
+}
+
+#[test]
+fn a_previewed_folder_is_listed_once_and_then_watched() {
+    let mut w = Window::open(tree(), "home");
+    let names = |w: &Window| w.rt.state.inside.rows().map(|e| e.name.to_string_lossy().into_owned()).collect::<Vec<_>>();
+    // Made after the listing and before the watch begins.
+    fs::write(w.path("home/alpha/early"), "").unwrap();
+    w.wait_for("what came before the watch", |w| names(w).contains(&"early".into()));
+    w.keys("G");
+    w.keys("gg");
+    let real = std::time::Instant::now();
+    w.wait_for("the watch", |_| real.elapsed().as_millis() > 700);
+    assert_eq!(w.rt.state.inside.asked, 0, "the first report of the watch says nothing new");
+    fs::write(w.path("home/alpha/late"), "").unwrap();
+    w.wait_for("what came after", |w| names(w).contains(&"late".into()));
+}
+
+#[test]
+fn j_and_k_scroll_a_folder_and_leave_the_one_before_alone() {
+    let root = tree();
+    for i in 0..200 {
+        fs::write(root.path().join(format!("home/alpha/{i:03}")), "").unwrap();
+    }
+    let lines: String = (1..=300).map(|i| format!("line {i}\n")).collect();
+    fs::write(root.path().join("home/a.txt"), &lines).unwrap();
+    fs::write(root.path().join("home/b.txt"), &lines).unwrap();
+    let mut w = Window::open(root, "home");
+    assert_eq!(first_row_of_inside(&w), "deep");
+    w.keys("J");
+    assert_eq!(first_row_of_inside(&w), "009");
+    w.keys("2J");
+    assert_eq!(first_row_of_inside(&w), "029");
+    w.keys("99J");
+    assert!(w.texts_in("inside").iter().any(|(t, _)| t == "one.txt"));
+    w.keys("99K");
+    assert_eq!(first_row_of_inside(&w), "deep");
+
+    let Shown::Folder = w.rt.state.preview.shown else { panic!("a folder") };
+    w.go("home/a.txt");
+    // In one frame: the next file isn't there yet, so there is nothing to scroll.
+    type_keys(&mut w, "jJ");
+    w.settle();
+    let Shown::Text(text) = &w.rt.state.preview.shown else { panic!("a text") };
+    assert_eq!((w.under_cursor(), text.scrolled.offset()), ("b.txt".into(), [0.0, 0.0]));
+}
+
+#[test]
+fn a_slow_preview_says_whose_it_is() {
+    let root = tree();
+    let home = root.path().join("home");
+    let png = rune::image::encode_png_rgba8(3000, 3000, &vec![255; 3000 * 3000 * 4]).unwrap();
+    fs::write(home.join("big.png"), png).unwrap();
+    // To get past a file in a compressed archive, all of it has to be unpacked.
+    fs::File::create(home.join("zeros")).unwrap().set_len(120_000_000).unwrap();
+    let packed = std::process::Command::new("tar").current_dir(&home).args(["-czf", "slow.tar.gz", "zeros", "notes.md"]).status();
+    let packed = packed.is_ok_and(|status| status.success());
+    fs::remove_file(home.join("zeros")).unwrap();
+    let mut w = Window::open(root, "home/notes.md");
+    let waiting = |w: &mut Window, name: &str| {
+        let path = w.path(name);
+        w.rt.update(move |s, tx| {
+            s.cd(&path, None, true, tx);
+        });
+        w.wait_for("the words in its place", |w| matches!(w.rt.state.preview.shown, Shown::Waiting { .. }));
+        w.frame();
+        let shown = words(w);
+        w.settle();
+        shown
+    };
+    let shown = waiting(&mut w, "home/big.png");
+    assert!(shown.len() == 1 && shown[0].starts_with("big.png · "), "{shown:?}");
+    assert!(image(&w).is_some() && caption(&w).ends_with(" · 3000×3000"));
+    if !packed {
+        println!("skipped the archive: no tar");
+        return;
+    }
+    assert_eq!(waiting(&mut w, "home/slow.tar.gz"), ["reading archive…"]);
+    let listing = words(&w);
+    assert!(listing[0].starts_with("2 entries · ") && listing.iter().any(|t| t.ends_with("  notes.md")), "{listing:?}");
+}
+
+#[test]
+fn the_scroll_bar_has_room_of_its_own() {
+    let root = tree();
+    let long = format!("{}\n", "x".repeat(400));
+    fs::write(root.path().join("home/long.txt"), long.repeat(300)).unwrap();
+    let mut w = Window::open(root, "home/long.txt");
+    let text = |w: &Window| {
+        let elements = w.rt.elements();
+        let text = elements
+            .into_iter()
+            .find(|e| e.key.as_deref().is_some_and(|key| key.starts_with("preview-text-") && !key.ends_with("area")));
+        text.unwrap().rect
+    };
+    let [x, _, width, height] = w.rect("preview").unwrap();
+    assert_eq!((text(&w)[0], text(&w)[2], text(&w)[3]), (x, width - 8.0, height));
+    let elements = w.rt.elements();
+    let bar = elements.iter().find(|e| e.key.as_deref() == Some("scroll-bar") && e.path.contains("/preview/")).unwrap().rect;
+    assert_eq!((bar[0], bar[2]), (x + width - 8.0, 8.0), "beside the text");
+    // Without a bar the text has all of the pane.
+    w.go("home/notes.md");
+    assert_eq!((text(&w)[2], text(&w)[3]), (width, height));
+}
+
+#[test]
+fn a_window_without_width_rests() {
+    let mut w = Window::open(tree(), "home");
+    w.resize(0.0, 0.0);
+    w.go("home/notes.md");
+    assert!(w.rt.state.is_idle());
+    w.wait(0.2);
+    assert!(w.rt.wake_deadline().is_none_or(|at| at > 1.0), "{:?}", w.rt.wake_deadline());
+    w.resize(1200.0, 720.0);
+    w.wait_for("the preview", |w| words(w).iter().any(|t| t == "# Notes"));
+}
+
+#[test]
+fn separators_of_lines_and_paragraphs_do_not_break_a_row() {
+    let root = tree();
+    fs::write(root.path().join("home/odd.txt"), "one\u{2028}two\u{2029}three\u{b}four\n").unwrap();
+    let w = Window::open(root, "home/odd.txt");
+    assert_eq!(words(&w), ["1", "one two", "2", "three four", "3"]);
+}
+
+#[test]
+fn closing_the_window_stops_the_preview_and_the_shelf() {
+    let root = tree();
+    let png = rune::image::encode_png_rgba8(3000, 3000, &vec![255; 3000 * 3000 * 4]).unwrap();
+    fs::write(root.path().join("home/big.png"), png).unwrap();
+    let mut w = Window::open(root, "home");
+    let big = w.path("home/big.png");
+    w.rt.update(move |s, tx| {
+        s.cd(&big, None, true, tx);
+    });
+    w.wait_for("it is listed", |w| w.under_cursor() == "big.png");
+    w.frame();
+    w.run_now("properties");
+    assert!(!w.rt.state.is_idle() && w.rt.state.shelf.is_working());
+    w.rt.update(|s, tx| s.on_close(tx));
+    assert!(w.rt.state.is_idle() && !w.rt.state.shelf.is_working());
+}
+
+#[test]
+fn a_listing_of_the_folder_before_is_not_waited_for() {
+    let root = tree();
+    fs::create_dir(root.path().join("home/beta")).unwrap();
+    let mut w = Window::open(root, "home");
+    // In one frame: the answer comes when the pane shows something else.
+    w.run_now("reload");
+    type_keys(&mut w, "j");
+    w.settle();
+    assert_eq!((w.under_cursor(), w.rt.state.inside.path.clone()), ("beta".into(), w.path("home/beta")));
+}

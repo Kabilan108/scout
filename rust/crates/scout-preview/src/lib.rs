@@ -162,6 +162,9 @@ impl Request<'_> {
             return Some(Preview::Info { description: String::new(), note: "broken symbolic link".into() });
         }
         let mime = mime::for_path(&entry.path);
+        if cancel.is_cancelled() {
+            return None;
+        }
         let info = |note: &str| Some(Preview::Info { description: mime.comment.clone(), note: note.into() });
         // Reading a FIFO or device would block.
         if !entry.is_regular {

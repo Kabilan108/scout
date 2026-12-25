@@ -4,7 +4,6 @@
 use std::cell::RefCell;
 
 use rune::{Align, El, GrowthSpec, ImageFilter, Pixels, ScrollPos, Span, Tx, WheelEvent, col, el, row, text};
-use rune_kit::ScrollBar;
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, human_size, permission_string};
 use scout_core::theme::{Palette, Rgb, mix};
@@ -194,13 +193,16 @@ fn code(s: &Scout, shown: &Text) -> El {
     let numbered = s.line_numbers && shown.is_file_text;
     let gutter = if numbered { cells.width * (shown.digits() + 2) as f32 } else { 0.0 };
     let height = look.line_height();
+    let overflows = shown.lines.len() as f32 * height + 2.0 * MARGIN > s.preview.size[1];
+    // The scroll bar has its own room beside the text.
+    let bar_width = if overflows { columns::BAR } else { 0.0 };
     // A little more than the last character needs, since not every character is as wide as a digit.
     let width = gutter + 2.0 * MARGIN + cells.width * (shown.columns + 1) as f32;
     let scrolled = shown.scrolled.clone();
     let lines = col()
         .key("lines")
         .py(MARGIN)
-        .w(width.max(s.preview.size[0]))
+        .w(width.max(s.preview.size[0] - bar_width))
         .growth(GrowthSpec::default())
         .virtual_rows(
             shown.lines.len(),
@@ -214,11 +216,19 @@ fn code(s: &Scout, shown: &Text) -> El {
         .virtual_rows_version(shown.version)
         .virtual_row_heights(move |_: &Scout, _| height)
         .virtual_row_heights_version(height.to_bits());
-    let viewport =
-        col().key(shown.key()).scroll_xy().on_scroll_offset(move |at: ScrollPos| scrolled.set(&at)).on_wheel(wheel).child(lines);
-    let bar = columns::scroll_bar(look.palette());
+    let viewport = col()
+        .key(shown.key())
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll_xy()
+        .on_scroll_offset(move |at: ScrollPos| scrolled.set(&at))
+        .on_wheel(wheel)
+        .child(lines);
+    let bar = columns::scroll_bar(look.palette()).gutter();
+    let beside = |viewport| bar.fill_viewport(viewport).pr(bar_width);
     if !shown.has_long_lines {
-        return viewport.scroll_bar_styled(bar);
+        return beside(viewport);
     }
     let viewport = viewport.on_scroll_offset_state(move |s: &mut Scout, at: ScrollPos, tx: &mut Tx| {
         let stride = (at.offset[0] / STRIDE) as usize;
@@ -230,7 +240,7 @@ fn code(s: &Scout, shown: &Text) -> El {
             _ => tx.live_only(),
         }
     });
-    viewport.scroll_bar_styled(bar)
+    beside(viewport)
 }
 
 fn code_line(s: &Scout, shown: &Text, i: usize, gutter: f32, cells: Cells) -> El {

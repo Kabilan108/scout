@@ -114,20 +114,20 @@ impl Scout {
     }
 
     /// From the window: some drag came in, or it left or dropped.
-    pub(crate) fn file_drag(&mut self, inside: bool, _: &mut Tx) {
+    pub(crate) fn file_drag(&mut self, inside: bool, tx: &mut Tx) {
         self.drag.hovering = inside;
         if !inside {
-            self.drag_is_over();
+            self.drag_is_over(tx);
         }
     }
 
     /// Lists what changed under the drag.
-    pub(crate) fn drag_is_over(&mut self) {
+    pub(crate) fn drag_is_over(&mut self, tx: &mut Tx) {
         self.drag.hovering = false;
         self.drag.over = None;
         let changed = std::mem::take(&mut self.drag.changed);
         if !changed.is_empty() {
-            self.folders_changed(&changed);
+            self.folders_changed(&changed, tx);
         }
     }
 
@@ -168,13 +168,13 @@ pub fn draggable_row(row: El, slot: Slot, path: &Path) -> El {
                 s.set_cursor(row as i64, tx);
             }
         })
-        .on_drag_end(|s: &mut Scout, _, _| {
+        .on_drag_end(|s: &mut Scout, _, tx| {
             ROW_DRAG.with_borrow_mut(|drag| {
                 if let Some(drag) = drag {
                     drag.ended = Some(Instant::now());
                 }
             });
-            s.drag_is_over();
+            s.drag_is_over(tx);
         })
 }
 

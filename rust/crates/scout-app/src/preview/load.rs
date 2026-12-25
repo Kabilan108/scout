@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rune::text::fonts::system_fonts::system_font_files;
 use rune::tok::Family;
 use scout_core::entry::FileEntry;
-use scout_core::listing::{ViewOptions, list_directory, sort_entries};
+use scout_core::listing::{ViewOptions, list_unless_cancelled, sort_entries};
 use scout_core::{Cancel, os_message};
 use scout_preview::{Preview, PreviewOptions, load_in_steps};
 
@@ -39,7 +39,7 @@ pub enum Loaded {
     /// The file is what it was.
     Unchanged,
     /// Sorted, or why it can't be listed.
-    Folder(FileEntry, Result<Vec<FileEntry>, String>),
+    Folder(FileEntry, Option<Stamp>, Result<Vec<FileEntry>, String>),
     File(FileEntry, Option<Stamp>, Preview),
 }
 
@@ -57,19 +57,35 @@ pub struct Job {
 impl Job {
     /// `report` gets what there is to show, and whether that was all. Nothing once cancelled.
     pub fn run(mut self, report: &mut dyn FnMut(Loaded, bool)) {
+        if self.cancel.is_cancelled() {
+            return;
+        }
         if self.entry.is_dir {
-            let listed = list_directory(&self.entry.path).map_err(|e| os_message(&e));
-            let sorted = listed.map(|mut entries| {
-                sort_entries(&mut entries, self.sorting);
-                entries
-            });
-            report(Loaded::Folder(self.entry, sorted), true);
+            let stamp = Stamp::of(&self.entry.path);
+            if stamp.is_some() && self.known.is_some_and(|(_, known)| known == stamp) {
+                return report(Loaded::Unchanged, true);
+            }
+            let listed = match list_unless_cancelled(&self.entry.path, &self.cancel) {
+                Ok(None) => return,
+                Ok(Some(mut entries)) => {
+                    sort_entries(&mut entries, self.sorting);
+                    Ok(entries)
+                }
+                Err(error) => Err(os_message(&error)),
+            };
+            // A long list nobody wants is better dropped here than on the UI thread.
+            if !self.cancel.is_cancelled() {
+                report(Loaded::Folder(self.entry, stamp, listed), true);
+            }
             return;
         }
         // The listing may be older than the file's last change.
         let entry = FileEntry::stat(&self.entry.path).unwrap_or(self.entry);
         // Taken before reading, so that a change meanwhile counts as one.
         let stamp = Stamp::of(&entry.path);
+        if self.cancel.is_cancelled() {
+            return;
+        }
         if self.known.is_some_and(|known| known == (entry.clone(), stamp)) {
             report(Loaded::Unchanged, true);
             return;

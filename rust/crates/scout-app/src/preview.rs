@@ -16,6 +16,7 @@ use scout_core::entry::{EntryKind, FileEntry, human_size};
 use scout_core::{Cancel, display_name};
 use scout_preview::{ImagePreview, Preview, PreviewOptions, format_time};
 
+use crate::latest::Latest;
 use crate::navigation::Slot;
 use crate::ui;
 use crate::window::Scout;
@@ -32,6 +33,8 @@ const SLOW: f64 = 0.15;
 /// How long after a change to the file, or to the pane's size, it is loaded again.
 const CHANGED: f64 = 0.3;
 const RESIZED: f64 = 0.15;
+/// A folder the cursor only passes isn't worth a watch.
+const RESTED: f64 = 0.25;
 /// Lines, or rows, for each `J`.
 const STEP: f32 = 10.0;
 
@@ -132,7 +135,13 @@ pub struct Pane {
     recheck: Alarm,
     resized: Alarm,
     next_frame: Alarm,
+    /// When the load should have begun.
+    begun: Alarm,
+    rested: Alarm,
     watch: FileWatch,
+    /// The folder shown, once it is watched, and whether the report that this began is still to come.
+    inside_watched: Option<(PathBuf, bool)>,
+    loader: Latest<(u64, load::Job)>,
 }
 
 impl Pane {
@@ -150,7 +159,15 @@ impl Pane {
             recheck: Alarm::new(32),
             resized: Alarm::new(33),
             next_frame: Alarm::new(34),
-            watch: FileWatch::new(handle),
+            begun: Alarm::new(35),
+            rested: Alarm::new(36),
+            watch: FileWatch::new(handle.clone()),
+            inside_watched: None,
+            loader: Latest::new("load-preview", move |(id, job): (u64, load::Job)| {
+                job.run(&mut |loaded, last| {
+                    handle.update_if(move |s, tx| s.preview_loaded(id, loaded, last, tx));
+                });
+            }),
         }
     }
 
@@ -177,8 +194,17 @@ impl Pane {
     fn cancel(&mut self) {
         if let Some(loading) = self.loading.take() {
             loading.cancel.cancel();
+            self.loader.clear();
         }
         self.slow.clear();
+        self.begun.clear();
+    }
+
+    /// The window is about to have the folder in the preview watched, if there is one.
+    pub(crate) fn inside_is_watched(&mut self, path: &Path) {
+        if self.inside_watched.as_ref().is_none_or(|(watched, _)| watched != path) {
+            self.inside_watched = (!path.as_os_str().is_empty()).then(|| (path.to_owned(), true));
+        }
     }
 
     /// Forgets a load and a planned one. What is shown stays.
@@ -232,13 +258,18 @@ impl Image {
 }
 
 impl Scout {
-    fn is_shown(&self, path: &Path) -> bool {
-        !matches!(self.preview.shown, Shown::Nothing | Shown::Waiting { .. }) && self.preview.entry.path == path
+    fn is_shown(&self, entry: &FileEntry) -> bool {
+        let shown = match self.preview.shown {
+            Shown::Nothing | Shown::Waiting { .. } => false,
+            Shown::Folder => entry.is_dir,
+            _ => !entry.is_dir,
+        };
+        shown && self.preview.entry.path == entry.path
     }
 
     /// Whether the pane shows the file under the cursor, not the one before.
     fn preview_is_current(&self) -> bool {
-        self.show_preview && self.current.at_cursor().is_some_and(|e| self.is_shown(&e.path))
+        self.show_preview && self.current.at_cursor().is_some_and(|e| self.is_shown(e))
     }
 
     /// The cursor moved: what was loading isn't wanted any more, and the pane follows shortly.
@@ -247,7 +278,45 @@ impl Scout {
         if self.preview.loading.as_ref().is_some_and(|l| Some(l.path.as_path()) != under) {
             self.preview.cancel();
         }
+        if self.shelf.follows_cursor() && !self.shelf_is_current() {
+            self.shelf.stop();
+        }
         self.preview.follow.set(tx.clock() + DELAY, tx);
+    }
+
+    /// `Ctrl-r`: looks at what is shown again, also where the listing of the current folder stays the same.
+    pub(crate) fn reload_preview(&mut self, tx: &mut Tx) {
+        if !self.inside.path.as_os_str().is_empty() {
+            self.list(Slot::Inside);
+        }
+        self.shelf.forget();
+        self.update_preview(true, tx);
+    }
+
+    /// Nobody sees it, so it needs no memory, no watches and no more work.
+    pub(crate) fn let_go_of_hidden_preview(&mut self) {
+        if self.show_preview {
+            return;
+        }
+        self.preview.stop();
+        self.preview.recheck.clear();
+        self.preview.resized.clear();
+        if !matches!(self.preview.shown, Shown::Nothing) {
+            self.replace_shown(Shown::Nothing, FileEntry::default(), None);
+        }
+    }
+
+    /// The first report about a watched folder only says that the watch began. What happened between listing the folder
+    /// and then shows in its times, which is quicker than listing it twice. False for later reports.
+    pub(crate) fn watch_of_inside_began(&mut self, tx: &mut Tx) -> bool {
+        let Some((_, began @ true)) = &mut self.preview.inside_watched else { return false };
+        *began = false;
+        // Anything that loads now replaces the folder.
+        if matches!(self.preview.shown, Shown::Folder) && self.preview.loading.is_none() {
+            let entry = self.preview.entry.clone();
+            self.load_again(Some(entry), tx);
+        }
+        true
     }
 
     /// The current folder was listed: its files may have changed.
@@ -268,7 +337,15 @@ impl Scout {
             changed |= self.update_preview(true, tx);
         }
         if self.preview.resized.rings(now, tx) && self.preview_is_current() && self.preview.wants_larger_image() {
-            self.load_again(None);
+            self.load_again(None, tx);
+        }
+        if self.preview.begun.rings(now, tx)
+            && let Err(e) = self.preview.loader.hurry()
+        {
+            scout_core::logging::error(&format!("can't start loading a preview: {e}"));
+        }
+        if self.preview.rested.rings(now, tx) {
+            self.watch();
         }
         if self.preview.slow.rings(now, tx) {
             changed |= self.show_waiting();
@@ -279,16 +356,19 @@ impl Scout {
 
     /// Makes the pane and the shelf show what is under the cursor. `again` looks whether a file already shown changed.
     pub(crate) fn update_preview(&mut self, again: bool, tx: &mut Tx) -> bool {
-        let shelf = self.update_properties();
+        let shelf = self.update_properties(tx);
         if !self.show_preview {
-            self.preview.cancel();
+            self.let_go_of_hidden_preview();
             return shelf;
         }
         let Some(entry) = self.current.at_cursor().cloned() else {
-            if !self.current.loaded || matches!(self.preview.shown, Shown::Nothing) {
+            if !self.current.loaded {
                 return shelf;
             }
             self.preview.stop();
+            if matches!(self.preview.shown, Shown::Nothing) {
+                return shelf;
+            }
             self.replace_shown(Shown::Nothing, FileEntry::default(), None);
             return true;
         };
@@ -299,30 +379,29 @@ impl Scout {
             return shelf;
         }
         if self.preview.size[0] <= 0.0 && !entry.is_dir {
-            // Images are loaded for the pane's size, known once a frame has been laid out.
-            self.preview.follow.set(tx.clock() + DELAY, tx);
-        } else if !self.is_shown(&entry.path) {
-            self.load(entry, 1, None, None);
+            // Images are loaded for the pane's size. `pane_resized` goes on once it has one.
+        } else if !self.is_shown(&entry) {
+            self.load(entry, 1, None, None, tx);
             self.preview.slow.set(tx.clock() + SLOW, tx);
-        } else if again && !matches!(self.preview.shown, Shown::Folder) {
-            self.load_again(Some(entry));
+        } else if again && !entry.is_dir {
+            self.load_again(Some(entry), tx);
         }
         shelf
     }
 
     /// Loads the file shown once more: for a larger pane, or, given its listed entry, in case it changed.
-    fn load_again(&mut self, listed: Option<FileEntry>) {
+    fn load_again(&mut self, listed: Option<FileEntry>, tx: &mut Tx) {
         let pdf = self.preview.pdf();
         let page = pdf.map_or(1, |pdf| pdf.page);
         let known = (self.preview.entry.clone(), self.preview.stamp);
         match listed {
-            Some(entry) => self.load(entry, page, None, Some(known)),
-            None => self.load(known.0, page, pdf.and_then(|pdf| pdf.pages), None),
+            Some(entry) => self.load(entry, page, None, Some(known), tx),
+            None => self.load(known.0, page, pdf.and_then(|pdf| pdf.pages), None, tx),
         }
     }
 
     /// `known` is what the file was when last loaded: if it still is, nothing happens.
-    fn load(&mut self, entry: FileEntry, page: u32, pages: Option<u32>, known: Option<(FileEntry, Option<Stamp>)>) {
+    fn load(&mut self, entry: FileEntry, page: u32, pages: Option<u32>, known: Option<(FileEntry, Option<Stamp>)>, tx: &mut Tx) {
         self.preview.cancel();
         self.preview.last_id += 1;
         let (id, cancel) = (self.preview.last_id, Cancel::default());
@@ -337,13 +416,8 @@ impl Scout {
             family: self.look.family,
             cancel,
         };
-        let handle = self.handle.clone();
-        let spawned = rune::task::spawn("load-preview", move || {
-            job.run(&mut |loaded, last| {
-                handle.update_if(move |s, tx| s.preview_loaded(id, loaded, last, tx));
-            });
-        });
-        if let Err(e) = spawned {
+        self.preview.begun.set(tx.clock() + SLOW, tx);
+        if let Err(e) = self.preview.loader.send((id, job)) {
             self.preview.loading = None;
             scout_core::logging::error(&format!("can't start loading a preview: {e}"));
         }
@@ -356,31 +430,37 @@ impl Scout {
             return moved;
         }
         self.preview.slow.clear();
+        self.preview.begun.clear();
         if last {
             self.preview.loading = None;
         }
         tx.instant();
         match loaded {
             Loaded::Unchanged => return moved,
-            Loaded::Folder(entry, listed) => {
+            Loaded::Folder(entry, stamp, listed) => {
                 let options = self.options;
-                self.replace_shown(Shown::Folder, entry, None);
+                let same = self.is_shown(&entry);
+                self.replace_shown(Shown::Folder, entry, stamp);
                 let path = self.preview.entry.path.clone();
                 self.inside.open(&path);
                 self.inside.fill(listed, options);
-                self.watch();
-                self.inside.viewport.height.set(self.preview.size[1]);
-                self.inside.viewport.offset.set(0.0);
-                tx.scroll_to_instant(ui::columns::key(Slot::Inside), 0.0, 0.0);
+                // Listings asked for before are of another folder, or older.
+                self.inside.listed = self.inside.asked;
+                self.preview.rested.set(tx.clock() + RESTED, tx);
+                if !same {
+                    self.inside.viewport.height.set(self.preview.size[1]);
+                    self.inside.viewport.offset.set(0.0);
+                    tx.scroll_to_instant(ui::columns::key(Slot::Inside), 0.0, 0.0);
+                }
                 self.place_cursor(Slot::Inside, tx);
             }
             Loaded::File(entry, stamp, preview) => {
-                let same = self.is_shown(&entry.path);
+                let same = self.is_shown(&entry);
                 let old = std::mem::replace(&mut self.preview.shown, Shown::Nothing);
                 let old = if same { old } else { Shown::Nothing };
                 let shown = self.shown(preview, old);
                 self.replace_shown(shown, entry, stamp);
-                self.turn_back();
+                self.turn_back(tx);
             }
         }
         true
@@ -415,7 +495,10 @@ impl Scout {
         self.preview.stamp = stamp;
         if !folder && !self.inside.path.as_os_str().is_empty() {
             self.inside.close();
-            self.watch();
+            self.preview.rested.clear();
+            if self.preview.inside_watched.is_some() {
+                self.watch();
+            }
         }
     }
 
@@ -450,6 +533,9 @@ impl Scout {
             return;
         }
         tx.instant();
+        if self.preview.size[0] <= 0.0 && size[0] > 0.0 {
+            self.preview.follow.set(tx.clock(), tx);
+        }
         self.preview.size = size;
         self.preview.scale = scale;
         if self.preview.wants_larger_image() {
@@ -475,13 +561,13 @@ impl Scout {
                 let (x, y) = text.scrolled(0.0, by as f32 * STEP, &self.look);
                 tx.scroll_to_instant(text.key(), x, y);
             }
-            Shown::Image(_) => self.turn_page(by),
+            Shown::Image(_) => self.turn_page(by, tx),
             Shown::Nothing | Shown::Waiting { .. } | Shown::Info { .. } => {}
         }
     }
 
     /// Stops at the first and last page. Pages turned past before they were drawn are skipped.
-    fn turn_page(&mut self, by: i64) {
+    fn turn_page(&mut self, by: i64, tx: &mut Tx) {
         let Some(Pdf { page, pages: Some(pages) }) = self.preview.pdf() else { return };
         let to = i64::from(page).saturating_add(by).clamp(1, i64::from(pages)) as u32;
         if to == page {
@@ -492,15 +578,15 @@ impl Scout {
             image.pdf = Some(Pdf { page: to, pages: Some(pages) });
             image.caption = format!("{} · page {to} of {pages}", caption(&entry));
         }
-        self.load(entry, to, Some(pages), None);
+        self.load(entry, to, Some(pages), None, tx);
     }
 
     /// A PDF that changed on disk may have lost the page that was shown.
-    fn turn_back(&mut self) {
+    fn turn_back(&mut self, tx: &mut Tx) {
         if let Some(Pdf { page, pages: Some(pages) }) = self.preview.pdf()
             && page > pages
         {
-            self.turn_page(0);
+            self.turn_page(0, tx);
         }
     }
 
