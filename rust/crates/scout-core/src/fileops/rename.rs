@@ -90,7 +90,7 @@ pub(super) fn move_to_unique(run: &Run<'_>, from: &Place, folder: impl AsFd, int
 /// Renames every pair, also when they swap names or pass them on in a circle. Never replaces a path that isn't
 /// itself being renamed away. Returns the applied pairs and the problems. After a problem, everything is as before.
 pub fn rename_all(renames: &[(PathBuf, PathBuf)]) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
-    // Where the paths lead now. A folder can be named in several ways, and a symlink on the way can be renamed too.
+    // Where the paths lead, since a folder can be named in several ways.
     let real: Vec<(PathBuf, PathBuf)> =
         renames.iter().map(|(from, to)| (sys::resolved_entry(from), sys::resolved_entry(to))).collect();
     if let Err(problem) = check(renames, &real) {
@@ -131,6 +131,7 @@ fn check(renames: &[(PathBuf, PathBuf)], real: &[(PathBuf, PathBuf)]) -> std::re
     let sources: HashSet<&Path> = real.iter().map(|(from, _)| from.as_path()).collect();
     let moving = renames.iter().zip(real).filter(|(_, (from, to))| from != to);
     let moving: HashMap<&Path, &Path> = moving.map(|((from, _), (real, _))| (real.as_path(), from.as_path())).collect();
+    let mut passed = HashSet::new();
     let mut targets = HashSet::new();
     let mut seen = HashSet::new();
     for ((from, to), (real, real_to)) in renames.iter().zip(real) {
@@ -144,9 +145,11 @@ fn check(renames: &[(PathBuf, PathBuf)], real: &[(PathBuf, PathBuf)]) -> std::re
             return Err(format!("{} already exists", base_name(to)));
         }
         // Paths through a folder stop working once it is renamed.
-        let around = |path: &Path| path.ancestors().skip(1).find_map(|folder| moving.get(folder));
+        let around = |path: &Path| path.ancestors().skip(1).find_map(|folder| moving.get(folder).copied());
         if real != real_to
-            && let Some(folder) = around(real).or_else(|| around(real_to))
+            && let Some(folder) = around(real)
+                .or_else(|| around(real_to))
+                .or_else(|| [from, to].into_iter().find_map(|path| renamed_on_the_way(path, &moving, &mut passed)))
         {
             return Err(format!("{} is inside {}, which is being renamed too", base_name(from), base_name(folder)));
         }
@@ -155,6 +158,26 @@ fn check(renames: &[(PathBuf, PathBuf)], real: &[(PathBuf, PathBuf)]) -> std::re
         }
     }
     Ok(())
+}
+
+/// The first of the `moving` entries that `path` leads through, symlinks and what they lead through included. Marks and
+/// undo would follow such a path to other files afterwards. `passed` holds the entries that are known to stay.
+fn renamed_on_the_way<'a>(path: &Path, moving: &HashMap<&Path, &'a Path>, passed: &mut HashSet<PathBuf>) -> Option<&'a Path> {
+    let mut left: Vec<PathBuf> = path.parent().map(Path::to_owned).into_iter().collect();
+    while let Some(folder) = left.pop() {
+        for above in folder.ancestors().filter(|above| above.file_name().is_some()) {
+            let entry = sys::resolved_entry(above);
+            if let Some(renamed) = moving.get(entry.as_path()) {
+                return Some(renamed);
+            }
+            if passed.insert(entry.clone())
+                && let Some((target, beside)) = std::fs::read_link(&entry).ok().zip(entry.parent())
+            {
+                left.push(beside.join(target));
+            }
+        }
+    }
+    None
 }
 
 /// Each rename waits until its new name is free. Only a circle needs a hidden name, and only one at a time, so

@@ -580,15 +580,17 @@ fn rename_all_handles_swaps_and_refuses_collisions() {
     assert_eq!(rename_all(&swap), (swap.to_vec(), vec![]));
     let back = [pair("alias/one.md", "alias/inner"), pair("alpha/inner", "alpha/one.md")];
     assert_eq!(rename_all(&back), (back.to_vec(), vec![]));
-    // Through a symlink that is renamed too, while another one takes its name.
+    // Through a symlink that is renamed too. Undo and the marks would follow it to another file.
     fs::create_dir(base.join("omega")).unwrap();
-    write(base.join("omega/one.md"), "not this");
     symlink(base.join("omega"), base.join("other")).unwrap();
-    let circle = [pair("alias", "old"), pair("other", "alias"), pair("alias/one.md", "alias/1.md")];
-    assert_eq!(rename_all(&circle), (circle.to_vec(), vec![]));
-    assert!(exists(base.join("alpha/1.md")) && !exists(base.join("alpha/one.md")));
-    assert_eq!((names(base.join("omega")), read(base.join("omega/one.md"))), (vec!["one.md".into()], "not this".into()));
-    assert_eq!(rename_all(&[pair("alias", "other"), pair("old", "alias"), pair("old/1.md", "old/one.md")]).1, [""; 0]);
+    symlink("./alias", base.join("far")).unwrap();
+    let through = |name: &str| format!("one.md is inside {name}, which is being renamed too");
+    refused(&[pair("alias", "old"), pair("other", "alias"), pair("alias/one.md", "alias/1.md")], &through("alias"));
+    refused(&[pair("far/one.md", "far/1.md"), pair("alias", "old")], &through("alias"));
+    refused(&[pair("alpha/one.md", "far/1.md"), pair("alias", "old")], &through("alias"));
+    let beside = [pair("far/one.md", "far/1.md"), pair("other", "old")];
+    assert_eq!(rename_all(&beside), (beside.to_vec(), vec![]));
+    assert_eq!(rename_all(&[pair("alpha/1.md", "alpha/one.md")]).1, [""; 0]);
     // Another way to say the same name.
     assert_eq!(rename_all(&[pair("alpha/one.md", "alias/one.md")]), (vec![], vec![]));
     let both = [pair("alpha/one.md", "alpha/1.md"), pair("alias", "alias2")];
