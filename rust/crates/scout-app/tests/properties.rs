@@ -116,9 +116,9 @@ fn sizes_never_come_from_other_targets_with_the_same_title() {
     for (name, size) in [("1", 10), ("2", 20), ("3", 300)] {
         fs::write(home.join(name), vec![0; size]).unwrap();
     }
-    // Enough to count that a size carried over stays on screen for some frames.
+    // Each folder has to be opened: enough to count that a size carried over stays on screen for some frames.
     for i in 0..8000 {
-        fs::write(home.join(format!("b/src/{i}")), "").unwrap();
+        fs::create_dir_all(home.join(format!("b/src/{i}/{i}/{i}"))).unwrap();
     }
     let mut w = Window::open(root, "home/a");
     w.press(Key::Enter, ALT);
