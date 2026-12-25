@@ -37,7 +37,10 @@ impl Scout {
         if target == self.current.path {
             if let Some(name) = select {
                 match self.current.row_of(name) {
-                    Some(row) if self.current.loaded => self.set_cursor(row as i64, tx),
+                    Some(row) if self.current.loaded => {
+                        self.wanted = None;
+                        self.set_cursor(row as i64, tx);
+                    }
                     _ => {
                         self.wanted = Some(name.into());
                         self.wanted_from = self.listings + 1;
@@ -56,7 +59,7 @@ impl Scout {
         }
         tx.instant();
         self.wanted = select.map(OsStr::to_owned);
-        self.wanted_from = 0;
+        self.wanted_from = self.listings + 1;
         self.last_row = 0;
         self.current.open(&target);
         self.listing_since = tx.clock();
@@ -64,7 +67,8 @@ impl Scout {
             Some(parent) => self.parent.open(parent),
             None => self.parent.close(),
         }
-        self.inside.close();
+        // What was previewed stays until this folder is listed.
+        self.preview.stop();
         self.list(Slot::Current);
         if !self.parent.path.as_os_str().is_empty() {
             self.list(Slot::Parent);
@@ -117,21 +121,21 @@ impl Scout {
         listed: Result<Vec<scout_core::entry::FileEntry>, String>,
         tx: &mut Tx,
     ) -> bool {
-        if self.folder(slot).path != path {
+        if self.folder(slot).path != path || number < self.folder(slot).listed {
             return false;
         }
         self.settle(tx);
-        if matches!(slot, Slot::Current) {
-            self.listed = self.listed.max(number);
-        }
+        self.folder(slot).listed = number;
         let options = self.options;
         let changed = self.folder(slot).fill(listed, options);
         // A name may be waiting to be selected even in a folder that stayed the same.
-        if !changed && self.wanted.is_none() {
+        let selects = matches!(slot, Slot::Current) && self.wanted.is_some();
+        if !changed && !selects {
             return false;
         }
         self.place_cursor(slot, tx);
         if matches!(slot, Slot::Current) {
+            self.preview_refreshed(tx);
             if let Some(line) = self.when_listed.take() {
                 self.run_line(line, None, tx);
             }
@@ -146,7 +150,8 @@ impl Scout {
         match slot {
             Slot::Current => {
                 let expected = self.wanted.as_deref().and_then(|name| self.current.row_of(name));
-                let wanted = if expected.is_some() || self.listed >= self.wanted_from { self.wanted.take() } else { None };
+                let wanted =
+                    if expected.is_some() || self.current.listed >= self.wanted_from { self.wanted.take() } else { None };
                 let want = wanted.or_else(|| self.last_selected.get(&self.current.path).cloned());
                 let row = want.as_deref().and_then(|name| self.current.row_of(name));
                 self.set_cursor(row.unwrap_or(self.last_row) as i64, tx);
@@ -204,20 +209,11 @@ impl Scout {
     fn cursor_moved(&mut self, tx: &mut Tx) {
         tx.instant();
         self.scroll_to_cursor(Slot::Current, tx);
-        let under = self.current.at_cursor().filter(|e| e.is_dir).map(|e| e.path.clone());
         if let Some(name) = self.current.name_at_cursor() {
             self.last_selected.insert(self.current.path.clone(), name);
             self.last_row = self.current.cursor;
         }
-        match under {
-            Some(folder) if folder != self.inside.path => {
-                self.inside.open(&folder);
-                self.list(Slot::Inside);
-                self.watch();
-            }
-            Some(_) => {}
-            None => self.inside.close(),
-        }
+        self.preview_follows(tx);
         self.count_matches();
     }
 
@@ -290,7 +286,7 @@ impl Scout {
 
     /// Opens the targets with their default apps, or goes into a single folder.
     pub(crate) fn open_targets(&mut self, tx: &mut Tx) {
-        let mut paths = self.targets();
+        let paths = self.targets();
         if let [only] = paths.as_slice()
             && only.is_dir()
             && !self.chooses_marks()
@@ -302,10 +298,7 @@ impl Scout {
         if self.in_chooser {
             return self.accept(true, tx);
         }
-        paths.retain(|p| !p.is_dir());
-        if !paths.is_empty() {
-            self.open_with_defaults(paths);
-        }
+        self.open_with_defaults(paths);
     }
 
     /// `~/...` for paths below home.
@@ -315,5 +308,43 @@ impl Scout {
             Ok(rest) => format!("~/{}", rest.display()),
             Err(_) => path.display().to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::Env;
+    use scout_core::entry::FileEntry;
+
+    use super::*;
+    use crate::window::{Places, SIZE, app};
+
+    #[test]
+    fn a_listing_started_earlier_changes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().join(name);
+        std::fs::write(at("old"), "").unwrap();
+        let old = FileEntry::stat(&at("old")).unwrap();
+        std::fs::rename(at("old"), at("new")).unwrap();
+        let new = FileEntry::stat(&at("new")).unwrap();
+        let places = Places {
+            home: root.path().into(),
+            here: root.path().into(),
+            downloads: root.path().into(),
+            config: None,
+            state: at("state/state.json"),
+            trash: at("trash"),
+            stylix: at("stylix/palette.json"),
+        };
+        let mut window = app(places, root.path()).headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
+        window.frame(0.016);
+        window.update(|s, tx| {
+            let folder = s.current.path.clone();
+            let late = s.listings + 1;
+            s.listings += 2;
+            assert!(s.take_listing(late + 1, Slot::Current, &folder, Ok(vec![new]), tx));
+            assert!(!s.take_listing(late, Slot::Current, &folder, Ok(vec![old]), tx));
+            assert_eq!(s.current.name_at_cursor().unwrap(), "new");
+        });
     }
 }

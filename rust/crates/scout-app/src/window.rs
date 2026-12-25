@@ -21,7 +21,9 @@ use crate::folder::Folder;
 use crate::look::Look;
 use crate::overlays::Overlays;
 use crate::palette::Work;
+use crate::preview::Pane;
 use crate::prompt::Prompt;
+use crate::properties::Shelf;
 use crate::search::Search;
 use crate::service::Ticket;
 use crate::status::Message;
@@ -75,9 +77,8 @@ pub struct Scout {
     pub(crate) wanted: Option<OsString>,
     /// The listing that has to know it. Earlier ones may have started before the file was there.
     pub(crate) wanted_from: u64,
-    /// The number of the last listing started, and of the last one that arrived for the current folder.
+    /// The number of the last listing started.
     pub(crate) listings: u64,
-    pub(crate) listed: u64,
     pub(crate) last_row: usize,
     /// Cursor moves not applied yet, so that a burst of held keys redraws once.
     pub(crate) pending_moves: i64,
@@ -94,6 +95,10 @@ pub struct Scout {
     /// The keys that ran the current command, for the log.
     pub(crate) trigger: String,
     pub message: Option<Message>,
+
+    // The preview pane and the properties shelf.
+    pub preview: Pane,
+    pub shelf: Shelf,
 
     // Which-key, tasks, the key map and the failure card.
     pub overlays: Overlays,
@@ -195,7 +200,6 @@ impl Scout {
             wanted: None,
             wanted_from: 0,
             listings: 0,
-            listed: 0,
             last_row: 0,
             pending_moves: 0,
             typed_ahead: Vec::new(),
@@ -206,6 +210,8 @@ impl Scout {
             loading_config: false,
             trigger: String::new(),
             message: None,
+            preview: Pane::new(handle.clone()),
+            shelf: Shelf::default(),
             overlays: Overlays::with_tasks(task_hooks()),
             files: Files::default(),
             undo_stack,
@@ -237,8 +243,9 @@ impl Scout {
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let overlays = self.poll_overlays(now, tx);
         let moved = self.settle(tx);
-        let released = self.release_held_keys(now, tx);
-        self.expire_message(now) | moved | overlays | released
+        let released = self.release_held_keys(now, tx) | self.poll_keys(now, tx);
+        let previewed = self.poll_preview(now, tx) | self.poll_properties();
+        self.expire_message(now) | moved | overlays | released | previewed
     }
 
     pub(crate) fn watch(&self) {
@@ -267,7 +274,7 @@ impl Scout {
         self.dialog_closed();
     }
 
-    /// Every folder on screen is listed and nothing waits to be applied.
+    /// Every folder on screen is listed, the preview is of the file under the cursor, and nothing waits to be applied.
     pub fn is_idle(&self) -> bool {
         let ready = |f: &Folder| f.path.as_os_str().is_empty() || f.loaded;
         ready(&self.parent)
@@ -276,5 +283,6 @@ impl Scout {
             && self.pending_moves == 0
             && self.work.is_done()
             && self.files.is_idle()
+            && self.preview.is_idle()
     }
 }

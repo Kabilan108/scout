@@ -173,8 +173,11 @@ fn escape_clears_marks_and_filters_first() {
 
 #[test]
 fn every_way_to_close_answers_once() {
-    let ways: [(&str, fn(&mut Window)); 5] = [
-        ("the window manager", |w| drop(w.rt.request_close())),
+    type Way = (&'static str, fn(&mut Window));
+    let ways: [Way; 5] = [
+        ("the window manager", |w| {
+            w.rt.request_close();
+        }),
         ("q", |w| {
             w.keys("q");
             assert_eq!(w.rt.take_shell_request(), Some(Shell::Close));

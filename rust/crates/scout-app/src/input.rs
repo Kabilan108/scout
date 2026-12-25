@@ -1,6 +1,6 @@
 //! Keys. Qt source: keyPressEvent, handleEscape and runFromKeys in mainwindow.cpp.
 
-use rune::{Key as RuneKey, KeyEvent, Tx};
+use rune::{Key as RuneKey, KeyEvent, Tx, WakeKey};
 use scout_core::clipboard::ClipboardFiles;
 use scout_core::keymap::{self, Key, KeyPress, KeyResult};
 
@@ -10,6 +10,7 @@ use crate::window::Scout;
 /// Keys typed right after changing folders wait for the listing, so that they act on the right file.
 /// After this many seconds they run anyway, to get away from a folder that never answers.
 pub(crate) const PATIENCE: f64 = 1.0;
+const WAITED: WakeKey = WakeKey::new(3);
 
 /// The key binding token for a key event, such as "j", "<C-d>" or "<S-Tab>".
 pub fn token(event: &KeyEvent) -> Option<String> {
@@ -82,6 +83,7 @@ impl Scout {
     pub(crate) fn window_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if self.keys_wait(tx.clock()) {
             self.typed_ahead.push(event.clone());
+            tx.wake_at_key(WAITED, self.keys_wait_until());
             return true;
         }
         self.overlays.running_together = !self.typed_ahead.is_empty();
@@ -92,7 +94,21 @@ impl Scout {
     }
 
     pub(crate) fn keys_wait(&self, now: f64) -> bool {
-        self.files.is_reading(now) || !self.current.loaded && now - self.listing_since < PATIENCE
+        now < self.keys_wait_until()
+    }
+
+    fn keys_wait_until(&self) -> f64 {
+        let listing = (!self.current.loaded).then_some(self.listing_since);
+        listing.into_iter().chain(self.files.reading_since()).fold(f64::NEG_INFINITY, f64::max) + PATIENCE
+    }
+
+    /// Runs the keys that have waited long enough. True if there were any.
+    pub(crate) fn poll_keys(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let late = self.prompt.is_none() && !self.typed_ahead.is_empty() && !self.keys_wait(now);
+        if late {
+            self.replay_keys(tx);
+        }
+        late
     }
 
     /// Runs the keys that waited for the listing. One that changes folders makes the rest wait again.
@@ -105,7 +121,7 @@ impl Scout {
             } else if !self.dialog_key(&event, tx) {
                 self.handle_key(&event, tx);
             }
-            if (!self.current.loaded || self.files.is_reading(tx.clock())) && self.prompt.is_none() && !self.naming() {
+            if self.keys_wait(tx.clock()) && self.prompt.is_none() && !self.naming() {
                 break;
             }
         }
@@ -199,6 +215,8 @@ impl Scout {
         } else if !self.files.register.paths.is_empty() {
             self.files.register = ClipboardFiles::default();
             self.info("clipboard selection dropped", tx);
+        } else if self.shelf.is_open() {
+            self.toggle_properties(tx);
         } else {
             return false;
         }

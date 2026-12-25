@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rustix::io::Result;
@@ -34,6 +34,12 @@ pub(super) struct Move {
     pub parents: Vec<PathBuf>,
 }
 
+impl Move {
+    fn target(&self) -> PathBuf {
+        self.into.join(self.exact.as_ref().unwrap_or(&self.from.name))
+    }
+}
+
 /// Copied, but not in place yet.
 #[derive(Default)]
 pub(super) struct Waiting {
@@ -42,26 +48,31 @@ pub(super) struct Waiting {
 }
 
 impl Waiting {
-    /// Whether anything waiting could make a difference to a move from `source` to `target`.
-    fn touches(&self, next: &Move) -> bool {
-        let target = |m: &Move| m.into.join(m.exact.as_ref().unwrap_or(&m.from.name));
-        let next = [next.source.clone(), target(next)];
-        self.moves.iter().any(|(m, _)| {
-            let waiting = [m.source.clone(), target(m)];
-            waiting.iter().any(|a| next.iter().any(|b| a.starts_with(b) || b.starts_with(a)))
-        })
+    /// Whether the next item may be copied before these are in place. It may if it can't have anything to do with
+    /// them: it comes from the same folder as they do and goes to the same one, under another name.
+    pub fn goes_with(&self, source: &Path, target: &Path) -> bool {
+        let Some((first, _)) = self.moves.first() else { return true };
+        let same_name = |a: &Path, b: &Path| lowercase_name(a) == lowercase_name(b);
+        self.moves.len() < AT_ONCE
+            && self.since.is_some_and(|since| since.elapsed() < LONGEST_WAIT)
+            && source.parent() == first.source.parent()
+            && target.parent() == Some(&first.into)
+            && !self.moves.iter().any(|(m, _)| same_name(source, &m.source) || same_name(target, &m.target()))
     }
 
-    fn is_full(&self) -> bool {
-        self.moves.len() >= AT_ONCE || self.since.is_some_and(|since| since.elapsed() >= LONGEST_WAIT)
+    pub fn len(&self) -> usize {
+        self.moves.len()
     }
 }
 
+/// Some file systems ignore case.
+fn lowercase_name(path: &Path) -> Option<String> {
+    path.file_name().map(|name| name.to_string_lossy().to_lowercase())
+}
+
 impl Run<'_> {
+    /// Copies the item, and leaves the rest to [`Self::finish_moves`].
     pub fn move_across(&self, next: Move) {
-        if self.waiting.borrow().touches(&next) {
-            self.finish_moves();
-        }
         let bytes = measure(self, &next.from);
         self.update(|p| p.total_bytes += bytes);
         let name = next.exact.as_ref().unwrap_or(&next.from.name);
@@ -69,11 +80,6 @@ impl Run<'_> {
         let mut waiting = self.waiting.borrow_mut();
         waiting.since.get_or_insert_with(Instant::now);
         waiting.moves.push((next, staged));
-        let full = waiting.is_full();
-        drop(waiting);
-        if full {
-            self.finish_moves();
-        }
     }
 
     /// Puts what is waiting in place and removes the sources. After cancelling, or when the disk reports an error,
@@ -84,11 +90,12 @@ impl Run<'_> {
             return;
         }
         let written = if self.cancelled() { Ok(()) } else { self.sync_all(moves.iter().map(|(_, staged)| staged)) };
-        if let Err(error) = written {
-            let problem = format!("not moved, because the copy could not be written to the disk: {}", os_message(&error.into()));
-            moves.iter().for_each(|(m, _)| self.error(&m.source, &problem));
-        }
         if written.is_err() || self.cancelled() {
+            if let Err(error) = written {
+                let problem =
+                    format!("not moved, because the copy could not be written to the disk: {}", os_message(&error.into()));
+                moves.iter().for_each(|(m, _)| self.failed(m, &problem));
+            }
             moves.iter().for_each(|(_, staged)| staged.discard(self));
             // Several may have been going to the same new folder.
             moves.iter().rev().for_each(|(m, _)| remove_empty(&m.parents));
@@ -100,7 +107,10 @@ impl Run<'_> {
         for (m, staged) in moves {
             match staged.place(self, &m.from, &m.into, m.exact.as_deref()) {
                 Some(to) => placed.push((m, staged, to)),
-                None => unused.push(m.parents),
+                None => {
+                    self.done();
+                    unused.push(m.parents);
+                }
             }
         }
         unused.iter().rev().for_each(|parents| remove_empty(parents));
@@ -109,12 +119,13 @@ impl Run<'_> {
         let written = self.sync_all(placed.iter().map(|(_, staged, _)| staged));
         for (m, staged, to) in placed {
             if let Err(error) = written {
-                let problem = format!(
-                    "copied, but the original was kept, because the copy could not be written to the disk: {}",
-                    os_message(&error.into())
-                );
-                self.error(&m.source, &problem);
                 self.update(|p| p.created.push(to));
+                let reason = format!("the copy could not be written to the disk: {}", os_message(&error.into()));
+                self.failed(&m, &format!("copied, but the original was kept, because {reason}"));
+                continue;
+            }
+            if !staged.is_at(&to) {
+                self.failed(&m, "copied, but the original was kept, because the copy was moved or deleted meanwhile");
                 continue;
             }
             let removed = remove(self, &m.from, Which::Copied(&staged.copied));
@@ -126,7 +137,13 @@ impl Run<'_> {
                 let _ = std::fs::remove_file(info);
             }
             self.moved(&m.source, to);
+            self.done();
         }
+    }
+
+    fn failed(&self, m: &Move, problem: &str) {
+        self.error(&m.source, problem);
+        self.done();
     }
 
     /// Once for each file system, through the copy that was begun first. A sync only reports what has failed since

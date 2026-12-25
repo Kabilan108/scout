@@ -286,6 +286,7 @@ fn show_in_folder_selects_and_marks() {
     desktop.show("ShowItemProperties", &["c.md"]);
     let (properties, _) = desktop.window();
     assert_eq!(properties.under_cursor(), "c.md");
+    assert!(properties.rt.state.shelf.is_open() && !one.rt.state.shelf.is_open());
 }
 
 #[test]

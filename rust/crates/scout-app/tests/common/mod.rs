@@ -49,6 +49,11 @@ impl Window {
         window
     }
 
+    /// The next start of the program on the same files.
+    pub fn reopened(self, start: &str) -> Self {
+        Self::open(self.root, start)
+    }
+
     pub fn path(&self, below: &str) -> PathBuf {
         self.root.path().join(below)
     }
@@ -80,6 +85,25 @@ impl Window {
 
     pub fn press(&mut self, key: Key, mods: Mods) {
         self.rt.key(KeyEvent { key, mods });
+        self.settle();
+    }
+
+    /// Draws until it is so.
+    pub fn wait_for(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done(self) {
+            assert!(Instant::now() < deadline, "never happened: {what}");
+            std::thread::sleep(Duration::from_millis(2));
+            self.frame();
+        }
+    }
+
+    /// Goes to a file as the palette's `cd` does.
+    pub fn go(&mut self, below: &str) {
+        let path = self.path(below);
+        self.rt.update(move |s, tx| {
+            s.cd(&path, None, true, tx);
+        });
         self.settle();
     }
 

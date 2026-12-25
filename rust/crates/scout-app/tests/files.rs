@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use common::{Window, root};
-use rune::clipboard::{MemoryClipboard, memory};
+use rune::clipboard::{ClipboardReadKind, MemoryClipboard, memory};
 use rune::{ClipboardOffer, Key, Mods};
 use scout_core::clipboard::{ClipboardFiles, GNOME_COPIED};
 use scout_core::fileops::{TaskState, trash_info_path};
@@ -95,7 +95,8 @@ fn a_cut_is_pasted_once() {
     w.keys("Gddkklpp");
     assert_eq!(text(w.path("home/beta/zebra")), "z");
     assert!(!status(&w).contains(&"1 cut".into()));
-    assert!(clipboard.content().is_none_or(|c| c.is_empty()), "the clipboard still offers the moved file");
+    let offered = clipboard.content().unwrap();
+    assert_eq!((offered.files(), offered.custom_type(GNOME_COPIED)), (&[][..], None), "the moved file is still offered");
     w.keys("pp");
     assert_eq!(w.message(), "nothing to paste");
     assert_eq!(w.names(), ["zebra"]);
@@ -276,9 +277,8 @@ fn quitting_asks_while_something_runs() {
         w.rt.key(rune::KeyEvent { key: Key::Text("p".into()), mods: Mods::NONE });
     }
     w.until("the copy runs", |w| w.rt.state.files.running().next().is_some());
-    w.rt.update(|s, tx| {
-        s.run_line("quit", None, tx);
-    });
+    w.rt.key(rune::KeyEvent { key: Key::Text("q".into()), mods: Mods::NONE });
+    w.frame();
     assert_eq!(w.message(), "1 task still running; quit again to cancel them");
     assert!(status(&w).iter().any(|s| s.starts_with("1 task ")), "{:?}", status(&w));
     w.rt.update(|s, tx| s.on_close(tx));
@@ -292,4 +292,117 @@ fn a_count_marks_that_many() {
     w.keys("3");
     w.press(Key::Text(" ".into()), Mods::NONE);
     assert_eq!((w.rt.state.marks.len(), w.under_cursor()), (3, "zebra".into()));
+}
+
+/// Answers what the window reads from the clipboard, until it stops asking. Returns the formats read.
+fn answer(w: &mut Window, mut give: impl FnMut(&str) -> Option<Vec<u8>>, offered: &[&str]) -> Vec<String> {
+    let mut read = Vec::new();
+    for _ in 0..40 {
+        for request in w.rt.take_clipboard_read_requests() {
+            match request.kind {
+                ClipboardReadKind::Formats => {
+                    w.rt.complete_clipboard_formats(request.id, offered.iter().map(|&f| f.into()).collect());
+                }
+                ClipboardReadKind::Format { mime } => {
+                    w.rt.complete_clipboard_format_read(request.id, give(&mime));
+                    read.push(mime);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        w.frame();
+    }
+    read
+}
+
+/// A window whose clipboard answers only through [`answer`].
+fn without_clipboard(start: &str) -> Window {
+    open(start).0.reopened(start)
+}
+
+fn press(w: &mut Window, keys: &str) {
+    for c in keys.chars() {
+        w.rt.key(rune::KeyEvent { key: Key::Text(c.into()), mods: Mods::NONE });
+    }
+    w.frame();
+}
+
+/// One program's list of files and another's word that they were cut would move a file nobody cut.
+#[test]
+fn a_clipboard_that_changes_while_it_is_read_is_read_again() {
+    let mut w = without_clipboard("home/beta");
+    let list = |file: &str| Some(format!("{}\r\n", scout_core::clipboard::file_url(&w.path(file))).into_bytes());
+    let (copied, cut) = (list("home/notes.md"), list("home/zebra"));
+    let mut asked = 0;
+    press(&mut w, "pp");
+    let give = |format: &str| {
+        asked += 1;
+        match format {
+            "text/uri-list" if asked == 1 => copied.clone(),
+            "text/uri-list" => cut.clone(),
+            "application/x-kde-cutselection" => Some(b"1".to_vec()),
+            _ => None,
+        }
+    };
+    let read = answer(&mut w, give, &["text/plain", "application/x-kde-cutselection", "text/uri-list"]);
+    w.settle();
+    assert!(w.path("home/notes.md").exists() && !w.path("home/beta/notes.md").exists());
+    assert_eq!(text(w.path("home/beta/zebra")), "z");
+    assert!(!read.contains(&"text/plain".into()), "nothing is read in vain: {read:?}");
+}
+
+/// The answer to a paste that took too long is not for the files cut since.
+#[test]
+fn a_late_or_useless_clipboard_never_pastes_something_else() {
+    let mut w = without_clipboard("home/beta");
+    press(&mut w, "pp");
+    let late = w.rt.take_clipboard_read_requests().remove(0);
+    w.wait(1.2);
+    w.rt.update(|s, tx| {
+        s.cd("../zebra".as_ref(), None, true, tx);
+    });
+    w.until("home shows", |w| w.rt.state.current.loaded && w.under_cursor() == "zebra");
+    press(&mut w, "dd");
+    w.rt.complete_clipboard_formats(late.id, Vec::new());
+    for _ in 0..10 {
+        w.frame();
+    }
+    assert_eq!(w.message(), "nothing to paste");
+    press(&mut w, "pp");
+    answer(&mut w, |_| Some(b"hello".to_vec()), &["text/plain"]);
+    assert_eq!(w.message(), "nothing to paste");
+    assert!(w.path("home/zebra").exists() && !w.path("home/beta/zebra").exists());
+}
+
+/// As when the program that copied hangs.
+#[test]
+fn keys_dont_wait_for_ever_for_the_clipboard() {
+    let mut w = without_clipboard("home");
+    press(&mut w, "ppj");
+    assert_eq!(w.under_cursor(), "alpha");
+    w.wait(1.2);
+    assert_eq!(w.under_cursor(), "beta");
+}
+
+#[test]
+fn a_rename_stays_in_the_file_s_own_folder() {
+    let (mut w, _clipboard) = open("home/alpha/one.txt");
+    w.keys("r");
+    w.run("cd ~/beta");
+    w.keys("moved");
+    enter(&mut w);
+    assert_eq!(text(w.path("home/alpha/moved.txt")), "1");
+    w.run("cd ~/alpha/moved.txt");
+    fs::write(w.path("home/alpha/other"), "").unwrap();
+    w.until("the new file shows", |w| w.names().len() == 4);
+    w.run("rename ../other");
+    assert_eq!(text(w.path("home/other")), "1");
+    assert_ne!(w.under_cursor(), "other", "the one here is another file");
+}
+
+#[test]
+fn commands_that_need_more_ask_for_it() {
+    let (mut w, _clipboard) = open("home");
+    w.run("mkdir");
+    assert_eq!(w.typed(), "mkdir ");
 }

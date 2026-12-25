@@ -1,5 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io::Write;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -426,12 +427,11 @@ fn scaled_jpegs_match_whole_ones() {
         let data: Arc<[u8]> = data.into();
         for &side in sides {
             let scaled = jpeg::decode(&data, side, &none).unwrap_or_else(|| panic!("{name} at {side}"));
-            let whole = raster::rune_cancellable(&data, side, &none).expect("Rune decodes it");
+            let whole = raster_whole(&data, side);
             let (mean, most) = difference(&scaled.frames[0], &whole);
             assert!(mean < 2.0 && most < 40, "{name} at {side}: {mean:.2}, {most}");
         }
     }
-    assert!(jpeg::is_progressive(&read("progressive.jpg")) && !jpeg::is_progressive(&read("plain.jpg")));
     // Left to Rune.
     assert!(jpeg::decode(&read("cmyk.jpg"), 40, &none).is_none());
     let cmyk = picture(&fixture("cmyk.jpg"));
@@ -441,7 +441,7 @@ fn scaled_jpegs_match_whole_ones() {
 #[test]
 fn jpeg_xl_drawn_in_bands_matches_the_whole() {
     let none = Cancel::default();
-    for name in ["three.jxl", "turned.jxl", "adobe-rgb.jxl"] {
+    for name in ["three.jxl", "turned.jxl", "adobe-rgb.jxl", "boxed.jxl", "premultiplied.jxl"] {
         let data: Arc<[u8]> = fs::read(fixture(name)).expect("the fixture").into();
         for side in [30, 200] {
             let banded = raster::jxl_in_bands(&data, side, 32, &none).expect("decodes in bands");
@@ -507,10 +507,11 @@ fn long_animations_shrink_then_skip_frames() {
 fn decoding_stays_under_the_memory_limit() {
     let Some(file) = std::env::var_os("SCOUT_TEST_DECODE") else {
         let dir = folder();
-        for path in heavy_pictures(&dir) {
+        for (path, side) in heavy_pictures(&dir).into_iter().flat_map(|path| [(path.clone(), "small"), (path, "large")]) {
             let child = std::process::Command::new(std::env::current_exe().expect("this test"))
                 .args(["--ignored", "--exact", "--nocapture", "tests::decoding_stays_under_the_memory_limit"])
                 .env("SCOUT_TEST_DECODE", &path)
+                .env("SCOUT_TEST_PANE", side)
                 .output()
                 .expect("run this test on one file");
             let said = String::from_utf8_lossy(&child.stdout);
@@ -520,13 +521,15 @@ fn decoding_stays_under_the_memory_limit() {
         return;
     };
     let path = PathBuf::from(file);
-    let shown = matches!(show(&path), Preview::Image(_));
+    let large = std::env::var_os("SCOUT_TEST_PANE").is_some_and(|pane| pane == "large");
+    let pane = if large { PreviewOptions { width: 2560, height: 2560, font: None } } else { PANE };
+    let shown = matches!(load(&entry(&path), 1, None, &pane, &Cancel::default()), Some(Preview::Image(_)));
     assert_ne!(shown, path.starts_with(fixture("")), "only the photos are within the limits");
     let status = fs::read_to_string("/proc/self/status").expect("Linux");
     let peak = status.lines().find_map(|line| line.strip_prefix("VmHWM:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok());
     let peak = peak.expect("a peak") * 1024;
     let file = path.metadata().expect("the file").len();
-    println!("{} shown={shown}: {} MB, file {} MB", path.display(), peak >> 20, file >> 20);
+    println!("{} {} shown={shown}: {} MB, file {} MB", path.display(), pane.width, peak >> 20, file >> 20);
     // The program itself takes under 32 MB.
     assert!(peak < images::MOST_DECODED + file + (32 << 20), "{peak}");
 }
@@ -569,6 +572,210 @@ fn heavy_pictures(dir: &TempDir) -> Vec<PathBuf> {
     moving[6..10].copy_from_slice(&[0x70, 0x17, 0xA0, 0x0F]);
     found.push(write(dir, "moving.gif", moving));
     found
+}
+
+/// The decoders without the worker, which would hide a panic.
+fn decode_now(data: &[u8], format: images::Format, cancel: &Cancel) -> Option<images::Loaded> {
+    let fit = images::Fit::Pane(Target::new(600, 400));
+    images::decode_here(&data.into(), format, fit, None, images::stated_size(data), cancel, &mut |_| {})
+}
+
+#[test]
+fn files_cut_anywhere_end_in_time() {
+    const TIME: Duration = Duration::from_secs(20);
+    let names = [
+        "three.png",
+        "three.jpg",
+        "progressive.jpg",
+        "cmyk.jpg",
+        "lossless.jpg",
+        "three.webp",
+        "three-times.webp",
+        "three.bmp",
+        "three.jxl",
+        "turned.jxl",
+        "boxed.jxl",
+        "cmyk.jxl",
+        "premultiplied.jxl",
+        "adobe-rgb.jxl",
+        "huge.jxl",
+        "three.ppm",
+        "three.qoi",
+        "turned.tiff",
+        "two.ico",
+        "photo.heic",
+        "turned.avif",
+        "icon.svgz",
+        "names.tar.zst",
+        "names.7z",
+        "names.rar",
+        "piped.zip",
+    ];
+    let mut files: Vec<_> = names.map(|name| (name.to_owned(), fs::read(fixture(name)).expect("the fixture"))).into();
+    files.push(("moving.gif".into(), gif(&[(0, 1, 0, 1), (1, 2, 2, 2), (25, 3, 0, 3)], Some(0))));
+    let dir = folder();
+    std::thread::scope(|scope| {
+        for (name, whole) in &files {
+            let dir = &dir;
+            let cancel = Cancel::default();
+            let (sender, finished) = std::sync::mpsc::channel();
+            let inner = cancel.clone();
+            let name = name.clone();
+            scope.spawn({
+                let (name, whole) = (name.clone(), whole.clone());
+                move || {
+                    let step = (whole.len() / 40).max(1);
+                    for length in (0..whole.len()).step_by(step).chain(whole.len().saturating_sub(9)..whole.len()) {
+                        let cut = &whole[..length];
+                        // Dropped, so that the receiver sees how far this came.
+                        let _ = sender.send(length);
+                        let format = images::sniff(cut, "");
+                        if name.contains(".tar") || name.ends_with(".7z") || name.ends_with(".rar") || name.ends_with(".zip") {
+                            let path = write(dir, &name, cut);
+                            archive::list(&path, archive::Limits::default(), &inner);
+                        } else if let Some(format) = format {
+                            decode_now(cut, format, &inner);
+                            if format == images::Format::Jxl {
+                                raster::jxl_in_bands(cut, 600, 16, &inner);
+                            }
+                        }
+                    }
+                }
+            });
+            let mut last = 0;
+            loop {
+                match finished.recv_timeout(TIME) {
+                    Ok(length) => last = length,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        // Written past the test harness, which holds back what `eprintln` prints.
+                        let _ = writeln!(io::stderr(), "{name} cut to {last} bytes never ends");
+                        // The scope would wait for the stuck thread for ever.
+                        std::process::exit(101);
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn pictures_without_pixels_are_refused() {
+    let none = Cancel::default();
+    let mut empty_gif = gif(&[(9, 0, 0, 1), (9, 0, 0, 2)], Some(0));
+    empty_gif[6..8].fill(0);
+    let mut empty_png = fs::read(fixture("three.png")).expect("the fixture");
+    empty_png[16..20].fill(0);
+    let mut empty_bmp = fs::read(fixture("three.bmp")).expect("the fixture");
+    empty_bmp[18..22].fill(0);
+    let mut empty_tiff = fs::read(fixture("turned.tiff")).expect("the fixture");
+    let width = empty_tiff.windows(4).position(|w| w == [0, 1, 3, 0] || w == [0, 1, 4, 0]).expect("the width's tag");
+    empty_tiff[width + 8..width + 12].fill(0);
+    let tga = [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 24, 0x20, 1, 2, 3];
+    for (name, data, mime) in [
+        ("width.ppm", &b"P6 0 5 255\n"[..], ""),
+        ("height.ppm", b"P6 5 0 255\n", ""),
+        ("both.pgm", b"P5 0 0 255\n", ""),
+        ("no.gif", &empty_gif, ""),
+        ("no.png", &empty_png, ""),
+        ("no.bmp", &empty_bmp, ""),
+        ("no.tiff", &empty_tiff, ""),
+        ("no.tga", &tga, "image/x-tga"),
+        ("no.qoi", b"qoif\0\0\0\0\0\0\0\x08\x03\0\0\0\0\0\0\0\0\x01", ""),
+        ("no.hdr", b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 0 +X 0\n", ""),
+    ] {
+        let format = images::sniff(data, mime).unwrap_or_else(|| panic!("{name} is recognized"));
+        assert!(decode_now(data, format, &none).is_none(), "{name}");
+    }
+    assert!(shrink::Shrinker::new(0, 5, 600).is_none() && shrink::Shrinker::new(5, 0, 600).is_none());
+}
+
+/// A JPEG with another size written in its frame header.
+fn resized_jpeg(name: &str, width: u16, height: u16) -> Vec<u8> {
+    let mut data = fs::read(fixture(name)).expect("the fixture");
+    let frame = data.windows(2).position(|w| matches!(w, [0xFF, 0xC0 | 0xC2 | 0xC3])).expect("a frame header");
+    data[frame + 5..frame + 7].copy_from_slice(&height.to_be_bytes());
+    data[frame + 7..frame + 9].copy_from_slice(&width.to_be_bytes());
+    data
+}
+
+#[test]
+fn large_jpegs_count_what_they_take() {
+    let dir = folder();
+    let need = |name, width, height| jpeg::decoding_bytes(&resized_jpeg(name, width, height), 600);
+    let within = |need: Option<u64>| need.is_some_and(|need| need <= images::MOST_DECODED);
+    // Scaled while it is read, a photo takes little, until it is over 200 megapixels.
+    assert!(need("three.jpg", 16_000, 12_000).is_some_and(|need| need < 64 << 20));
+    assert_eq!(need("three.jpg", 65_000, 3_200), None);
+    let shown = show(&write(&dir, "wide.jpg", resized_jpeg("three.jpg", 65_000, 3_200)));
+    assert_eq!(card(&shown).1, "Unable to read image data");
+    assert!(jpeg::decode(&resized_jpeg("three.jpg", 65_000, 3_200), 600, &Cancel::default()).is_none());
+    // Held whole, as coefficients or as pixels.
+    for (name, fits, too_large) in
+        [("progressive.jpg", (8_000, 6_000), (12_000, 8_000)), ("lossless.jpg", (12_000, 8_000), (16_000, 11_000))]
+    {
+        assert!(within(need(name, fits.0, fits.1)), "{name}");
+        assert!(!within(need(name, too_large.0, too_large.1)), "{name}");
+    }
+    assert!(need("cmyk.jpg", 8_000, 6_000) > need("plain.jpg", 8_000, 6_000));
+    let lossless = picture(&fixture("lossless.jpg"));
+    assert_eq!(corners(&lossless.frames[0]), [RED, LIME, BLUE]);
+}
+
+#[test]
+fn a_cancelled_jpeg_is_not_decoded_again() {
+    let data = fs::read(fixture("plain.jpg")).expect("the fixture");
+    let cancel = Cancel::default();
+    let broken = &data[..30];
+    let mut asked = 0;
+    let mut decode = |cancel: &Cancel| {
+        jpeg::decode_or(broken, 600, cancel, || {
+            asked += 1;
+            None
+        })
+        .is_none()
+    };
+    assert!(decode(&cancel));
+    cancel.cancel();
+    assert!(decode(&cancel));
+    assert_eq!(asked, 1);
+}
+
+#[test]
+fn rows_shrink_as_a_whole_picture_does() {
+    let (width, height) = (301u32, 187u32);
+    let rgba: Vec<u8> = (0..width * height)
+        .flat_map(|i| {
+            let (x, y) = (i % width, i / width);
+            [(x * 255 / width) as u8, (y * 255 / height) as u8, ((x / 9 + y / 7) % 2 * 200) as u8, (55 + x * 200 / width) as u8]
+        })
+        .collect();
+    for side in [1, 7, 150, 151, 300, 301, 900] {
+        let mut shrinker = shrink::Shrinker::new(width, height, side).expect("it has pixels");
+        rgba.chunks_exact(width as usize * 4).for_each(|row| shrinker.push(row));
+        let (w, h, small) = shrinker.finish().expect("every row");
+        let whole = images::shrink(width, height, &rgba, side).expect("Rune shrinks it");
+        let (mean, most) = difference(&images::frame(w, h, small), &whole);
+        assert!(mean < 0.6 && most <= 3, "{side}: {mean:.2}, {most}");
+    }
+    let mut short = shrink::Shrinker::new(4, 4, 2).expect("it has pixels");
+    short.push(&[9; 16]);
+    assert!(short.finish().is_none());
+}
+
+#[test]
+fn jpeg_xl_bands_mix_inks_and_undo_premultiplied_alpha() {
+    let none = Cancel::default();
+    let bands = |name: &str| {
+        let data = fs::read(fixture(name)).expect("the fixture");
+        raster::jxl_in_bands(&data, 600, 7, &none).expect("decodes").frames.remove(0)
+    };
+    let inks = bands("cmyk.jxl");
+    assert_eq!(corners(&inks), [RED, LIME, BLUE]);
+    assert_eq!(pixel(&inks, 24, 16), [128, 128, 128, 255]);
+    let clear = bands("premultiplied.jxl");
+    let wanted = [[255, 0, 0, 0x80], LIME, [0, 0, 255, 0x40]];
+    assert!(corners(&clear).into_iter().zip(wanted).all(|(a, b)| near(a, b)), "{:?}", corners(&clear));
 }
 
 #[test]

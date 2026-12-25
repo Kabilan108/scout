@@ -6,7 +6,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{
-    FileType, Mode, OFlags, copy_file_range, fcntl_getfl, fcntl_setfl, futimens, mkdirat, openat, readlinkat, symlinkat,
+    CWD, FileType, Mode, OFlags, copy_file_range, fcntl_getfl, fcntl_setfl, futimens, mkdirat, openat, readlinkat, symlinkat,
 };
 use rustix::io::Errno;
 
@@ -148,6 +148,11 @@ impl Staged {
         }
     }
 
+    /// Whether the copy can be found there. The folder it was put into may have been moved away meanwhile.
+    pub fn is_at(&self, path: &Path) -> bool {
+        Stat::at(CWD, path).is_ok_and(|now| now.same_file(&self.made))
+    }
+
     pub fn has_file(&self) -> bool {
         self.staging.is_some()
     }
@@ -180,9 +185,13 @@ impl Visitor for Copier<'_> {
         self.run.working_on(path);
         self.run.step(Step::Copy, path);
         let copied = Stat::at(parent, name).map_err(|e| self.error(path, e)).and_then(|stat| match stat.kind {
+            _ if !self.is_own(&stat) && staging::is_live(parent, name, &stat) => {
+                self.run.error(path, STILL_COPYING);
+                Err(())
+            }
             FileType::Symlink => self.copy_symlink(parent, name, path).map(|stat| (stat, None)),
             FileType::Directory => {
-                self.copy_folder(parent, name, path, &stat).map(|(folder, stat, attributes)| (stat, Some((folder, attributes))))
+                self.copy_folder(parent, name, path).map(|(folder, stat, attributes)| (stat, Some((folder, attributes))))
             }
             FileType::RegularFile => self.copy_file(parent, name, path).map(|stat| (stat, None)),
             _ => {
@@ -246,6 +255,11 @@ impl Copier<'_> {
         }
     }
 
+    /// The destination can turn up below the source through a bind mount, or because it was moved there.
+    fn is_own(&self, stat: &Stat) -> bool {
+        self.claimed.is_some_and(|staged| stat.same_file(&staged))
+    }
+
     /// Keeps other jobs away from the top of the copy.
     fn protect(&mut self, made: &OwnedFd) -> rustix::io::Result<()> {
         if self.levels.is_empty() {
@@ -291,18 +305,14 @@ impl Copier<'_> {
         Ok(stat)
     }
 
-    fn copy_folder(
-        &mut self,
-        parent: BorrowedFd<'_>,
-        name: &OsStr,
-        path: &Path,
-        stat: &Stat,
-    ) -> Result<(OwnedFd, Stat, Attributes), ()> {
-        // Owner access lets entries be added, and removed again after a failure. The real mode comes last.
+    fn copy_folder(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Result<(OwnedFd, Stat, Attributes), ()> {
+        // Nobody else gets in before the access list is there, and the owner's rights let entries be added.
         let (folder, copy) = self.target(name);
-        mkdirat(folder, copy, stat.mode | Mode::RWXU).map_err(self.target_error(path))?;
+        mkdirat(folder, copy, Mode::RWXU).map_err(self.target_error(path))?;
         let made_stat = Stat::at(folder, copy).map_err(self.target_error(path))?;
-        let made = sys::open_folder(folder, copy);
+        self.run.step(Step::Made, path);
+        let made = sys::open_folder(folder, copy)
+            .and_then(|made| if Stat::of(&made)?.is_still(&made_stat) { Ok(made) } else { Err(Errno::STALE) });
         self.claim(made_stat);
         let made = made.map_err(self.target_error(path))?;
         self.protect(&made).map_err(self.target_error(path))?;
@@ -310,13 +320,8 @@ impl Copier<'_> {
         self.run.step(Step::Open, path);
         let opened = sys::open_folder(parent, name).and_then(|folder| Ok((Stat::of(&folder)?, folder)));
         let (stat, source) = opened.map_err(|e| self.error(path, e))?;
-        // The destination can turn up below the source through a bind mount, or be moved there by now.
-        if self.claimed.is_some_and(|staged| stat.same_file(&staged)) {
+        if self.is_own(&stat) {
             self.run.error(path, INSIDE_ITSELF);
-            return Err(());
-        }
-        if staging::is_live(&stat) || staging::is_locked(&source, name) {
-            self.run.error(path, STILL_COPYING);
             return Err(());
         }
         let attributes = Attributes::read(&source).map_err(|e| self.attributes_error(path, e))?;
@@ -331,16 +336,12 @@ impl Copier<'_> {
             self.run.error(path, UNSUPPORTED);
             return Err(());
         }
-        if staging::is_live(&stat) {
-            self.run.error(path, STILL_COPYING);
-            return Err(());
-        }
         let attributes = Attributes::read(&input).map_err(|e| self.attributes_error(path, e))?;
         // A copy belongs to whoever made it, and must not lend that user's rights to others.
         let mode = stat.mode - Mode::SUID - Mode::SGID;
         let (folder, copy) = self.target(name);
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-        let output = openat(folder, copy, flags, mode).map_err(self.target_error(path))?;
+        let output = openat(folder, copy, flags, Mode::RUSR | Mode::WUSR).map_err(self.target_error(path))?;
         let made = Stat::of(&output).map_err(self.target_error(path))?;
         self.claim(made);
         self.protect(&output).map_err(self.target_error(path))?;

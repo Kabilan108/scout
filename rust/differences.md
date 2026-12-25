@@ -36,7 +36,9 @@ Each needs Tony's approval before the switch.
   stops after 5 seconds, and the animation is what was reached by then.
 - Animations over 24 megapixels a frame show their first frame only.
 - An image shows the info card when it has over 200 megapixels, its file is over 256 MB, or decoding it would take over 512 MB
-  besides the file: about 57 megapixels for HEIC, 43 for AVIF, 74 for progressive JPEG. Qt's limit is 256 MB of pixels.
+  besides the file: over about 57 megapixels for HEIC, 43 for AVIF, 80 for a progressive JPEG with full color detail and 125 for a lossless one.
+  Qt's limit is 256 MB of pixels.
+- JPEG XL images in CMYK over about 7 megapixels have their inks mixed without their color profile.
 - pdftoppm, pdfinfo and ffmpegthumbnailer are stopped after 20 seconds. Qt waits for ever.
 - An archive listing stops after 10 seconds, or 8 GB unpacked to get past compressed contents, and says so in its last line.
 - TGA images show. Qt takes most of them for cursor files and fails.
@@ -50,6 +52,15 @@ Each needs Tony's approval before the switch.
   Agda, Stan, log files, SRT and VTT subtitles, email, vCard and iCalendar, Debian control and changelog files.
 - Scripts with no telling name or type are highlighted by their `#!` line, which Qt doesn't look at.
 - Icons for actions follow a photo's EXIF orientation.
+- A previewed file that is written to, replaced or changes its permissions is shown again. Qt keeps showing what it first
+  read until the cursor leaves. The place a text was scrolled to and a PDF's page stay.
+- While a preview loads, the last one stays, for 0.15 seconds at most. Then the file's caption shows, or "reading archive…".
+  Qt shows those at once.
+- An image that was cut down for a small pane is drawn again when the pane or the display's scale grows. Qt stretches it.
+- Highlighting uses the theme's own colors, moved to where they can be read: comments are darker than Qt's on light themes
+  and lighter on dark ones.
+- `J` and `K` do nothing until the preview of the file under the cursor is there. Qt scrolls the one before.
+- Byte counts in the properties are grouped with commas in every locale.
 - The which-key card shows its longest label whole. Qt measures the column a little too narrow and cuts it: "Go to the first entry (or line …".
 - scout.log: messages from libwayland itself (Qt's `captureWaylandLog`) aren't logged. Rune speaks Wayland without libwayland.
 - `scout --report` also redacts the home folder where Qt shows it: after a host in a URL (`file://localhost/home/you`), with encoded or doubled slashes, `.` or `..` in it, as `$HOME` or `~you`, and under its real path when `/home` is a symlink.
@@ -76,12 +87,15 @@ File operations (C1):
 - A move to another file system waits until the copies are on the disk before it removes the originals, and shows "writing to the
   disk…". If the disk reports an error, or the move is cancelled meanwhile, nothing is moved. The Qt build removes the originals at
   once, and a power cut or an unplugged disk can then lose the files.
-- Such a move handles up to 64 items, or 3 seconds' worth of them, together. Cancelling takes back the items that aren't done yet.
-- Two tasks that work on the same files take turns. The Qt build runs them together, and deleting a folder while something is being
-  moved into it can lose files for good. No task, in this process or another scout, touches a copy that is still being made: it says
-  "is still being copied".
+- Such a move handles items that go from one folder to one other together, up to 64 of them or 3 seconds' worth. Cancelling takes back
+  the ones that aren't done yet. An original also stays when the folder its copy went into has been moved away meanwhile.
+- Two tasks whose files could overlap take turns, in the order they were started, also when a mount or a symlink hides that they do.
+  The Qt build runs them together, and deleting a folder while something is being moved into it can lose files for good.
+- No task, in this process or another scout, touches a copy that is still being made: it says "is still being copied".
 - Copies have exactly the original's mode, except setuid and setgid on files. The Qt build applies the umask to files.
-- Copies keep the user's extended attributes and access lists where the file system has them. The Qt build drops them.
+- Copies keep the user's extended attributes and access lists. The Qt build drops them. Where the file system has no access lists, a
+  copy of a file with one is for its owner only, since the mode alone can't say whom the list kept out.
+- Nobody else can read a copy until it is finished. In the Qt build, it has the original's mode from the start.
 - Copying "/" is refused as copying a folder into itself, and linking to it as "Invalid argument". The Qt build links it as " (2)".
 
 Trash (C1). Where these differ, it is from Qt's library:
@@ -103,8 +117,8 @@ Bulk rename (C1):
   renames that worked.
 - Names are only hidden for a moment to break up a circle, such as two files that swap names, and one at a time. The Qt build hides
   all of them first, and leaves them so if it is killed.
-- Renaming a folder together with something inside it is refused, also when a symlink leads there. The Qt build can leave the inner
-  file under a hidden name.
+- Listing an entry twice is refused, and so is renaming a folder together with something inside it, also when a symlink leads there.
+  The Qt build can leave the inner file under a hidden name.
 - Names and edited lines that aren't UTF-8 are refused, where the Qt build puts U+FFFD into the new names. A line with a NUL is
   refused, where the Qt build cuts the name off there.
 - A byte order mark at the start is ignored as in the Qt build, unless the first name really starts with one.
@@ -115,6 +129,8 @@ The same as in the Qt build, and listed here because it can surprise (C1):
 
 - Hard links become separate copies, holes in sparse files are filled, and copied symlinks get new times.
 - Files can still change unnoticed in the instant between scout's last look and their removal, or through a memory mapping.
+- Two scout processes don't take turns. If one is deleting the folder that the other moves something into, just when the copies get
+  their final names, files can be lost. While the copies are being made, or when the folder is only moved or trashed, nothing is.
 - Trashing never copies. A file on a mount where the user can't create a trash stays where it is, with "could not move to trash".
 - Undo can't tell a file from one that replaced it within the same few milliseconds.
 - Names longer than 245 bytes can't be trashed.

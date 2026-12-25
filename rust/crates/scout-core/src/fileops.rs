@@ -197,18 +197,18 @@ impl Task {
         let progress = Progress { total_items: job.sources().len(), ..Progress::default() };
         let inner =
             Arc::new(Shared { id, job, cancel: Cancel::default(), progress: Mutex::new(progress), ended: Condvar::new() });
-        let mut turn = queue::Turn::queue(id, &inner.job);
+        let turn = queue::QUEUE.enter(id);
         let changed = Arc::new(changed);
         let work = {
             let (shared, changed) = (Arc::clone(&inner), Arc::clone(&changed));
             move || {
-                let mut panicked = false;
-                if turn.wait(&shared.job, &shared.cancel) {
-                    let run = Run::new(&shared, host, &*changed);
-                    panicked = catch_unwind(AssertUnwindSafe(|| run.job(&shared.job))).is_err();
-                }
+                let ended = catch_unwind(AssertUnwindSafe(|| {
+                    if turn.wait(|| queue::Claims::of(&shared.job)) {
+                        Run::new(&shared, host, &*changed).job(&shared.job);
+                    }
+                }));
                 drop(turn);
-                shared.end(panicked.then(|| "scout failed unexpectedly; see scout.log".to_owned()));
+                shared.end(ended.is_err().then(|| "scout failed unexpectedly; see scout.log".to_owned()));
                 changed();
             }
         };
@@ -285,7 +285,7 @@ impl Task {
     }
     pub fn cancel(&self) {
         self.inner.cancel.cancel();
-        queue::wake();
+        queue::QUEUE.cancel(self.inner.id);
     }
     /// Blocks until it ends, or returns `None` after `limit`. Quitting must not hang on a dead network mount.
     pub fn wait(&self, limit: Duration) -> Option<Progress> {
