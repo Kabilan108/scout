@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use common::{Window, root};
 use rune::{KeyEvent, Mods, Pixels, WheelEvent};
@@ -625,7 +626,12 @@ fn a_slow_preview_says_whose_it_is() {
         w.rt.update(move |s, tx| {
             s.cd(&path, None, true, tx);
         });
-        w.wait_for("the words in its place", |w| matches!(w.rt.state.preview.shown, Shown::Waiting { .. }));
+        // Each frame is longer than the pane keeps the old preview, so few of them have to be faster than the loading.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !matches!(w.rt.state.preview.shown, Shown::Waiting { .. }) {
+            assert!(Instant::now() < deadline, "never happened: the words in place of {name}");
+            w.rt.frame(0.2);
+        }
         w.frame();
         let shown = words(w);
         w.settle();
