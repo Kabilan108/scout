@@ -73,6 +73,21 @@
             export QT_PLUGIN_PATH="${pkgs.qt6.qtbase}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.qt6.qtwayland}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.qt6.qtsvg}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.qt6.qtimageformats}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.kdePackages.kimageformats}/${pkgs.qt6.qtbase.qtPluginPrefix}"
           '';
         };
+
+        # Builds, lints and tests the Rust version, with what its package sets for the tests.
+        rune = pkgs.mkShell {
+          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.scout-rune ];
+          packages = with pkgs; [
+            clippy
+            dbus
+            just
+            poppler-utils
+            rustfmt
+          ];
+          LD_LIBRARY_PATH = self.packages.${pkgs.stdenv.hostPlatform.system}.scout-rune.libraries;
+          SCOUT_MIME_DIR = "${pkgs.shared-mime-info}/share";
+          XDG_DATA_DIRS = "${pkgs.shared-mime-info}/share";
+        };
       });
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt);
