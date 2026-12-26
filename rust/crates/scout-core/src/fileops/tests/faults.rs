@@ -704,6 +704,8 @@ pub(super) enum Mount<'a> {
     Small,
     /// A file system without attributes and access lists.
     Bare,
+    /// The same folder, which stays writable while everything outside such folders becomes read-only.
+    OnlyWritable,
 }
 
 /// Runs one test again in a process of its own, with something mounted at each of these folders. False after saying
@@ -739,7 +741,7 @@ pub(super) fn child_root() -> Option<PathBuf> {
 }
 
 mod namespace {
-    use std::ffi::CString;
+    use std::ffi::{CStr, CString};
     use std::os::unix::process::CommandExt;
 
     use rustix::mount::MountFlags;
@@ -750,10 +752,13 @@ mod namespace {
     #[allow(unsafe_code)]
     pub fn mount_in_child(child: &mut Command, mounts: &[(Mount<'_>, &Path)]) {
         let c_path = |path: &Path| CString::new(path.as_os_str().as_bytes()).unwrap();
+        let writable: Vec<_> =
+            mounts.iter().filter(|(what, _)| matches!(what, Mount::OnlyWritable)).map(|(_, at)| c_path(at)).collect();
         let mounts: Vec<_> = mounts
             .iter()
             .map(|(what, at)| match what {
                 Mount::Again(from) => (c_path(from), None, c_path(at)),
+                Mount::OnlyWritable => (c_path(at), None, c_path(at)),
                 Mount::Small => (c"tmpfs".to_owned(), Some((c"tmpfs", c"size=1m")), c_path(at)),
                 Mount::Bare => (c"ramfs".to_owned(), Some((c"ramfs", c"")), c_path(at)),
             })
@@ -778,9 +783,27 @@ mod namespace {
                     }
                 }
             }
+            if !writable.is_empty() {
+                set_read_only(c"/", true)?;
+                writable.iter().try_for_each(|folder| set_read_only(folder, false))?;
+            }
             Ok(())
         };
         // SAFETY: the closure only makes system calls, on data that was prepared before the fork.
         unsafe { child.pre_exec(setup) };
+    }
+
+    /// For the mount at `top` and all below it.
+    #[allow(unsafe_code)]
+    fn set_read_only(top: &CStr, read_only: bool) -> std::io::Result<()> {
+        // SAFETY: the structure is plain numbers.
+        let mut change: libc::mount_attr = unsafe { std::mem::zeroed() };
+        *(if read_only { &mut change.attr_set } else { &mut change.attr_clr }) = libc::MOUNT_ATTR_RDONLY;
+        let flags = libc::AT_RECURSIVE;
+        // SAFETY: both pointers are good for the call, and the size is that of the structure.
+        let done = unsafe {
+            libc::syscall(libc::SYS_mount_setattr, libc::AT_FDCWD, top.as_ptr(), flags, &raw const change, size_of_val(&change))
+        };
+        if done == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
 }
