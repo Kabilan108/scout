@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicUsize;
 
 use landlock::{ABI, AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetStatus};
 
+use super::faults::{Mount, child_root, with_mounts};
 use super::*;
 use crate::undo::{SkipReason, UndoAction, UndoStack};
 
@@ -601,47 +602,101 @@ fn confine(folders: &[&Path]) -> bool {
     allowed.restrict_self().unwrap().ruleset == RulesetStatus::FullyEnforced
 }
 
+/// Under some kernels, Linux 7.3 for one, no confined thread can move anything to another folder when a Landlock domain
+/// around it says nothing about files. Nix puts one around every build.
+fn can_move_between_folders(folder: &Path) -> bool {
+    let [from, to] = ["from", "to"].map(|name| folder.join(name));
+    [&from, &to].into_iter().for_each(|folder| fs::create_dir(folder).unwrap());
+    fs::write(from.join("file"), "").unwrap();
+    let moved = fs::rename(from.join("file"), to.join("file"));
+    [from, to].iter().for_each(|folder| fs::remove_dir_all(folder).unwrap());
+    match moved {
+        Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => false,
+        other => other.map(|()| true).unwrap(),
+    }
+}
+
 #[test]
 fn random_operations_match_the_model_1() {
-    random_operations(1..=25);
+    random_operations("random_operations_match_the_model_1", 1..=25);
 }
 #[test]
 fn random_operations_match_the_model_2() {
-    random_operations(26..=50);
+    random_operations("random_operations_match_the_model_2", 26..=50);
 }
 #[test]
 fn random_operations_match_the_model_3() {
-    random_operations(51..=75);
+    random_operations("random_operations_match_the_model_3", 51..=75);
 }
 #[test]
 fn random_operations_match_the_model_4() {
-    random_operations(76..=100);
+    random_operations("random_operations_match_the_model_4", 76..=100);
 }
 
-fn random_operations(seeds: std::ops::RangeInclusive<u64>) {
+/// The other confinement, also where Landlock would do.
+#[test]
+fn random_operations_match_the_model_among_read_only_mounts() {
+    match child_root() {
+        Some(root) => walk_among_read_only_mounts(&root, 101..=105),
+        None => {
+            confine_with_mounts("random_operations_match_the_model_among_read_only_mounts");
+        }
+    }
+}
+
+fn random_operations(test: &str, seeds: std::ops::RangeInclusive<u64>) {
+    if let Some(root) = child_root() {
+        return walk_among_read_only_mounts(&root, seeds);
+    }
     let outside = tree();
     let first = tree();
     // Without a second file system everything still runs, only never across.
     let second = other_device(&first).unwrap_or_else(tree);
-    std::thread::scope(|scope| {
+    let walked = std::thread::scope(|scope| {
         let confined = scope.spawn(|| {
             if !confine(&[first.path(), second.path()]) {
-                return println!("skipped: needs Landlock with the truncate right, Linux 6.2 or later");
+                println!("skipped: needs Landlock with the truncate right, Linux 6.2 or later");
+                return true;
             }
-            assert!(fs::write(outside.path().join("escaped"), "").is_err(), "the confinement doesn't work");
-            for seed in seeds {
-                let tops: Vec<PathBuf> = [&first, &second].map(|dir| dir.path().join(format!("seed-{seed}"))).into();
-                tops.iter().for_each(|top| fs::create_dir(top).unwrap());
-                let mut world = World::new(seed, tops);
-                let ended = catch_unwind(AssertUnwindSafe(|| {
-                    for _ in 0..50 {
-                        world.step();
-                        world.compare();
-                    }
-                }));
-                assert!(ended.is_ok(), "seed {seed} failed after:\n{}", world.log.join("\n"));
+            let possible = can_move_between_folders(first.path());
+            if possible {
+                walk(outside.path(), [first.path(), second.path()], seeds);
             }
+            possible
         });
-        confined.join().unwrap();
+        confined.join().unwrap()
     });
+    assert!(walked || confine_with_mounts(test), "Landlock is in the way of renames here, and mounts aren't possible");
+}
+
+/// Runs a test again in a child that can only change its own two folders. False if that isn't possible here.
+fn confine_with_mounts(test: &str) -> bool {
+    let root = tree();
+    let first = root.path().join("first");
+    ["first", "outside"].iter().for_each(|name| fs::create_dir(root.path().join(name)).unwrap());
+    let second = other_device(&root).unwrap_or_else(tree);
+    symlink(second.path(), root.path().join("second")).unwrap();
+    let mounts = [(Mount::OnlyWritable, first.as_path()), (Mount::OnlyWritable, second.path())];
+    with_mounts(&format!("random::{test}"), root.path(), &mounts)
+}
+
+fn walk_among_read_only_mounts(root: &Path, seeds: std::ops::RangeInclusive<u64>) {
+    let second = fs::read_link(root.join("second")).unwrap();
+    walk(&root.join("outside"), [&root.join("first"), &second], seeds);
+}
+
+fn walk(outside: &Path, folders: [&Path; 2], seeds: std::ops::RangeInclusive<u64>) {
+    assert!(fs::write(outside.join("escaped"), "").is_err(), "the confinement doesn't work");
+    for seed in seeds {
+        let tops: Vec<PathBuf> = folders.map(|folder| folder.join(format!("seed-{seed}"))).into();
+        tops.iter().for_each(|top| fs::create_dir(top).unwrap());
+        let mut world = World::new(seed, tops);
+        let ended = catch_unwind(AssertUnwindSafe(|| {
+            for _ in 0..50 {
+                world.step();
+                world.compare();
+            }
+        }));
+        assert!(ended.is_ok(), "seed {seed} failed after:\n{}", world.log.join("\n"));
+    }
 }

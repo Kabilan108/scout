@@ -187,9 +187,12 @@ fn a_second_bulk_rename_replaces_the_first() {
     let mut w = Window::open(tree(), "tree");
     // Waits until the test lets it go on.
     let (gate, wait) = gate(&w);
-    edit_with(&mut w, &format!("{wait}; sed -i s/file/first/ \"$1\""));
+    let started = w.path("started");
+    edit_with(&mut w, &format!("touch {}; {wait}; sed -i s/file/first/ \"$1\"", started.display()));
     w.keys("R");
     assert_eq!(open_editors(&w), 1);
+    // Otherwise the second script could run in the first one's place.
+    w.until("the first editor", |_| started.exists());
     let first = w.path("editor");
     fs::rename(first, w.path("first-editor")).unwrap();
     edit_with(&mut w, "sed -i s/file/second/ \"$1\"");

@@ -218,10 +218,16 @@ fn a_page_shows_before_its_pages_are_counted() {
     let Some(helpers) = poppler() else { return };
     let dir = folder();
     let path = write(&dir, "doc.pdf", pdf(2));
-    let slow = Helpers { pdfinfo: Some(stand_in(&dir, "pdfinfo", "sleep 1\necho 'Pages:          7'")), ..helpers };
+    // Counts once the page has been shown, however long drawing it takes.
+    let shown = dir.path().join("shown");
+    let script = format!("until [ -e '{}' ]; do sleep 0.01; done\necho 'Pages:          7'", shown.display());
+    let slow = Helpers { pdfinfo: Some(stand_in(&dir, "pdfinfo", &script)), ..helpers };
     let mut early = Vec::new();
     let request = Request { entry: &entry(&path), target: Target::new(600, 400), options: &PANE, cancel: &Cancel::default() };
-    let last = request.load(1, None, &slow, &mut |preview| early.push(preview));
+    let last = request.load(1, None, &slow, &mut |preview| {
+        early.push(preview);
+        fs::write(&shown, "").expect("let the counting end");
+    });
     assert!(matches!(&early[..], [Preview::Pdf { pages: None, .. }]), "{early:?}");
     assert!(matches!(last, Some(Preview::Pdf { pages: Some(7), .. })), "{last:?}");
 }
