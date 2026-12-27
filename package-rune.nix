@@ -165,7 +165,7 @@ rustPlatform.buildRustPackage (
     # The home-manager module takes it for `programs.scout.package`, as it does package.nix.
     passthru = {
       scoutFileManager = true;
-      inherit dependencies;
+      inherit dependencies libraries;
     };
 
     meta = {

@@ -17,12 +17,16 @@ means running every check below again.
 ## Checks
 
 ```sh
-nix build .#scout-rune      # from the repository's root: builds the package and runs the tests
-cargo clippy --workspace --all-targets -- -D warnings
-./check-parity.sh           # every test of the Qt version has its counterpart here (parity.tsv)
+# From the repository's root:
+nix build .#scout-rune      # builds the package and runs the tests
+nix develop .#rune -c just rust-check
+nix develop .#rune -c just rust-test
+nix develop .#rune -c rust/check-parity.sh  # every test of the Qt version has its counterpart here (parity.tsv)
 ```
 
-Outside Nix, Rune opens its libraries when it runs, so `LD_LIBRARY_PATH` has to lead to those in `package-rune.nix`.
+Rune loads its libraries at runtime. The `rune` shell sets `LD_LIBRARY_PATH` for runs outside the package.
+
+From the repository root, run `burst run --cloud -- just rust-test` to test in a disposable Modal VM. `../burst.toml` selects the `rune` shell.
 
 - `../tools/parity` gives both versions the same keys and file operations, written or random, and compares the results.
 - `golden/` holds answers of the Qt version that the tests compare with. `../tools/parity/dump.sh` writes them.
