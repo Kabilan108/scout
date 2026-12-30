@@ -43,6 +43,13 @@ QFont boldFont() {
 
 const QString kDot = QStringLiteral(" · ");
 
+// Between alternative keys for one command, as in "q  Ctrl-w".
+const QString kKeySeparator = QStringLiteral("  ");
+constexpr int kCapGap = 6;
+constexpr int kHintGap = 16;
+
+int capWidth(const QFontMetrics &fm, const QString &key) { return std::max(fm.horizontalAdvance(key) + 10, fm.height() + 1); }
+
 } // namespace
 
 QMargins card::shadowMargins() { return {14, 8, 14, 18}; }
@@ -67,7 +74,7 @@ void card::paintFrame(QPainter &p, const QRect &body) {
     for (int s = layers; s >= 1; --s)
         p.drawRoundedRect(QRectF(body).adjusted(-s, -s + 4, s, s + 4), radius() + s, radius() + s);
     p.setPen(QPen(pal.overlay, 1));
-    p.setBrush(pal.mantle);
+    p.setBrush(pal.card);
     p.drawRoundedRect(QRectF(body).adjusted(0.5, 0.5, -0.5, -0.5), radius(), radius());
     p.restore();
 }
@@ -88,12 +95,13 @@ void card::paintHeader(QPainter &p, const QRect &row, const QString &title, cons
     int x = row.left();
     const int limit = row.right() - metaWidth - (meta.isEmpty() ? 0 : 16);
     if (!key.isEmpty()) {
-        p.setPen(pal.yellow);
-        p.drawText(QRect(x, row.top(), limit - x, row.height()), Qt::AlignVCenter | Qt::AlignLeft, key);
-        x += fm.horizontalAdvance(key);
+        paintKeys(p, QRectF(x, row.top(), limit - x, row.height()), key);
+        x += keysWidth(key);
         if (!title.isEmpty()) {
-            p.setPen(pal.muted);
-            p.drawText(QRect(x, row.top(), std::max(0, limit - x), row.height()), Qt::AlignVCenter | Qt::AlignLeft, kDot);
+            if (!pal.keyFill.isValid()) {
+                p.setPen(pal.muted);
+                p.drawText(QRect(x, row.top(), std::max(0, limit - x), row.height()), Qt::AlignVCenter | Qt::AlignLeft, kDot);
+            }
             x += fm.horizontalAdvance(kDot);
         }
     }
@@ -120,14 +128,62 @@ void card::paintSelection(QPainter &p, const QRectF &row) {
     p.restore();
 }
 
+int card::keysWidth(const QString &keys) {
+    if (!Theme::p().keyFill.isValid())
+        return QFontMetrics(Theme::instance().font()).horizontalAdvance(keys);
+    const QFontMetrics fm(Theme::instance().codeFont());
+    int width = -kCapGap;
+    for (const QString &key : keys.split(kKeySeparator))
+        width += capWidth(fm, key) + kCapGap;
+    return width;
+}
+
+void card::paintKeys(QPainter &p, const QRectF &row, const QString &keys, Qt::Alignment align) {
+    const Palette &pal = Theme::p();
+    p.save();
+    p.setPen(pal.key);
+    if (!pal.keyFill.isValid() || keysWidth(keys) > row.width()) {
+        const QFont font = Theme::instance().font();
+        p.setFont(font);
+        p.drawText(row, Qt::AlignVCenter | align, QFontMetrics(font).elidedText(keys, Qt::ElideMiddle, int(row.width())));
+        p.restore();
+        return;
+    }
+    const QFont font = Theme::instance().codeFont();
+    const QFontMetrics fm(font);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setFont(font);
+    const qreal height = std::min<qreal>(fm.height() + 1, row.height() - 4);
+    qreal x = align & Qt::AlignRight ? row.right() - keysWidth(keys) : row.left();
+    for (const QString &key : keys.split(kKeySeparator)) {
+        const QRectF cap(x, row.center().y() - height / 2, capWidth(fm, key), height);
+        p.setPen(Qt::NoPen);
+        p.setBrush(pal.keyFill);
+        p.drawRoundedRect(cap, 4, 4);
+        p.setPen(pal.key);
+        p.drawText(cap, Qt::AlignCenter, key);
+        x += cap.width() + kCapGap;
+    }
+    p.restore();
+}
+
 int card::hintWidth(const QString &hint) {
-    return QFontMetrics(Theme::instance().font()).horizontalAdvance(hint);
+    const QFontMetrics fm(Theme::instance().font());
+    if (!Theme::p().keyFill.isValid())
+        return fm.horizontalAdvance(hint);
+    int width = -kHintGap;
+    for (const QString &part : hint.split(kDot)) {
+        const int space = int(part.indexOf(u' '));
+        width += keysWidth(part.left(space)) + (space < 0 ? 0 : fm.horizontalAdvance(part.mid(space))) + kHintGap;
+    }
+    return width;
 }
 
 void card::paintHint(QPainter &p, const QRect &row, const QString &hint, Qt::Alignment align) {
     const Palette &pal = Theme::p();
     const QFont font = Theme::instance().font();
     const QFontMetrics fm(font);
+    const bool caps = pal.keyFill.isValid();
     p.save();
     p.setFont(font);
     int x = row.left();
@@ -142,10 +198,20 @@ void card::paintHint(QPainter &p, const QRect &row, const QString &hint, Qt::Ali
     };
     const QStringList parts = hint.split(kDot);
     for (int i = 0; i < parts.size(); ++i) {
-        if (i > 0)
-            draw(kDot, pal.muted);
+        if (i > 0) {
+            if (caps)
+                x += kHintGap;
+            else
+                draw(kDot, pal.muted);
+        }
         const int space = int(parts[i].indexOf(u' '));
-        draw(space < 0 ? parts[i] : parts[i].left(space), pal.subtext);
+        const QString key = parts[i].left(space);
+        if (caps) {
+            paintKeys(p, QRectF(x, row.top(), keysWidth(key), row.height()), key);
+            x += keysWidth(key);
+        } else {
+            draw(key, pal.subtext);
+        }
         if (space >= 0)
             draw(parts[i].mid(space), pal.muted);
     }
@@ -262,7 +328,7 @@ void HeaderBar::paintEvent(QPaintEvent *) {
     const int available = std::max(60, tabsLeft - 24);
     const QString shownDir = fm.elidedText(dir, Qt::ElideLeft, std::max(40, available - nameWidth));
     p.setFont(font);
-    p.setPen(pal.accent);
+    p.setPen(pal.path);
     p.drawText(QRect(12, 0, available, height() - 1), Qt::AlignVCenter | Qt::AlignLeft, shownDir);
     p.setFont(bold);
     p.setPen(pal.text);
@@ -370,10 +436,10 @@ void StatusBar::paintEvent(QPaintEvent *) {
         const int w = QFontMetrics(bold).horizontalAdvance(m_mode) + 16;
         const QRect badge(right - w, 4, w, height() - 7);
         p.setPen(Qt::NoPen);
-        p.setBrush(pal.badgeTint(pal.base, pal.magenta));
+        p.setBrush(pal.badgeTint(pal.base, pal.badge));
         p.drawRoundedRect(QRectF(badge), 5, 5);
         p.setFont(bold);
-        p.setPen(pal.magenta);
+        p.setPen(pal.badge);
         p.drawText(badge, Qt::AlignCenter, m_mode);
         p.setFont(font);
         right = badge.left() - 12;
@@ -449,7 +515,7 @@ WhichKey::Layout WhichKey::layout(const QSize &body) const {
     const int n = int(m_items.size());
     int labelWidth = 0;
     for (const Continuation &c : m_items) {
-        l.keyWidth = std::max(l.keyWidth, fm.horizontalAdvance(card::keyLabel({c.key})));
+        l.keyWidth = std::max(l.keyWidth, card::keysWidth(card::keyLabel({c.key})));
         labelWidth = std::max(labelWidth, fm.horizontalAdvance(c.label));
     }
     const int natural = l.keyWidth + 14 + std::min(labelWidth, 300);
@@ -470,7 +536,7 @@ QSize WhichKey::preferredSize(int maxWidth, int maxHeight) const {
     const QSize bounds(maxWidth - m.left() - m.right(), maxHeight - m.top() - m.bottom());
     const Layout l = layout(bounds);
     const QFontMetrics fm(Theme::instance().font());
-    const int headerWidth = fm.horizontalAdvance(m_prefix + kDot + m_family);
+    const int headerWidth = card::keysWidth(m_prefix) + fm.horizontalAdvance(kDot + m_family);
     const int width = std::max(l.columns * l.columnWidth + (l.columns - 1) * 28, headerWidth) + 2 * card::padding();
     const int height = card::headerHeight() + l.rows * lineHeight() + 8;
     return card::around(QRect(0, 0, std::min(bounds.width(), width), std::min(bounds.height(), height))).size();
@@ -501,8 +567,7 @@ void WhichKey::paintEvent(QPaintEvent *) {
             break;
         }
         const Continuation &c = m_items[i];
-        p.setPen(pal.yellow);
-        p.drawText(QRect(x, y, l.keyWidth, lineHeight()), Qt::AlignVCenter | Qt::AlignLeft, card::keyLabel({c.key}));
+        card::paintKeys(p, QRectF(x, y, l.keyWidth, lineHeight()), card::keyLabel({c.key}));
         p.setPen(c.isPrefix ? pal.subtext : pal.text);
         const int labelWidth = std::max(0, l.columnWidth - l.keyWidth - 14);
         p.drawText(QRect(x + l.keyWidth + 14, y, labelWidth, lineHeight()), Qt::AlignVCenter | Qt::AlignLeft,
@@ -749,7 +814,7 @@ void KeyMapSheet::paintEvent(QPaintEvent *) {
     for (int i = 0; i < m_families.size(); ++i) {
         if (i > 0)
             drawRun(x, kDot, pal.muted);
-        drawRun(x, m_families[i].first, pal.yellow);
+        drawRun(x, m_families[i].first, pal.key);
         drawRun(x, u' ' + m_families[i].second, pal.subtext);
     }
     y += lineHeight() + 10;
@@ -782,7 +847,7 @@ void KeyMapSheet::paintEvent(QPaintEvent *) {
         p.setFont(font);
         int ry = box.top() + card::headerHeight() - 4;
         for (const Entry &e : g.entries) {
-            p.setPen(pal.yellow);
+            p.setPen(pal.key);
             const QStringList keyText = keyLines(e);
             for (int i = 0; i < keyText.size(); ++i)
                 p.drawText(QRect(box.left() + 12, ry + i * lineHeight(), keyWidth, lineHeight()),

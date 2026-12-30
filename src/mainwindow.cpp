@@ -631,7 +631,7 @@ void MainWindow::updateStatus() {
                                                    : QStringLiteral("%1 running…").arg(plural(int(m_runningActions.size()), "action")),
                       pal.yellow});
     if (m_keys.isPending())
-        right.append({m_keys.pendingDisplay(), pal.yellow});
+        right.append({m_keys.pendingDisplay(), pal.key});
     const int count = m_currentModel->rowCount();
     right.append({QStringLiteral("%1/%2").arg(count == 0 ? 0 : cursorRow() + 1).arg(count), pal.subtext});
     m_status->setRight(right);
@@ -1891,7 +1891,7 @@ void MainWindow::updateCommandList(const QString &text) {
                        QStringLiteral("sort"), QStringLiteral("reverse"), QStringLiteral("dirs-first"), QStringLiteral("preview"),
                        QStringLiteral("line-numbers"), QStringLiteral("editor")};
         else if (name == QLatin1String("set") && fixed.value(0) == QLatin1String("theme"))
-            options = {QStringLiteral("auto"), QStringLiteral("dark"), QStringLiteral("light")};
+            options = {QStringLiteral("auto"), QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("layered")};
         else if (name == QLatin1String("run-action") && fixed.isEmpty() && !isChooser())
             for (const Action &action : m_actions)
                 options << action.name;
@@ -2547,9 +2547,10 @@ void MainWindow::registerCommands() {
             m_preview->setLineNumbers(parseBool(value, m_preview->lineNumbersEnabled()));
         } else if (key == QLatin1String("theme")) {
             const QString v = value.toLower();
-            Theme::instance().setMode(v == QLatin1String("dark")    ? ThemeMode::Dark
-                                      : v == QLatin1String("light") ? ThemeMode::Light
-                                                                    : ThemeMode::Auto);
+            Theme::instance().setMode(v == QLatin1String("dark")      ? ThemeMode::Dark
+                                      : v == QLatin1String("light")   ? ThemeMode::Light
+                                      : v == QLatin1String("layered") ? ThemeMode::Layered
+                                                                      : ThemeMode::Auto);
         } else if (key == QLatin1String("editor")) {
             m_editor = value;
         } else if (key == QLatin1String("font")) {

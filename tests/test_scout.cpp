@@ -19,10 +19,12 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDBusVariant>
 #include <QDBusArgument>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFontDatabase>
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -39,6 +41,9 @@
 #include <QTest>
 #include <QTimer>
 #include <QUrl>
+
+#include <KSyntaxHighlighting/Repository>
+#include <KSyntaxHighlighting/Theme>
 
 #include <atomic>
 #include <cerrno>
@@ -870,7 +875,8 @@ private slots:
             "base08": "f38ba8", "base09": "fab387", "base0A": "f9e2af", "base0B": "a6e3a1",
             "base0C": "94e2d5", "base0D": "89b4fa", "base0E": "cba6f7", "base0F": "f2cdcd"})").object();
         QVERIFY(!stylix.isEmpty());
-        for (const Palette &p : {Palette::fromBase16(stylix, QStringLiteral("stylix")), Palette::mocha(), Palette::latte()}) {
+        for (const Palette &p : {Palette::fromBase16(stylix, QStringLiteral("stylix")), Palette::mocha(), Palette::latte(),
+                                 Palette::layered(true), Palette::layered(false)}) {
             for (const Palette::TextRole &role : p.textRoles()) {
                 const double ratio = Palette::contrast(role.fg, role.bg);
                 QVERIFY2(ratio >= 4.5, qPrintable(QStringLiteral("%1: %2 %3 on %4 is %5:1")
@@ -880,6 +886,56 @@ private slots:
         }
         // Decorations keep the scheme's own colors.
         QCOMPARE(Palette::fromBase16(stylix, {}).overlay, QColor(QStringLiteral("#45475a")));
+    }
+
+    void layeredThemeFollowsThePortalAndPairsFonts() {
+        Theme &theme = Theme::instance();
+        const QFont before = theme.font();
+        const auto portal = [&](uint scheme) {
+            QVERIFY(QMetaObject::invokeMethod(&theme, "onPortalSettingChanged",
+                                              Q_ARG(QString, QStringLiteral("org.freedesktop.appearance")),
+                                              Q_ARG(QString, QStringLiteral("color-scheme")),
+                                              Q_ARG(QDBusVariant, QDBusVariant(scheme))));
+        };
+        const auto restore = qScopeGuard([&] {
+            portal(0);
+            theme.setFontFamily({});
+            theme.setMode(ThemeMode::Auto);
+        });
+        const QString base = makeTree();
+        MainWindow w(base, false);
+        QVERIFY(w.runCommandLine(QStringLiteral("set theme layered")));
+        QCOMPARE(Theme::p().name, QStringLiteral("layered-dark"));
+        portal(2);
+        QCOMPARE(Theme::p().name, QStringLiteral("layered-light"));
+
+        if (QFontDatabase::hasFamily(QStringLiteral("Inter")) && QFontDatabase::hasFamily(QStringLiteral("IBM Plex Mono"))) {
+            QCOMPARE(theme.font().family(), QStringLiteral("Inter"));
+            QCOMPARE(theme.codeFont().family(), QStringLiteral("IBM Plex Mono"));
+        }
+        QVERIFY(w.runCommandLine(QStringLiteral("set font Chosen")));
+        QCOMPARE(theme.font().family(), QStringLiteral("Chosen"));
+        QCOMPARE(theme.codeFont(), theme.font());
+
+        theme.setFontFamily({});
+        QVERIFY(w.runCommandLine(QStringLiteral("set theme auto")));
+        QCOMPARE(theme.font(), before);
+        QCOMPARE(theme.codeFont(), before);
+    }
+
+    void layeredSyntaxThemesLoadAndMeetContrast() {
+        KSyntaxHighlighting::Repository repo;
+        repo.addCustomSearchPath(QStringLiteral(":/scout/syntax"));
+        for (const Palette &p : {Palette::layered(true), Palette::layered(false)}) {
+            const KSyntaxHighlighting::Theme syntax = repo.theme(p.syntax);
+            QVERIFY2(syntax.isValid(), qPrintable(p.syntax));
+            QCOMPARE(QColor(syntax.editorColor(KSyntaxHighlighting::Theme::BackgroundColor)), p.base);
+            for (int style = 0; style <= KSyntaxHighlighting::Theme::Others; ++style) {
+                const QColor color(syntax.textColor(KSyntaxHighlighting::Theme::TextStyle(style)));
+                QVERIFY2(Palette::contrast(color, p.base) >= 4.5,
+                         qPrintable(QStringLiteral("%1 style %2: %3").arg(p.syntax).arg(style).arg(color.name())));
+            }
+        }
     }
 
     void deleteNeverFollowsSymlinks() {
@@ -2278,7 +2334,7 @@ private slots:
             QStringLiteral("line 8: map ggx starts with gg, which is bound on its own, so gg only runs after a pause"),
             QStringLiteral("line 9: map zz: unknown command nope"),
             QStringLiteral("line 10: map <Foo>: unknown key <Foo>"),
-            QStringLiteral("line 13: map <C-y>: theme takes auto, dark or light"),
+            QStringLiteral("line 13: map <C-y>: theme takes auto, dark, light or layered"),
             QStringLiteral("line 15: map a is a prefix of other bindings (ab), so it only runs after a pause"),
             QStringLiteral("line 16: mkdir needs <name>"),
             QStringLiteral("line 17: map needs keys before the command"),

@@ -97,9 +97,11 @@ QString config::checkOption(const QString &name, const QString &value) {
         return ok ? QString() : QStringLiteral("sort takes name, size, modified or extension, then optionally reverse");
     }
     if (name == QLatin1String("theme"))
-        return QStringList{QStringLiteral("auto"), QStringLiteral("dark"), QStringLiteral("light")}.contains(v)
+        return QStringList{QStringLiteral("auto"), QStringLiteral("dark"), QStringLiteral("light"),
+                           QStringLiteral("layered")}
+                       .contains(v)
                    ? QString()
-                   : QStringLiteral("theme takes auto, dark or light");
+                   : QStringLiteral("theme takes auto, dark, light or layered");
     if (name == QLatin1String("font"))
         return v.isEmpty() ? QStringLiteral("font needs a family name") : QString();
     if (name == QLatin1String("font-size")) {

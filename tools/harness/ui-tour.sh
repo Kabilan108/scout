@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# ui-tour.sh SCOUT_BIN: screenshot every surface, in the dark then the light
-# theme, into $OUT. Exits 1 if scout crashes, fails to start, or exits uncleanly.
+# ui-tour.sh SCOUT_BIN [THEME...]: screenshot every surface, in the dark, light and layered
+# themes or only those named, into $OUT. Exits 1 if scout crashes, fails to start, or exits uncleanly.
 source "$(dirname "$0")/lib.sh"
-BIN=${1:?usage: ui-tour.sh path/to/scout}
+BIN=${1:?usage: ui-tour.sh path/to/scout [theme...]}
+shift
+[ $# -gt 0 ] || set -- dark light layered
 start_sway
 
 # A folder with something for every preview kind.
@@ -101,8 +103,7 @@ EOF
     quit_scout
 }
 
-tour dark
-tour light
+for theme in "$@"; do tour "$theme"; done
 ls "$OUT"/*.png
 [ "$FAILED" = 0 ] && echo "ui-tour: OK" || echo "ui-tour: FAILED"
 exit "$FAILED"

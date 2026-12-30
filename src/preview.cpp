@@ -313,6 +313,7 @@ Preview::Preview(Marks *marks, QWidget *parent) : QStackedWidget(parent) {
         if (row >= 0)
             m_dirView->setCurrentRow(row);
     });
+    m_repo.addCustomSearchPath(QStringLiteral(":/scout/syntax"));
     applyTheme();
 }
 
@@ -335,12 +336,15 @@ void Preview::applyTheme() {
     tp.setColor(QPalette::Text, pal.text);
     m_text->setPalette(tp);
     m_text->viewport()->setPalette(tp);
-    m_text->setFont(Theme::instance().font());
-    m_text->setTabStopDistance(QFontMetricsF(Theme::instance().font()).horizontalAdvance(u' ') * 4);
+    const QFont codeFont = Theme::instance().codeFont();
+    m_text->setFont(codeFont);
+    m_text->setTabStopDistance(QFontMetricsF(codeFont).horizontalAdvance(u' ') * 4);
 
     const bool catppuccin = pal.name.contains(QLatin1String("atppuccin"), Qt::CaseInsensitive);
     KSyntaxHighlighting::Theme theme;
-    if (catppuccin)
+    if (!pal.syntax.isEmpty())
+        theme = m_repo.theme(pal.syntax);
+    else if (catppuccin)
         theme = m_repo.theme(pal.dark ? QStringLiteral("Catppuccin Mocha") : QStringLiteral("Catppuccin Latte"));
     if (!theme.isValid())
         theme = m_repo.defaultTheme(pal.dark ? KSyntaxHighlighting::Repository::DarkTheme
