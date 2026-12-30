@@ -174,6 +174,11 @@ reloads it when it changes. Without Stylix it uses Catppuccin Mocha or Latte,
 following the desktop portal's light/dark setting. Override with
 `set theme dark|light|auto`.
 
+`set theme layered` picks scout's own look instead: stacked greys with a single
+blue accent, following the portal's light/dark setting and ignoring Stylix. It
+uses Inter for the interface and IBM Plex Mono for code and keys when they're
+installed, and your monospace font in place of either one that isn't. `set font` still replaces both.
+
 ## Config
 
 `~/.config/scout/scout.conf` is a list of commands, run at startup:
@@ -192,7 +197,7 @@ unmap q
 
 `set` takes `hidden`, `dirs-first`, `reverse`, `preview` and `line-numbers`
 (line numbers in text previews, on by default) (`true`, `false` or `toggle`), `sort` (`name`, `size`, `modified`, `extension`, optionally
-followed by `reverse`), `theme` (`auto`, `dark`, `light`), `font`,
+followed by `reverse`), `theme` (`auto`, `dark`, `light`, `layered`), `font`,
 `font-size` (6 to 32) and `editor`.
 
 Problems show up in the status bar at startup and in the log. To check a

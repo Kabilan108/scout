@@ -190,7 +190,7 @@ void PickerList::paintEvent(QPaintEvent *) {
         const qreal end = row.right() - (pad - 6);
         const qreal full = end - x;
         const QString right = item.keys.isEmpty() ? item.hint : item.keys;
-        const int rightText = right.isEmpty() ? 0 : std::min(fm.horizontalAdvance(right), int(full * 0.35));
+        const int rightText = right.isEmpty() ? 0 : std::min(item.keys.isEmpty() ? fm.horizontalAdvance(right) : card::keysWidth(right), int(full * 0.35));
         const int rightWidth = right.isEmpty() ? 0 : rightText + 16;
         const qreal baseline = row.center().y() + (fm.ascent() - fm.descent()) / 2.0;
         const QFont textFont = selected ? bold : font;
@@ -202,7 +202,7 @@ void PickerList::paintEvent(QPaintEvent *) {
         const qreal column = x + full * 0.55;
         const int textWidth = int(hasColumn ? column - x - 16 : full - rightWidth);
         const QString text = tfm.elidedText(item.text, hasColumn ? Qt::ElideRight : Qt::ElideLeft, textWidth);
-        const QColor textColor = item.icon == EntryKind::Directory ? pal.accent : pal.text;
+        const QColor textColor = item.icon == EntryKind::Directory ? pal.directory : pal.text;
         drawHighlighted(p, x, baseline, text, item.text, item.highlights, textFont, textColor, pal.yellow);
         if (hasColumn) {
             const int width = int(end - rightWidth - column);
@@ -210,9 +210,11 @@ void PickerList::paintEvent(QPaintEvent *) {
             drawHighlighted(p, column, baseline, desc, item.description, item.descriptionHighlights, font, pal.subtext,
                             pal.yellow);
         }
-        if (!right.isEmpty()) {
+        if (!item.keys.isEmpty()) {
+            card::paintKeys(p, QRectF(end - rightText - 1, row.top(), rightText + 2, rh), right, Qt::AlignRight);
+        } else if (!right.isEmpty()) {
             p.setFont(font);
-            p.setPen(item.keys.isEmpty() ? pal.subtext : pal.yellow);
+            p.setPen(pal.subtext);
             p.drawText(QRectF(end - rightText - 1, row.top(), rightText + 2, rh), Qt::AlignVCenter | Qt::AlignRight,
                        fm.elidedText(right, Qt::ElideMiddle, rightText + 1));
         }
