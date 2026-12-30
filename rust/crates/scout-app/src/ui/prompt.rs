@@ -32,7 +32,7 @@ fn field(look: &Look, prompt: &Prompt) -> El {
         .color(color(p.text))
         .placeholder(prompt.spec.placeholder.clone(), color(p.muted))
         .caret_color(color(p.text))
-        .caret_style(CaretStyle { width: 1.0, ..CaretStyle::default() })
+        .caret_style(CaretStyle::new().width(1.0))
         .selection_style(selection)
         .on_edit_opt(|s: &mut Scout| s.prompt.as_mut().map(|p| &mut p.edit))
         .on_input_key(|s: &mut Scout, event: &KeyEvent, tx: &mut Tx| s.prompt_key(event, tx))
