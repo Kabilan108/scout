@@ -142,10 +142,12 @@ void card::paintKeys(QPainter &p, const QRectF &row, const QString &keys, Qt::Al
     const Palette &pal = Theme::p();
     p.save();
     p.setPen(pal.key);
-    if (!pal.keyFill.isValid() || keysWidth(keys) > row.width()) {
+    const bool fits = keysWidth(keys) <= row.width();
+    if (!pal.keyFill.isValid() || !fits) {
         const QFont font = Theme::instance().font();
         p.setFont(font);
-        p.drawText(row, Qt::AlignVCenter | align, QFontMetrics(font).elidedText(keys, Qt::ElideMiddle, int(row.width())));
+        p.drawText(row, Qt::AlignVCenter | align,
+                   fits ? keys : QFontMetrics(font).elidedText(keys, Qt::ElideMiddle, int(row.width())));
         p.restore();
         return;
     }
@@ -185,6 +187,7 @@ void card::paintHint(QPainter &p, const QRect &row, const QString &hint, Qt::Ali
     const QFontMetrics fm(font);
     const bool caps = pal.keyFill.isValid();
     p.save();
+    p.setClipRect(row);
     p.setFont(font);
     int x = row.left();
     if (align & Qt::AlignRight)

@@ -418,6 +418,7 @@ void MainWindow::applyTheme() {
     wp.setColor(QPalette::Window, pal.base);
     setPalette(wp);
     setAutoFillBackground(true);
+    updateStatus();
     positionOverlays();
     update();
 }

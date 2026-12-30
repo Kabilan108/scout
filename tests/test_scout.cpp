@@ -905,9 +905,18 @@ private slots:
         const QString base = makeTree();
         MainWindow w(base, false);
         QVERIFY(w.runCommandLine(QStringLiteral("set theme layered")));
+        portal(1);
         QCOMPARE(Theme::p().name, QStringLiteral("layered-dark"));
+        w.show();
+        QTRY_VERIFY(w.isIdle());
         portal(2);
         QCOMPARE(Theme::p().name, QStringLiteral("layered-light"));
+        // The status bar caches its segments' colors.
+        auto *status = w.findChild<StatusBar *>();
+        QVERIFY(status);
+        const QImage switched = status->grab().toImage();
+        QVERIFY(w.runCommandLine(QStringLiteral("set reverse false")));
+        QCOMPARE(switched, status->grab().toImage());
 
         if (QFontDatabase::hasFamily(QStringLiteral("Inter")) && QFontDatabase::hasFamily(QStringLiteral("IBM Plex Mono"))) {
             QCOMPARE(theme.font().family(), QStringLiteral("Inter"));
@@ -921,6 +930,29 @@ private slots:
         QVERIFY(w.runCommandLine(QStringLiteral("set theme auto")));
         QCOMPARE(theme.font(), before);
         QCOMPARE(theme.codeFont(), before);
+    }
+
+    void bareKeysAreNeverElidedAtTheirMeasuredWidth() {
+        QVERIFY(!Theme::p().keyFill.isValid());
+        const QString keys = QStringLiteral("Enter");
+        const double size = Theme::instance().font().pointSizeF();
+        const auto restore = qScopeGuard([&] { Theme::instance().setFontSize(size, true); });
+        for (double points = 8; points <= 16; points += 0.5) {
+            Theme::instance().setFontSize(points, true);
+            QImage bare(200, 40, QImage::Format_RGB32), plain = bare;
+            bare.fill(Qt::black);
+            plain.fill(Qt::black);
+            const QRect row(0, 0, card::keysWidth(keys), 40);
+            QPainter p(&bare);
+            card::paintKeys(p, row, keys);
+            p.end();
+            QPainter q(&plain);
+            q.setFont(Theme::instance().font());
+            q.setPen(Theme::p().key);
+            q.drawText(row, Qt::AlignVCenter | Qt::AlignLeft, keys);
+            q.end();
+            QVERIFY2(bare == plain, qPrintable(QString::number(points)));
+        }
     }
 
     void layeredSyntaxThemesLoadAndMeetContrast() {
