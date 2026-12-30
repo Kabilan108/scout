@@ -3418,6 +3418,124 @@ private slots:
         QVERIFY(QFile::exists(base + QStringLiteral("/beta/notes.md")));
     }
 
+    void renamesLeaveFilesOfUnfinishedTasksAlone() {
+        const QString base = makeTree();
+        MainWindow w(base, false), other(base, false);
+        w.show();
+        other.show();
+        QTRY_VERIFY(w.isIdle() && other.isIdle());
+        w.cd(base, QStringLiteral("alpha"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("alpha"));
+        w.runCommandLine(QStringLiteral("rename a"));
+        QTRY_COMPARE(w.undoDepth(), 1);
+
+        QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { copyGate.closed = false; });
+        copyGate.closed = true;
+        w.tasks()->start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/a"));
+        QTRY_COMPARE(copyGate.waiting.load(), 1);
+        const auto untouched = [&] {
+            return QFileInfo::exists(base + QStringLiteral("/a")) && !QFileInfo::exists(base + QStringLiteral("/b")) &&
+                   !QFileInfo::exists(base + QStringLiteral("/alpha")) && QFileInfo::exists(base + QStringLiteral("/file2.txt")) &&
+                   QFileInfo::exists(base + QStringLiteral("/file10.txt"));
+        };
+
+        // The folder the copy goes into, from this window and from another one.
+        for (MainWindow *window : {&w, &other}) {
+            window->cd(base, QStringLiteral("a"));
+            QTRY_COMPARE(currentName(*window), QStringLiteral("a"));
+            window->runCommandLine(QStringLiteral("rename b"));
+            QVERIFY(untouched());
+            QVERIFY2(window->statusBar()->message().contains(QStringLiteral("while a task is using it")),
+                     qPrintable(window->statusBar()->message()));
+        }
+        // The file being copied.
+        w.cd(base, QStringLiteral("file2.txt"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("file2.txt"));
+        w.runCommandLine(QStringLiteral("rename two.txt"));
+        QVERIFY(untouched() && !QFileInfo::exists(base + QStringLiteral("/two.txt")));
+
+        // Undo would rename the folder back.
+        w.runCommandLine(QStringLiteral("undo"));
+        QVERIFY(untouched());
+        QCOMPARE(w.undoDepth(), 1);
+
+        // A bulk rename of which one item is busy renames nothing.
+        w.bulkRenameWith([](const QStringList &lines) {
+            QStringList out = lines;
+            for (QString &l : out)
+                if (l == QLatin1String("a"))
+                    l = QStringLiteral("b");
+                else if (l == QLatin1String("file10.txt"))
+                    l = QStringLiteral("ten.txt");
+            return out;
+        });
+        QVERIFY(w.prompt()->isOpen());
+        keys(w, QStringLiteral("y"));
+        QVERIFY(untouched() && !QFileInfo::exists(base + QStringLiteral("/ten.txt")));
+        QVERIFY2(w.statusBar()->message().contains(QStringLiteral("nothing renamed")), qPrintable(w.statusBar()->message()));
+
+        // Neighbors are free.
+        w.cd(base, QStringLiteral("notes.md"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("notes.md"));
+        w.runCommandLine(QStringLiteral("rename notes2.md"));
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/notes2.md")));
+        QCOMPARE(w.undoDepth(), 2);
+
+        copyGate.closed = false;
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/a/file2.txt")));
+        QVERIFY(untouched());
+        // Then the rename goes through.
+        w.cd(base, QStringLiteral("a"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("a"));
+        w.runCommandLine(QStringLiteral("rename b"));
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/b/file2.txt")));
+    }
+
+    void createsLeavePlacesOfUnfinishedTasksAlone() {
+        const QString base = makeTree();
+        writeFile(base + QStringLiteral("/beta/keep.txt"));
+        MainWindow w(base, false), other(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle() && other.isIdle());
+        QSignalSpy finished(other.tasks(), &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] {
+            copyGate.closed = false;
+            unlinkGate.closed = false;
+        });
+        copyGate.closed = true;
+        unlinkGate.closed = true;
+        other.tasks()->start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/alpha"));
+        QTRY_COMPARE(copyGate.waiting.load(), 1);
+        other.tasks()->start(Task::Delete, {base + QStringLiteral("/beta")});
+        QTRY_COMPARE(unlinkGate.waiting.load(), 1);
+        // Waits for the copy into the folder it takes.
+        Task *move = other.tasks()->start(Task::Move, {base + QStringLiteral("/alpha")}, base + QStringLiteral("/beta-to-be"));
+
+        for (const char *line : {"touch beta/new.txt", "mkdir beta/sub/deeper", "touch alpha/new.txt", "mkdir alpha/inner/x",
+                                 "touch alpha/file2.txt", "create beta-to-be/"}) {
+            w.runCommandLine(QLatin1String(line));
+            QVERIFY2(w.statusBar()->message().contains(QStringLiteral("while a task is using it")),
+                     qPrintable(QLatin1String(line) + QStringLiteral(": ") + w.statusBar()->message()));
+        }
+        for (const char *made : {"/beta/new.txt", "/beta/sub", "/alpha/new.txt", "/alpha/inner/x", "/alpha/file2.txt", "/beta-to-be"})
+            QVERIFY2(!QFileInfo::exists(base + QLatin1String(made)), made);
+
+        // Elsewhere is free.
+        w.runCommandLine(QStringLiteral("touch fresh.txt"));
+        w.runCommandLine(QStringLiteral("mkdir gamma/sub"));
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/fresh.txt")));
+        QVERIFY(QFileInfo(base + QStringLiteral("/gamma/sub")).isDir());
+
+        move->cancel();
+        copyGate.closed = false;
+        unlinkGate.closed = false;
+        QTRY_COMPARE(finished.size(), 3);
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/alpha/file2.txt")));
+        QVERIFY(!QFileInfo::exists(base + QStringLiteral("/beta")));
+    }
+
     void overlappingTasksAreRecognized() {
         const QString base = makeTree();
         QVERIFY(QFile::link(base + QStringLiteral("/alpha"), base + QStringLiteral("/link")));

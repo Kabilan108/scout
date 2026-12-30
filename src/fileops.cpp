@@ -562,6 +562,15 @@ public:
         return claims;
     }
 
+    // For a rename or a new entry: these paths, while their folders stay free
+    // for work on the neighbors.
+    static Claims of(const QStringList &paths) {
+        Claims claims;
+        for (const QString &path : paths)
+            claims.add(path);
+        return claims;
+    }
+
     bool overlap(const Claims &other) const { return reaches(other) || other.reaches(*this); }
 
 private:
@@ -621,6 +630,14 @@ public:
         // Never destroyed: a worker stuck in a syscall may outlive main().
         static auto *queue = new TaskQueue;
         return *queue;
+    }
+
+    // Compares with what each task has claimed so far, which is paths alone
+    // until its worker looks them up. Looking them up here could hang the
+    // window on a dead network mount.
+    bool busyWith(const Claims &claims) {
+        QMutexLocker lock(&m_mutex);
+        return std::any_of(m_turns.begin(), m_turns.end(), [&](const Turn *turn) { return turn->m_claims.overlap(claims); });
     }
 
     // A place in the queue, and then permission to run until it is destroyed.
@@ -1323,6 +1340,8 @@ Task *TaskManager::launch(Task *task) {
     emit tasksChanged();
     return task;
 }
+
+bool TaskManager::busyWith(const QStringList &paths) { return TaskQueue::instance().busyWith(Claims::of(paths)); }
 
 int TaskManager::activeCount() const {
     return int(std::count_if(m_tasks.begin(), m_tasks.end(), [](Task *t) { return !t->isFinished(); }));

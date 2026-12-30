@@ -35,6 +35,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <optional>
 #include <grp.h>
 #include <pwd.h>
 #include <fcntl.h>
@@ -73,8 +74,21 @@ bool parseBool(const QString &value, bool current) {
            v == QLatin1String("1");
 }
 
+QString busyMessage(const QString &what) {
+    return QStringLiteral("can't %1 while a task is using it; try again when it finishes").arg(what);
+}
+
+// Renames and new entries don't wait in the task queue, so they leave alone
+// what a task is working on. Returns the first rename that has to.
+std::optional<QPair<QString, QString>> busyRename(const QList<QPair<QString, QString>> &renames) {
+    const auto busy = std::find_if(renames.begin(), renames.end(), [](const auto &pair) { return TaskManager::busyWith({pair.first, pair.second}); });
+    return busy == renames.end() ? std::nullopt : std::optional(*busy);
+}
+
 // Renames without ever replacing an existing entry, dangling symlinks included.
 QString renamePath(const QString &from, const QString &to) {
+    if (TaskManager::busyWith({from, to}))
+        return busyMessage(QStringLiteral("rename %1").arg(baseName(from)));
     struct stat st {};
     if (lstat(QFile::encodeName(to).constData(), &st) == 0)
         return QStringLiteral("%1 already exists").arg(baseName(to));
@@ -1445,6 +1459,10 @@ void MainWindow::createPath(const QString &input) {
     const QString path = QDir::cleanPath(QDir(m_cwd).filePath(name));
     if (QFileInfo::exists(path)) {
         error(QStringLiteral("%1 already exists").arg(tilde(path)));
+        return;
+    }
+    if (TaskManager::busyWith({path})) {
+        error(busyMessage(QStringLiteral("create %1").arg(tilde(path))));
         return;
     }
     bool ok = false;
@@ -2855,6 +2873,11 @@ void MainWindow::undo() {
             current << now;
         }
     }
+    if (step.kind == UndoStep::Renames && busyRename(back)) {
+        error(busyMessage(QStringLiteral("undo %1").arg(step.description)));
+        m_undo.append(step);
+        return;
+    }
     if (!replaced.isEmpty()) {
         error(QStringLiteral("can't undo %1: %2 changed since").arg(step.description, replaced.join(QStringLiteral(", "))));
         if (current.isEmpty())
@@ -3126,7 +3149,13 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
         items << item;
     }
     confirm(QStringLiteral("Rename %1?").arg(plural(int(renames.size()), "item")), QStringLiteral("bulk rename"), items, {},
-            QStringLiteral("rename"), [this, renames] { applyRenames(renames); },
+            QStringLiteral("rename"),
+            [this, renames] {
+                if (const auto busy = busyRename(renames))
+                    error(QStringLiteral("can't rename %1 while a task is using it; nothing renamed").arg(baseName(busy->first)));
+                else
+                    applyRenames(renames);
+            },
             [this] { message(QStringLiteral("bulk rename cancelled")); });
 }
 
