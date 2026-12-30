@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["vendor"]
 
 [workspace.package]
 version = "0.5.0"
@@ -12,8 +11,8 @@ license = "MIT"
 scout-core = { path = "crates/scout-core" }
 scout-preview = { path = "crates/scout-preview" }
 scout-service = { path = "crates/scout-service" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["avif", "heif", "jxl", "svg-text"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "a232e2ef24468e6a461d72d5573a71fd8ee7ad63", features = ["avif", "heif", "jxl", "svg-text"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a232e2ef24468e6a461d72d5573a71fd8ee7ad63" }
 serde_json = "1"
 tempfile = "3"
 zbus = "5"
@@ -31,7 +30,3 @@ debug = false
 debug = "line-tables-only"
 [profile.release.package."*"]
 debug = false
-
-# See vendor/README.md.
-[patch."https://github.com/anomalyco/rune"]
-rune-runtime-paint = { path = "vendor/rune-runtime-paint" }

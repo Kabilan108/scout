@@ -11,8 +11,8 @@ The Rust version of scout, drawn by [Rune](https://github.com/anomalyco/rune) in
 | `scout-service` | the file chooser portal and `org.freedesktop.FileManager1` over D-Bus. No Rune. |
 | `scout-app` | the window, the dialogs and the `scout` program |
 
-Rune is pinned to one revision in `Cargo.toml`, and `vendor/` holds one patched crate of it. Moving to another revision
-means running every check below again.
+Rune is pinned to one revision in `Cargo.toml` and in the manifests of two crates. Moving to another revision means running
+every check below again.
 
 ## Checks
 
