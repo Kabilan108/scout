@@ -21,6 +21,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <memory>
 #include <optional>
 #include <sys/stat.h>
@@ -143,6 +144,20 @@ int readAttributes(int fd, Attributes *attributes) {
     // A list can take away the owner's right to write, which setting the others needs.
     std::stable_partition(attributes->begin(), attributes->end(), [](const Attribute &a) { return !isAccessList(a.name); });
     return 0;
+}
+
+QString groupName(gid_t gid) {
+    struct group entry {};
+    struct group *found = nullptr;
+    for (size_t size = 1024; size <= (size_t(1) << 20); size *= 4) {
+        std::vector<char> buffer(size);
+        const int err = getgrgid_r(gid, &entry, buffer.data(), size, &found);
+        if (err == 0 && found)
+            return QString::fromLocal8Bit(found->gr_name);
+        if (err != ERANGE)
+            break;
+    }
+    return QString::number(gid);
 }
 
 QString describeAttribute(const QByteArray &name) {
@@ -893,9 +908,19 @@ public:
         error(path, QStringLiteral("its extended attributes could not be copied: %1").arg(QString::fromLocal8Bit(strerror(err))));
     }
 
-    // Gives a finished copy of what `st` describes its attributes and then its
-    // mode. What the copy can't take is noted in m_lost, never silently left out.
+    // Gives a finished copy of what `st` describes its group, attributes and then
+    // its mode. What the copy can't take is noted in m_lost, never silently left out.
     void finishCopy(int fd, const QString &src, const Attributes &attributes, const struct stat &st) {
+        // The group bits were meant for the original's group, which the user may
+        // give the copy if they are in it, as cp -p does.
+        struct stat made {};
+        bool known = fstat(fd, &made) == 0;
+        int groupWhy = 0;
+        if (known && made.st_gid != st.st_gid) {
+            groupWhy = fchown(fd, uid_t(-1), st.st_gid) == 0 ? 0 : errno;
+            known = fstat(fd, &made) == 0;
+        }
+        const bool groupKept = known && made.st_gid == st.st_gid;
         QStringList lost;
         int why = 0;
         bool listLost = false;
@@ -910,17 +935,24 @@ public:
         // Without its list, the group bits would let in everyone the list kept out.
         if (listLost)
             mode &= ~mode_t(S_IRWXG | S_IRWXO);
+        // In another group, its members get no more than everybody else.
+        QString groupLost;
+        if (const mode_t narrowed = (mode & ~mode_t(S_IRWXG)) | (mode & ((mode & S_IRWXO) << 3)); !groupKept && narrowed != mode) {
+            mode = narrowed;
+            groupLost = QStringLiteral("%1: copied without its group %2, so %3 gets only what others get (%4)")
+                            .arg(src, groupName(st.st_gid),
+                                 known ? QStringLiteral("group ") + groupName(made.st_gid) : QStringLiteral("its new group"),
+                                 QString::fromLocal8Bit(strerror(groupWhy ? groupWhy : EPERM)));
+        }
         // A copy belongs to whoever made it, and must not lend that user's
         // rights to others. A move keeps them where the owner or group stays.
-        struct stat made {};
-        const bool known = fstat(fd, &made) == 0;
         if (S_ISREG(st.st_mode) && !(m_moving && known && made.st_uid == st.st_uid))
             mode &= ~mode_t(S_ISUID);
-        if (S_ISREG(st.st_mode) && !(m_moving && known && made.st_gid == st.st_gid))
+        if (S_ISREG(st.st_mode) && !(m_moving && groupKept))
             mode &= ~mode_t(S_ISGID);
         // After the list, whose write rewrites the mode; the source's mode agrees
-        // with its list, so this leaves the list as it was. Some file systems
-        // have no modes to set; the copy is complete without one.
+        // with its list, so this changes the list only where the mode was narrowed.
+        // Some file systems have no modes to set; the copy is complete without one.
         fchmod(fd, mode);
         if (m_moving && (st.st_mode & (S_ISUID | S_ISGID))) {
             const mode_t missing = st.st_mode & (S_ISUID | S_ISGID) & ~(fstat(fd, &made) == 0 ? made.st_mode : 0);
@@ -936,6 +968,8 @@ public:
                           .arg(src, lost.join(QStringLiteral(", ")),
                                listLost ? QStringLiteral(", so only its owner has access") : QString(),
                                QString::fromLocal8Bit(strerror(why)));
+        if (!groupLost.isEmpty())
+            m_lost << groupLost;
     }
 
     // Copies `src` into `target` for a Copy task, reporting what the copy couldn't keep.
