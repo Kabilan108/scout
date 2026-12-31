@@ -540,14 +540,21 @@ fn folders_and_files_replace_each_other_without_a_gap() {
     let folder = |w: &Window| w.texts_in("inside").iter().any(|(t, _)| t == "one.txt");
     assert!(folder(&w));
     type_keys(&mut w, "G");
-    for _ in 0..500 {
+    let gapless = |w: &Window| {
+        let text = words(w).iter().any(|t| t == "# Notes");
+        assert!(folder(w) != text, "one or the other");
+        text
+    };
+    // One frame takes the key and the next begins to load. Then the clock stands still, so a busy machine
+    // doesn't make this a slow load, which would show a caption.
+    for _ in 0..2 {
         w.frame();
-        let text = words(&w).iter().any(|t| t == "# Notes");
-        assert!(folder(&w) != text, "one or the other");
-        if text {
-            break;
-        }
+        gapless(&w);
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !gapless(&w) && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(1));
+        w.rt.frame(0.0);
     }
     assert!(!folder(&w));
     assert!(w.rt.state.inside.path.as_os_str().is_empty());
