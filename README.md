@@ -131,6 +131,12 @@ In the trash (`gb`), `ur` restores the item under the cursor, or everything
 marked, to its original location. `:empty-trash` asks before deleting
 everything in it.
 
+Trashing never replaces anything already in the trash: a second `notes.md`
+goes in as `notes (2).md`. A file on another disk goes to that disk's own
+trash, `.Trash-<uid>` at its top or an administrator's `.Trash/<uid>`, and is
+never copied to your home. If that disk has no trash scout can use, the file
+stays where it is and scout says so.
+
 `R` writes the names to a temporary file and opens it in your editor
 (`set editor`, then `$VISUAL`, then `$EDITOR`, then nvim/vim/vi). Terminal
 editors open in your terminal (`$TERMINAL`, or the first of ghostty, kitty,
