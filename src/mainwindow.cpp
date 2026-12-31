@@ -2974,7 +2974,13 @@ bool MainWindow::applyRenames(const QList<QPair<QString, QString>> &renames, boo
             if (e.startsWith(QLatin1String("recovery needed: ")))
                 stranded << e;
         if (!stranded.isEmpty()) {
-            m_failure->setContent(QStringLiteral("rename failed: %1").arg(errors.first()), plural(int(stranded.size()), "file"), stranded.join(u'\n'));
+            const QString count = plural(int(stranded.size()), "file");
+            // Each line matters, and the log keeps them after the card is closed.
+            const QString cut = !logging::isOpen()        ? QString()
+                                : stranded.size() == 1 ? QStringLiteral("%1, listed in scout.log").arg(count)
+                                                       : QStringLiteral("%1, all listed in scout.log").arg(count);
+            m_failure->setContent(QStringLiteral("rename failed: %1").arg(errors.first()), count, stranded.join(u'\n'),
+                                  FailureCard::Keep::First, cut);
             m_failure->show();
             positionOverlays();
             for (const QString &s : stranded)
