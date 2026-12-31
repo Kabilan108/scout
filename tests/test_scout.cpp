@@ -2320,6 +2320,8 @@ private slots:
         // Names that can't be one.
         QCOMPARE(refusal({pair("a", "..")}), QStringLiteral(".. is not a usable name"));
         QCOMPARE(refusal({{at("a"), at("n") + QChar(0) + u'c'}}), QStringLiteral("n?c is not a usable name"));
+        QCOMPARE(refusal({{at("a"), QStringLiteral(":a")}}), QStringLiteral(":a is not a usable path"));
+        QCOMPARE(refusal({{at("a"), at("x") + u'/'}}), at("x") + QStringLiteral("/ is not a usable path"));
 
         // Renaming the symlink itself moves nothing else.
         QStringList errors;
@@ -2452,6 +2454,28 @@ private slots:
         QCOMPARE(readAll(at("one-kept")), QStringLiteral("one"));
         QCOMPARE(readAll(at("two")), QStringLiteral("two"));
         QVERIFY(!QFileInfo::exists(at("five")));
+
+        // Another program moves two away from its new name before a later rename fails. What is there now
+        // isn't two, so marks and undo must not adopt it.
+        renameFault = nullptr;
+        QVERIFY(QFile::remove(at("one")));
+        QVERIFY(QFile::rename(at("one-kept"), at("one")));
+        renameFault = [&](const QString &, const QString &to) {
+            if (!to.endsWith(QLatin1String("/fail")))
+                return 0;
+            syscall(SYS_renameat2, AT_FDCWD, QFile::encodeName(at("five")).constData(), AT_FDCWD, QFile::encodeName(at("two-kept")).constData(), 0);
+            writeFile(at("five"), "theirs");
+            return EACCES;
+        };
+        errors.clear();
+        done = renameAll({pair("one", "two"), pair("two", "five"), pair("three", "fail")}, &errors);
+        QCOMPARE(done.size(), 0);
+        QCOMPARE(errors, (QStringList{QStringLiteral("three → fail: Permission denied"),
+                                      QStringLiteral("recovery needed: %1 was moved to %2 and has changed there since").arg(at("two"), at("five"))}));
+        QCOMPARE(readAll(at("one")), QStringLiteral("one"));
+        QCOMPARE(readAll(at("two-kept")), QStringLiteral("two"));
+        QCOMPARE(readAll(at("five")), QStringLiteral("theirs"));
+        QCOMPARE(readAll(at("three")), QStringLiteral("three"));
     }
 
     void renamesThatCannotBePutBackAreFollowed() {
@@ -2541,6 +2565,28 @@ private slots:
         QCOMPARE(readAll(base + QStringLiteral("/notes.md")), QStringLiteral("theirs"));
         QVERIFY2(w.statusBar()->message().contains(QStringLiteral("notes.md has changed since")), qPrintable(w.statusBar()->message()));
         QCOMPARE(w.undoDepth(), 0);
+    }
+
+    void bulkRenameKeepsNamesStartingWithAColon() {
+        const QString base = makeTree();
+        writeFile(base + QStringLiteral("/:foo"), "foo");
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        // QDir::filePath takes ":foo" for a Qt resource, which made an untouched line look renamed.
+        w.bulkRenameWith([](const QStringList &lines) {
+            QStringList out = lines;
+            for (QString &l : out)
+                if (l == QLatin1String("notes.md"))
+                    l = QStringLiteral(":bar");
+            return out;
+        });
+        QVERIFY(w.prompt()->isOpen());
+        QCOMPARE(w.picker()->items().size(), 1);
+        keys(w, QStringLiteral("y"));
+        QTRY_VERIFY(QFileInfo::exists(base + QStringLiteral("/:bar")));
+        QCOMPARE(readAll(base + QStringLiteral("/:foo")), QStringLiteral("foo"));
+        QVERIFY(!QFileInfo::exists(base + QStringLiteral("/notes.md")));
     }
 
     void bulkRenameThroughEditor() {

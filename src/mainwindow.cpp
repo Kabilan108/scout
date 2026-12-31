@@ -2964,7 +2964,7 @@ bool MainWindow::applyRenames(const QList<QPair<QString, QString>> &renames, boo
     if (!errors.isEmpty()) {
         // Files that couldn't be renamed back stay listed until dismissed.
         QStringList stranded;
-        for (const QString &e : errors)
+        for (const QString &e : errors.mid(1))
             if (e.startsWith(QLatin1String("recovery needed: ")))
                 stranded << e;
         if (!stranded.isEmpty()) {
@@ -3139,10 +3139,11 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
                 error(QStringLiteral("line %1: names can't contain /; nothing renamed").arg(i + 1));
                 return;
             }
-            to = QDir(baseDir).filePath(line);
+            // Not QDir::filePath, which takes a name starting with ':' for a Qt resource.
+            to = baseDir.endsWith(u'/') ? baseDir + line : baseDir + u'/' + line;
         } else {
             to = QDir::cleanPath(line);
-            if (parentDir(to) != parentDir(from)) {
+            if (!to.startsWith(u'/') || parentDir(to) != parentDir(from)) {
                 error(QStringLiteral("line %1: bulk rename can't move items between folders").arg(i + 1));
                 return;
             }

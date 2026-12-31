@@ -1433,8 +1433,6 @@ struct Walk {
 
 Walk walkFolder(const QString &folder) {
     QStringList left = folder.split(u'/', Qt::SkipEmptyParts);
-    if (!folder.startsWith(u'/'))
-        left = QDir::currentPath().split(u'/', Qt::SkipEmptyParts) + left;
     Walk walk;
     QString here = QStringLiteral("/");
     int links = 0;
@@ -1473,9 +1471,14 @@ Walk walkFolder(const QString &folder) {
     return walk;
 }
 
-bool isUsableName(const QString &path) {
+// Why `path` can't be renamed or be a new name; empty if it can.
+QString pathProblem(const QString &path) {
     const QString name = baseName(path);
-    return !path.contains(QChar(0)) && !name.isEmpty() && name != QLatin1String(".") && name != QLatin1String("..");
+    if (path.contains(QChar(0)) || name.isEmpty() || name == QLatin1String(".") || name == QLatin1String(".."))
+        return QStringLiteral("%1 is not a usable name").arg(QString(name).replace(QChar(0), u'?'));
+    if (!path.startsWith(u'/') || path.endsWith(u'/'))
+        return QStringLiteral("%1 is not a usable path").arg(path);
+    return {};
 }
 
 // ".<name>.scout-<purpose>-<random>", shortened to fit a file name without cutting a character in half.
@@ -1502,8 +1505,8 @@ QString planRenames(const QList<QPair<QString, QString>> &renames, RenamePlan *p
     QList<Walk> fromWalks, toWalks;
     for (const auto &[from, to] : renames) {
         for (const QString &path : {from, to})
-            if (!isUsableName(path))
-                return QStringLiteral("%1 is not a usable name").arg(baseName(path).replace(QChar(0), u'?'));
+            if (const QString problem = pathProblem(path); !problem.isEmpty())
+                return problem;
         fromWalks << walkFolder(parentOf(from));
         toWalks << walkFolder(parentOf(to));
         plan->from << joinPath(fromWalks.last().real, baseName(from));
@@ -1666,10 +1669,15 @@ QList<QPair<QString, QString>> renameAll(const QList<QPair<QString, QString>> &r
     }
     for (int m = 0; m < count; ++m) {
         const auto &[from, to] = renames[moves[m]];
-        const QString &now = places[m].path;
-        if (now == plan.from[moves[m]])
+        const Place &place = places[m];
+        if (place.path == plan.from[moves[m]])
             continue;
-        const QString where = now == plan.to[moves[m]] ? to : joinPath(parentOf(from), baseName(now));
+        const QString where = place.path == plan.to[moves[m]] ? to : joinPath(parentOf(from), baseName(place.path));
+        // Marks and undo follow it only if it is still there.
+        if (fileStamp(place.path) != place.stamp) {
+            errors->append(QStringLiteral("recovery needed: %1 was moved to %2 and has changed there since").arg(from, where));
+            continue;
+        }
         errors->append(QStringLiteral("recovery needed: %1 is now at %2").arg(from, where));
         done.append({from, where});
     }
