@@ -10,6 +10,7 @@ pub mod folder;
 pub mod input;
 pub mod latest;
 pub mod look;
+pub mod memory;
 pub mod menu;
 pub mod navigation;
 pub mod options;

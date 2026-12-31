@@ -8,7 +8,7 @@ use rune::Tx;
 use scout_core::state::{Session, StateFile};
 use scout_core::{clipboard, commands, display_name, logging, os_message};
 
-use crate::folder::Listing;
+use crate::folder::{Listing, let_go};
 use crate::navigation::Slot;
 use crate::window::Scout;
 
@@ -237,7 +237,8 @@ impl Scout {
         }
         let others = self.tabs.all.iter().enumerate().filter(|(i, _)| *i != self.tabs.active);
         let needed: HashSet<&Path> = others.flat_map(|(_, tab)| tab.folders()).collect();
-        self.tabs.listings.retain(|path, _| needed.contains(path.as_path()));
+        let unneeded = self.tabs.listings.extract_if(|path, _| !needed.contains(path.as_path()));
+        unneeded.filter_map(|(_, listing)| listing.ok()).for_each(let_go);
     }
 
     /// The tabs of the window closed last. False if there were none.

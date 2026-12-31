@@ -1,5 +1,6 @@
 //! Reading, sorting and watching folders. Qt source: dirmodel.cpp.
 
+mod vigil;
 mod watcher;
 
 use std::borrow::Cow;
@@ -19,6 +20,7 @@ use crate::Cancel;
 use crate::entry::{FileEntry, extension};
 use crate::matcher::{category, fold_unit};
 
+pub use vigil::Vigil;
 pub use watcher::FolderWatcher;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +43,13 @@ pub struct ViewOptions {
 impl Default for ViewOptions {
     fn default() -> Self {
         Self { sort: SortKey::Name, reverse: false, dirs_first: true, show_hidden: false }
+    }
+}
+
+impl ViewOptions {
+    /// True if both put entries in the same order.
+    pub fn sorts_as(self, other: Self) -> bool {
+        (self.sort, self.reverse, self.dirs_first) == (other.sort, other.reverse, other.dirs_first)
     }
 }
 
@@ -126,7 +135,21 @@ pub fn list_unless_cancelled(path: &Path, cancel: &Cancel) -> io::Result<Option<
     if cancel.is_cancelled() {
         return Ok(None);
     }
-    let mut folder = open_folder(path)?;
+    read_folder(open_folder(path)?, path, cancel)
+}
+
+/// As [`list_directory`], with a watch that began before the first name was read. No watch means that a change
+/// since then would go unseen.
+pub fn list_watched(path: &Path) -> (io::Result<Vec<FileEntry>>, Option<Vigil>) {
+    let folder = match open_folder(path) {
+        Ok(folder) => folder,
+        Err(error) => return (Err(error.into()), None),
+    };
+    let vigil = folder.fd().ok().and_then(Vigil::begin);
+    (read_folder(folder, path, &Cancel::default()).map(Option::unwrap_or_default), vigil)
+}
+
+fn read_folder(mut folder: Dir, path: &Path, cancel: &Cancel) -> io::Result<Option<Vec<FileEntry>>> {
     let mut entries = Vec::new();
     while let Some(found) = folder.read() {
         if cancel.is_cancelled() {
