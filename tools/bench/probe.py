@@ -196,6 +196,15 @@ def drain(pid: int, limit: float = 5) -> bool:
     return False
 
 
+def gpu_busy_percent() -> int | None:
+    """How busy the graphics card is, on an NVIDIA one. A lock on this machine doesn't hold off every job on the card."""
+    try:
+        command = ["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"]
+        return int(subprocess.run(command, check=True, capture_output=True, text=True, timeout=10).stdout.splitlines()[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
 def _policies(name: str) -> list[str]:
     files = Path("/sys/devices/system/cpu/cpufreq").glob(f"policy*/{name}")
     return sorted({f.read_text().strip() for f in files})

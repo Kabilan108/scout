@@ -86,12 +86,12 @@ class Sums(unittest.TestCase):
         return table
 
     def test_the_clock_has_a_floor_and_an_error(self) -> None:
-        found = report.clock(self.timed([1.0, 2.0, 3.0], 10))
+        found = report.clock(self.timed([1.0, 2.0, 3.0], 10), "validate")
         assert found
         self.assertEqual((found.floor, found.floor_p95, found.error, found.is_fine), (2, 3, 1, True))
-        coarse = report.clock(self.timed([1.0, 5.0, 9.0], 10))
+        coarse = report.clock(self.timed([1.0, 5.0, 9.0], 10), "validate")
         self.assertFalse(coarse and coarse.is_fine)
-        self.assertIsNone(report.clock({}))
+        self.assertIsNone(report.clock({}, "latency"))
 
     def test_an_added_delay_has_to_be_seen(self) -> None:
         line = lambda added: [
@@ -99,11 +99,13 @@ class Sums(unittest.TestCase):
         ]
         self.assertEqual(line(10.5), ["floor", "10", "10.00", "10.5 [10.5, 10.5]", "+0.50", "yes"])
         self.assertEqual(line(5)[-2:], ["-5.00", "NO"])
-        self.assertIn("Not measured", report.delays({}))
+        self.assertIn("not checked", report.delays({}))
 
-    def test_a_coarse_clock_judges_nothing(self) -> None:
-        for floor, wanted in (([1.0, 2.0], "pass"), ([1.0, 9.0], "unknown")):
-            table = self.timed(floor, 10)
+    def test_a_part_is_judged_by_its_own_floor(self) -> None:
+        for floor, elsewhere, wanted in (([1.0, 2.0], [9.0], "pass"), ([1.0, 9.0], [1.0], "unknown"), (None, [1.0], "unknown")):
+            table = self.timed(elsewhere, 10)
+            if floor:
+                table["latency", "key-to-row", report.VISIBLE, "floor"] = {r: floor for r in range(7)}
             table["latency", "key-to-row", report.VISIBLE, "after"] = {r: [9.0, 10.0] for r in range(7)}
             rows = {row[1]: row for row in report.goals(table, "after", "qt", "before")}
             self.assertEqual(rows["one key to visible, p95, ms"][4], wanted)

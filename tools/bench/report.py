@@ -240,33 +240,40 @@ class Clock:
         return self.floor_p95 <= COARSEST_CLOCK
 
 
-def clock(table: dict[Key, Samples]) -> Clock | None:
-    readings = [
-        v
-        for (part, case, name, label), s in table.items()
-        if label == FLOOR and name == VISIBLE and case in ("delay-0", "key-to-row")
-        for v in pooled(s, s)
-    ]
-    if not readings:
+def clock(table: dict[Key, Samples], part: str) -> Clock | None:
+    """From the reference program's own turns in the same part, since the machine changes between parts."""
+    cases = {"validate": "delay-0", "latency": "key-to-row", "held": "held-key"}
+    samples = table.get((part, cases[part], VISIBLE, FLOOR))
+    if not samples:
         return None
+    readings = pooled(samples, samples)
     low, high = percentile(readings, 2.5), percentile(readings, 97.5)
     return Clock(median(readings), percentile(readings, 95), (high - low) / 2)
 
 
+def floors(table: dict[Key, Samples]) -> str:
+    rows = []
+    for part in ("validate", "latency", "held"):
+        if found := clock(table, part):
+            fine = "yes" if found.is_fine else f"NO, p95 is over {COARSEST_CLOCK} ms"
+            rows.append([part, f"{found.floor:.2f}", f"{found.floor_p95:.2f}", f"±{found.error:.2f}", fine])
+    if not rows:
+        return "Not measured: no part with the reference program is in this data, so no latency can be judged."
+    return grid(["part", "floor, median ms", "floor, p95 ms", "stated error of one reading, ms", "fine enough to judge"], rows)
+
+
 def delays(table: dict[Key, Samples]) -> str:
     """How much later the median picture came with a delay of known length than without."""
-    found = clock(table)
+    found = clock(table, "validate")
     if not found:
-        return "Not measured: neither the validate nor the latency part is in this data, so no latency can be judged."
+        return "Added delays: not checked, since the validate part is not in this data."
     rows = []
-    for (part, case, name, label), samples in sorted(
-        table.items(), key=lambda item: (item[0][3] != FLOOR, item[0][3], len(item[0][1]), item[0][1])
-    ):
+    order = sorted(table.items(), key=lambda item: (item[0][3] != FLOOR, item[0][3], len(item[0][1]), item[0][1]))
+    for (part, case, name, label), samples in order:
         without = table.get((part, "delay-0", name, label))
         if part == "validate" and name == VISIBLE and case != "delay-0" and without:
-            real = median(pooled(table[part, case, DELAYED, label], samples)) - median(
-                pooled(table[part, "delay-0", DELAYED, label], without)
-            )
+            slow, fast = table[part, case, DELAYED, label], table[part, "delay-0", DELAYED, label]
+            real = median(pooled(slow, slow)) - median(pooled(fast, fast))
             # The same repeats are drawn for both.
             tagged: dict[int, list[Any]] = {
                 r: [(True, v) for v in samples[r]] + [(False, v) for v in without[r]] for r in samples.keys() & without.keys()
@@ -274,26 +281,9 @@ def delays(table: dict[Key, Samples]) -> str:
             seen = estimate(tagged, _difference_of_medians)
             within = "yes" if abs(seen.value - real) <= found.error else "NO"
             what = f"{number(seen.value)} [{number(seen.low)}, {number(seen.high)}]"
-            rows.append(
-                [
-                    label,
-                    case.removeprefix("delay-"),
-                    f"{real:.2f}",
-                    what,
-                    f"{seen.value - real:+.2f}",
-                    within if label == FLOOR else "-",
-                ]
-            )
-    coarse = "" if found.is_fine else f" Too coarse to judge a goal: over {COARSEST_CLOCK} ms."
-    text = f"Floor, the time of a program that only marks a row: median {found.floor:.2f} ms, p95 {found.floor_p95:.2f} ms.{coarse}\n"
-    text += f"Stated error of one reading: ±{found.error:.2f} ms, half the range of 95% of the floor's readings.\n"
-    if not rows:
-        return text + "\nAdded delays: not checked, since the validate part is not in this data."
-    return (
-        text
-        + "\n"
-        + grid(["program", "ms asked", "ms really added", "ms seen [95%]", "error, ms", "within the stated error"], rows)
-    )
+            asked = case.removeprefix("delay-")
+            rows.append([label, asked, f"{real:.2f}", what, f"{seen.value - real:+.2f}", within if label == FLOOR else "-"])
+    return grid(["program", "ms asked", "ms really added", "ms seen [95%]", "error, ms", "within the stated error"], rows)
 
 
 def _difference_of_medians(tagged: list[Any]) -> float:
@@ -305,7 +295,6 @@ def goals(table: dict[Key, Samples], label: str, reference: str, before: str) ->
     """Each goal with what was found. A goal without data stays in the table as unknown, and so do those of latency when
     the clock is too coarse. CPU goals come twice: load moves the time, but hardly the instructions."""
     rows: list[list[str]] = []
-    timed = clock(table)
     costs = (("CPU", "CPU, ms/key"), ("instructions", "instructions, million/key"))
 
     def judge(goal: str, limit: float, key: tuple[str, str, str], statistic: Statistic = median, base: str | None = None) -> None:
@@ -316,6 +305,7 @@ def goals(table: dict[Key, Samples], label: str, reference: str, before: str) ->
             return
         found = estimate(samples, statistic, other)
         what = f"{number(found.value)} [{number(found.low)}, {number(found.high)}]"
+        timed = clock(table, key[0]) if key[2] == VISIBLE else None
         coarse = key[2] == VISIBLE and not (timed and timed.is_fine)
         rows.append([label, goal, what, number(limit), "unknown" if coarse else verdict(found, limit)])
 
@@ -359,6 +349,9 @@ def conditions(records: list[Record], quiet_load: float) -> str:
     lines.append(
         f"Load, 1 minute: {min(loads):.1f} to {max(loads):.1f}, median {median(loads):.1f}. Time: {records[0]['time']} to {records[-1]['time']}."
     )
+    busy = [r["gpu_busy_before"] for r in records if r.get("gpu_busy_before") is not None]
+    if busy:
+        lines.append(f"Graphics card before each turn: {min(busy)} to {max(busy)}% busy, median {median(busy):.0f}%.")
     machine = records[0]["machine"]
     lines.append(
         f"{machine['cpu']}, {machine['cpus']} threads, governor {'/'.join(machine['governor'])}, Linux {machine['kernel']}."
@@ -429,7 +422,7 @@ def section(records: list[Record], title: str, chosen: argparse.Namespace) -> No
     labels = {r["binary"]["label"] for r in records} - {chosen.reference, FLOOR}
     rows = [row for label in sorted(labels) for row in goals(table, label, chosen.reference, chosen.before)]
     print(f"# {title}\n\n" + conditions(records, chosen.quiet_load))
-    print("\n## Latency clock\n\n" + delays(table))
+    print("\n## Latency clock\n\n" + floors(table) + "\n\n" + delays(table))
     print("\n## Latency\n\nRaw values. The floor is a row of its own and taken off nothing.\n\n" + percentiles(table))
     print("\n## Goals\n\nPass or fail needs the whole 95% interval on one side, and 5 repeats.\n")
     print(grid(["program", "goal", "found [95%]", "limit", "verdict"], rows))

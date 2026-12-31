@@ -144,7 +144,11 @@ def run_part(name: str, options: dict[str, Any], binaries: list[Binary], files: 
             missing = list(part.cases)
             # The same pauses and directions for every program in a repeat.
             pauses = random.Random(f"{options['seed']}-{name}-{repeat}")
-            began = {"time": datetime.now(UTC).isoformat(), "load_before": os.getloadavg()}
+            began = {
+                "time": datetime.now(UTC).isoformat(),
+                "load_before": os.getloadavg(),
+                "gpu_busy_before": probe.gpu_busy_percent(),
+            }
 
             def emit(
                 case: str, data: dict[str, Any], backend: dict[str, Any] | None = None, problems: list[str] | None = None

@@ -61,8 +61,9 @@ before that, when the compositor put the picture out. It makes one every 2 ms at
 **The floor** is what measuring costs. A tiny program (`harness-input --control`) does nothing but mark the next row the moment a
 key comes, and takes its turns among the others. The report shows it as a row of its own and never takes it off anything. The
 **stated error** of one reading is half the range that 95% of the floor's readings are in. Added delays have to come out within
-it. The reference program waits by itself, and scout is stopped with SIGSTOP. If the floor's 95th percentile is over 4 ms, the
-latency goals stay unknown.
+it. The reference program waits by itself, and scout is stopped with SIGSTOP. Each part is judged by the floor of its own turns: if
+its 95th percentile is over 4 ms, the latency goals of that part stay unknown. Another job on the graphics card does that, since
+reading back waits for it. `gpu_busy_before` in the raw data says how busy the card was.
 
 **With a held key**, a key counts as visible with the first picture that has the cursor on its row or beyond, since several keys may
 share one. The report says how many did. The keys are sent one by one: a program that repeats a held key by itself leaves no
