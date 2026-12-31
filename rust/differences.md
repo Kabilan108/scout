@@ -38,8 +38,8 @@ Tony decides on the first section before the switch. The others are for referenc
 - Nothing touches a copy that is still being made: "is still being copied". This also holds for a second scout.
 - A copied access list never gives the copy's new group more than others get. In the Qt build it can for the instant before the
   mode is set.
-- Undoing a move or a copy looks at each item again right before its turn, and leaves alone one that was replaced meanwhile.
-- A move to another disk keeps an original whose mode, owner, access list or attributes changed after it was copied.
+- Undoing the move of two names of one file works on a disk without creation times too. The Qt build leaves the second one alone
+  there, since moving the first changes the only time it has to go by.
 - While a copy or a move runs, renames and new files also keep away from a copy that had to be called "name (2)", and from every
   symlink on the way to the task's files. Other tasks wait for those symlinks too.
 - A restore also keeps other tasks away from the item's info file in the trash.

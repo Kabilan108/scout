@@ -278,6 +278,12 @@ impl World {
         assert_eq!(progress.errors.is_empty(), !failed);
     }
 
+    fn is_possible(&self, source: &Path, into: &Path, moving: bool) -> bool {
+        self.model.id(source).is_some()
+            && !into.starts_with(source)
+            && (moving && self.model.root(source) == self.model.root(into) || self.model.can_copy(source))
+    }
+
     fn copy_or_move(&mut self, moving: bool) {
         let (sources, into) = (self.some_paths(), self.folder());
         if sources.is_empty() {
@@ -287,11 +293,9 @@ impl World {
         let (id, progress) = self.run(job.clone(), true);
         let mut done = progress.created.iter();
         let mut expected = Vec::new();
-        for source in &sources {
+        for (i, source) in sources.iter().enumerate() {
             let stays = moving && source.parent() == Some(&into);
-            let possible = self.model.id(source).is_some()
-                && !into.starts_with(source)
-                && (moving && self.model.root(source) == self.model.root(&into) || self.model.can_copy(source));
+            let possible = self.is_possible(source, &into, moving);
             if stays && self.model.id(source).is_some() {
                 expected.push(Some(source.clone()));
                 continue;
@@ -305,6 +309,10 @@ impl World {
             let Some(created) = done.next() else {
                 // Only a cancelled task may stop short.
                 assert_eq!(progress.state, TaskState::Cancelled);
+                // This one can have been waiting for the others, of which one had failed by then.
+                if sources[i..].iter().any(|source| !self.is_possible(source, &into, moving)) {
+                    expected.push(None);
+                }
                 break;
             };
             assert_eq!(*created, to);

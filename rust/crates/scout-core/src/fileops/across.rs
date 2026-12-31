@@ -13,7 +13,7 @@ use super::copy::{Staged, measure, stage};
 use super::remove::{Which, remove};
 use super::rename::remove_empty;
 use super::run::{LEFT_ALONE, Run};
-use super::sys::Place;
+use super::sys::{Place, Stat};
 use crate::os_message;
 
 const LEFTOVERS: &str = "copied, but the original could not be fully removed";
@@ -74,11 +74,16 @@ impl Run<'_> {
     /// Copies the item, and leaves the rest to [`Self::finish_moves`].
     pub fn move_across(&self, next: Move) {
         let bytes = measure(self, &next.from);
+        // Measuring a large folder takes a while, and so would copying what has taken its place.
+        if !Stat::at(&next.from.folder, &next.from.name).is_ok_and(|now| self.is_as_recorded(&now)) {
+            self.error(&next.source, LEFT_ALONE);
+            return remove_empty(&next.parents);
+        }
         self.update(|p| p.total_bytes += bytes);
         let name = next.exact.as_ref().unwrap_or(&next.from.name);
         let Some(staged) = stage(self, &next.from, &next.into, name, true) else { return remove_empty(&next.parents) };
         // Swapped between the last look at it and now. Then this is a copy of something else.
-        if self.recorded.get().is_some_and(|recorded| staged.copied.top_stamp(&next.from) != Some(recorded)) {
+        if !staged.copied.top(&next.from).is_some_and(|copied| self.is_as_recorded(copied)) {
             self.error(&next.source, LEFT_ALONE);
             staged.discard(self);
             return remove_empty(&next.parents);
@@ -128,11 +133,11 @@ impl Run<'_> {
                 Some(format!("the copy could not be written to the disk: {}", os_message(&error.into())))
             } else if !staged.is_at(&to) {
                 Some("the copy was moved or deleted meanwhile".into())
-            } else if !staged.copied.top_unchanged(self, &m.from) {
-                Some("it changed during the move".into())
             // Removing the original would lose for good what the copy couldn't keep.
             } else if !staged.lost.is_empty() {
                 Some("the copy lacks some of its metadata".into())
+            } else if !staged.copied.top_unchanged(self, &m.from) {
+                Some("it changed during the move".into())
             } else {
                 None
             };

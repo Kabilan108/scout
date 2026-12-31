@@ -19,7 +19,6 @@ use super::sys::{self, Place, Stat};
 use super::walk::{OpenFolders, Outcome, Visit, Visitor, walk};
 use super::{INSIDE_ITSELF, unique_destination};
 use crate::os_message;
-use crate::undo::FileStamp;
 
 const UNSUPPORTED: &str = "unsupported file type";
 const IN_KERNEL: usize = 8 << 20;
@@ -72,8 +71,8 @@ impl Copied {
     }
 
     /// What was copied as the top of the tree.
-    pub fn top_stamp(&self, top: &Place) -> Option<FileStamp> {
-        self.entries.get(&(0, top.name.clone())).map(|original| original.stat.stamp)
+    pub fn top(&self, top: &Place) -> Option<&Stat> {
+        self.entries.get(&(0, top.name.clone())).map(|original| &original.stat)
     }
 }
 
@@ -472,10 +471,11 @@ fn readable(from: &Place) -> rustix::io::Result<bool> {
 pub(super) fn measure(run: &Run<'_>, top: &Place) -> u64 {
     struct Measure<'a>(&'a Run<'a>, u64);
     impl Visitor for Measure<'_> {
-        fn visit(&mut self, parent: BorrowedFd<'_>, name: &OsStr, _path: &Path) -> Visit {
+        fn visit(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Visit {
             if self.0.cancelled() {
                 return Visit::Done(Outcome::Stop);
             }
+            self.0.step(Step::Measure, path);
             match Stat::at(parent, name) {
                 Ok(stat) if stat.is_folder() => {
                     let opened = sys::open_folder(parent, name).and_then(|folder| Ok((Stat::of(&folder)?, folder)));
