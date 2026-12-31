@@ -17,18 +17,26 @@ pub const PIECE: usize = 256;
 /// Points to scroll sideways before other pieces are drawn. As many are drawn beyond each edge.
 pub const STRIDE: f32 = 512.0;
 pub const LONG: usize = 1024;
+/// Of the scroll viewport. Every text has the same one, so that Rune changes the words of the last text's lines instead
+/// of making new ones. What it was scrolled to would stay too: see [`Scout::text_starts`].
+///
+/// [`Scout::text_starts`]: crate::window::Scout::text_starts
+pub const KEY: &str = "preview-text";
 
 /// Written while drawing, read by the next key.
 #[derive(Default)]
 pub struct Scrolled {
     offset: Cell<[f32; 2]>,
     view: Cell<[f32; 2]>,
+    /// How far it goes sideways.
+    across: Cell<f32>,
 }
 
 impl Scrolled {
     pub fn set(&self, at: &ScrollPos) {
         self.offset.set(at.offset);
         self.view.set(at.viewport);
+        self.across.set(at.max[0]);
     }
     pub fn offset(&self) -> [f32; 2] {
         self.offset.get()
@@ -36,8 +44,7 @@ impl Scrolled {
 }
 
 pub struct Text {
-    id: u64,
-    /// Goes up when the same file is loaded again.
+    /// No other text has it, not even the same file's after a change.
     pub version: u64,
     pub lines: Vec<String>,
     /// Per line, or empty: see [`TextPreview::tokens`].
@@ -56,8 +63,7 @@ impl Text {
         static LAST: AtomicU64 = AtomicU64::new(0);
         let TextPreview { lines, tokens, is_file_text } = text;
         Self {
-            id: LAST.fetch_add(1, Ordering::Relaxed),
-            version: 0,
+            version: LAST.fetch_add(1, Ordering::Relaxed),
             columns: lines.iter().map(|line| columns(line)).max().unwrap_or(0),
             has_long_lines: lines.iter().any(|line| line.len() > LONG),
             lines,
@@ -70,12 +76,7 @@ impl Text {
 
     /// The same file's text after a change.
     pub fn with(self, text: TextPreview) -> Self {
-        Self { id: self.id, version: self.version + 1, scrolled: self.scrolled, stride: self.stride, ..Self::new(text) }
-    }
-
-    /// Of its scroll viewport. Another text's starts at the top.
-    pub fn key(&self) -> String {
-        format!("preview-text-{}", self.id)
+        Self { scrolled: self.scrolled, stride: self.stride, ..Self::new(text) }
     }
 
     /// The first line in sight, from 0.
@@ -98,7 +99,7 @@ impl Text {
         let to = y + down * line;
         let to = if down != 0.0 && down.fract() == 0.0 { ((to - MARGIN) / line).round() * line + MARGIN } else { to };
         // The margin above the first line shows with it.
-        let to = [(x + across).max(0.0), if to <= MARGIN { 0.0 } else { to.min(last) }];
+        let to = [(x + across).clamp(0.0, self.scrolled.across.get().max(0.0)), if to <= MARGIN { 0.0 } else { to.min(last) }];
         self.scrolled.offset.set(to);
         (to[0], to[1])
     }
