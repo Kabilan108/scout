@@ -48,16 +48,17 @@ bool isStale(int fd, const char *path) {
     return fstat(fd, &ours) != 0 || stat(path, &onDisk) != 0 || onDisk.st_ino != ours.st_ino || onDisk.st_dev != ours.st_dev;
 }
 
-void writeAll(int fd, const char *data, size_t size) {
+bool writeAll(int fd, const char *data, size_t size) {
     while (size > 0) {
         const ssize_t n = ::write(fd, data, size);
         if (n < 0 && errno == EINTR)
             continue;
         if (n <= 0)
-            return;
+            return false;
         data += n;
         size -= size_t(n);
     }
+    return true;
 }
 
 int openFile(const QByteArray &path) { return ::open(path.constData(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644); }
@@ -231,11 +232,11 @@ QString logging::path() {
     return QFile::decodeName(s.path);
 }
 
-void logging::write(Level level, const QString &text) {
+bool logging::write(Level level, const QString &text) {
     LogState &s = state();
     std::lock_guard lock(s.mutex);
     if (!s.enabled)
-        return;
+        return false;
     QString body = text;
     body.replace(u'\n', QStringLiteral("\n    "));
     const QByteArray line = QStringLiteral("%1 [%2] %3 %4\n")
@@ -247,8 +248,7 @@ void logging::write(Level level, const QString &text) {
     writeAll(STDERR_FILENO, line.constData(), size_t(line.size()));
     // Before writing: an idle process's descriptor may point at a rotated, even deleted, file.
     rotateIfNeeded(s);
-    if (g_fd.load() >= 0)
-        writeAll(g_fd.load(), line.constData(), size_t(line.size()));
+    return g_fd.load() >= 0 && writeAll(g_fd.load(), line.constData(), size_t(line.size()));
 }
 
 void logging::installMessageHandler() { qInstallMessageHandler(messageHandler); }

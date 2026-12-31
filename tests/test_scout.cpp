@@ -2673,6 +2673,47 @@ private slots:
         two.grab();
     }
 
+    // A full disk may be why the rollback failed, and then the log can't take
+    // the list either. The card doesn't send anyone to look for it there.
+    void aFailedRollbackPointsToTheLogOnlyIfItsListGotThere() {
+        if (!QFileInfo::exists(QStringLiteral("/dev/full")))
+            QSKIP("needs /dev/full");
+        // Every write to it fails, as on a full disk.
+        const QString log = m_root.path() + QStringLiteral("/log-full/scout.log");
+        QVERIFY(QDir().mkpath(QFileInfo(log).absolutePath()));
+        QVERIFY(QFile::link(QStringLiteral("/dev/full"), log));
+        QVERIFY(logging::open(log));
+        const auto closeLog = qScopeGuard([] { logging::close(); });
+        QVERIFY(!logging::error(QStringLiteral("nowhere to go")));
+        const QString base = makeTree() + QStringLiteral("/many");
+        QList<QPair<QString, QString>> renames;
+        QStringList stranded;
+        for (int i = 1; i <= 9; ++i) {
+            const QString from = base + QStringLiteral("/f%1").arg(i), to = base + QStringLiteral("/g%1").arg(i);
+            writeFile(from);
+            renames.append({from, to});
+            stranded << QStringLiteral("recovery needed: %1 is now at %2").arg(from, to);
+        }
+        writeFile(base + QStringLiteral("/last"));
+        renames.append({base + QStringLiteral("/last"), base + QStringLiteral("/fail")});
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        renameFault = [](const QString &from, const QString &to) {
+            return to.endsWith(QLatin1String("/fail")) || QFileInfo(from).fileName().startsWith(u'g') ? EACCES : 0;
+        };
+        auto unhook = qScopeGuard([] { renameFault = nullptr; });
+        QVERIFY(!w.applyRenames(renames));
+        renameFault = nullptr;
+        FailureCard *card = w.failureCard();
+        QVERIFY(card->isVisible());
+        QCOMPARE(card->lines(), stranded.mid(0, 6));
+        QCOMPARE(card->meta(), QStringLiteral("9 files"));
+        // A log that takes lines says so.
+        QVERIFY(logging::open(m_root.path() + QStringLiteral("/log-full/working.log")));
+        QVERIFY(logging::error(QStringLiteral("written")));
+    }
+
     void bulkRenameRefusesUnsafeEdits() {
         const QString base = makeTree();
         writeFile(base + QStringLiteral("/src/file"), "F");
