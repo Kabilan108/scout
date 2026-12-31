@@ -224,6 +224,7 @@ impl Scout {
                 }
                 self.trigger.clear();
             }
+            KeyResult::None if !waited => self.keep_view(tx),
             KeyResult::Pending | KeyResult::None => {}
         }
     }

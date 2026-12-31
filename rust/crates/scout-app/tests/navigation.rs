@@ -297,6 +297,47 @@ fn keys_in_one_batch_act_in_their_order() {
 }
 
 #[test]
+fn a_key_without_a_binding_builds_nothing() {
+    let mut w = long_folder();
+    for key in [plain('Q'), (Key::Function(9), Mods::NONE)] {
+        assert_eq!(work_for(&mut w, &held(&key)), (0, 0), "{key:?}");
+    }
+    w.keys("5");
+    assert!(w.shows("status", "5"));
+    w.keys("Q");
+    assert!(!w.shows("status", "5"), "it drops the count");
+    w.keys("g");
+    w.wait(1.0);
+    assert!(w.rect("which-key").is_some());
+    w.keys("Q");
+    assert!(w.rect("which-key").is_none() && !w.shows("status", "g"));
+    w.burst(&[plain('j'), plain('Q')]);
+    assert!(w.shows("status", "2/500"), "it doesn't hide the move before it");
+}
+
+/// Keys wait for a folder that is still being listed, and then act as if each came on its own.
+#[test]
+fn keys_that_waited_for_a_listing_act_in_their_order() {
+    let mut w = long_folder();
+    let cases = [("kj", "001"), ("5jk", "004"), ("9k3jkkkkj", "001"), ("Gjk", "498"), ("G9j2k", "497"), ("Gkkjjjk", "498")];
+    for (keys, name) in cases {
+        w.run("cd ~");
+        w.rt.state.last_selected.clear();
+        w.run_now("cd ~/long");
+        assert!(!w.rt.state.current.loaded);
+        w.burst(&keys.chars().map(plain).collect::<Vec<_>>());
+        assert_eq!(w.under_cursor(), name, "{keys} while it is listed");
+        w.keys("gg");
+        w.burst(&keys.chars().map(plain).collect::<Vec<_>>());
+        assert_eq!(w.under_cursor(), name, "{keys} in one frame");
+        w.keys("gg");
+        keys.chars().for_each(|key| w.keys(&key.to_string()));
+        assert_eq!(w.under_cursor(), name, "{keys} one by one");
+        assert!(cursor_shows(&w));
+    }
+}
+
+#[test]
 fn a_count_or_a_card_goes_with_a_key_that_moves_nothing() {
     let root = tree();
     fs::write(root.path().join("config/scout.conf"), "map gk up\nmap gj bottom\n").unwrap();
