@@ -53,6 +53,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <grp.h>
 #include <optional>
 #include <csignal>
 #include <dirent.h>
@@ -88,6 +89,7 @@ Gate copyGate, unlinkGate;
 Gate lookupGate;
 std::function<int()> syncHook; // returns an errno
 std::function<int(const char *name)> setxattrHook; // the errno for an attribute a copy can't get, or 0
+std::function<int(gid_t group)> chownHook; // the errno for a group a copy can't get, or 0
 std::atomic_bool breakReaddir = false; // reading any folder named "broken" fails after one entry
 std::function<void(const char *to)> renameHook; // runs just before each renameat2(), as another program could
 // A nonzero errno makes that renameat2() fail. Set only while no task runs.
@@ -138,6 +140,13 @@ extern "C" int fsetxattr(int fd, const char *name, const void *value, size_t siz
     return int(syscall(SYS_fsetxattr, fd, name, value, size, flags));
 }
 
+extern "C" int fchown(int fd, uid_t owner, gid_t group) noexcept {
+    errno = chownHook ? chownHook(group) : 0;
+    if (errno != 0)
+        return -1;
+    return int(syscall(SYS_fchown, fd, owner, group));
+}
+
 extern "C" dirent *readdir(DIR *dir) {
     static const auto real = reinterpret_cast<dirent *(*)(DIR *)>(dlsym(RTLD_NEXT, "readdir"));
     if (breakReaddir) {
@@ -164,6 +173,27 @@ mode_t modeOf(const QString &path) {
     struct stat st {};
     return lstat(QFile::encodeName(path).constData(), &st) == 0 ? st.st_mode & 07777 : mode_t(-1);
 }
+
+gid_t groupOf(const QString &path) {
+    struct stat st {};
+    return lstat(QFile::encodeName(path).constData(), &st) == 0 ? st.st_gid : gid_t(-1);
+}
+
+QString groupName(gid_t gid) {
+    const group *g = getgrgid(gid);
+    return g ? QString::fromLocal8Bit(g->gr_name) : QString::number(gid);
+}
+
+// A group this user belongs to besides their own, which files can be given.
+std::optional<gid_t> secondGroup() {
+    gid_t groups[256];
+    const int count = getgroups(256, groups);
+    const auto end = groups + std::max(count, 0);
+    const auto found = std::find_if(groups, end, [](gid_t g) { return g != getegid(); });
+    return found == end ? std::nullopt : std::optional<gid_t>(*found);
+}
+
+bool setGroup(const QString &path, gid_t gid) { return lchown(QFile::encodeName(path).constData(), uid_t(-1), gid) == 0; }
 
 // 0, or the errno.
 int setAttribute(const QString &path, const char *name, const QByteArray &value) {
@@ -4419,34 +4449,186 @@ private slots:
                 QSKIP(qPrintable(QStringLiteral("setuid and setgid bits refused here: ") + QString::fromLocal8Bit(strerror(errno))));
             QCOMPARE(modeOf(sources.last()), mode_t(mode));
         }
-        // A copy made by this user gets its primary group, so another group can't stay.
-        gid_t groups[256];
-        const int count = getgroups(256, groups);
-        const auto another = std::find_if(groups, groups + std::max(count, 0), [](gid_t g) { return g != getegid(); });
-        const QString foreign = from + QStringLiteral("/foreign");
-        const bool hasForeign = another != groups + std::max(count, 0);
-        if (hasForeign) {
-            writeFile(foreign);
-            QCOMPARE(chown(QFile::encodeName(foreign).constData(), uid_t(-1), *another), 0);
-            QCOMPARE(chmod(QFile::encodeName(foreign).constData(), 02755), 0);
-            sources << foreign;
+        // A copy made by this user gets its primary group, and then the group of
+        // the original if the user is in it, and only then its setgid bit.
+        const std::optional<gid_t> another = secondGroup();
+        const QString foreign = from + QStringLiteral("/foreign"), stays = from + QStringLiteral("/stays");
+        if (another) {
+            for (const QString &file : {foreign, stays}) {
+                writeFile(file);
+                QVERIFY(setGroup(file, *another));
+                QCOMPARE(chmod(QFile::encodeName(file).constData(), 02755), 0);
+            }
+            sources << stays;
         }
+        const auto reset = qScopeGuard([] { chownHook = {}; });
         TaskManager tasks;
         QSignalSpy finished(&tasks, &TaskManager::taskFinished);
         Task *move = tasks.start(Task::Move, sources, into);
         QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(move->progress().errors, QStringList());
         QCOMPARE(modeOf(into + QStringLiteral("/suid")), mode_t(04755));
         QCOMPARE(modeOf(into + QStringLiteral("/sgid")), mode_t(02755));
-        QVERIFY(!QFileInfo::exists(sources[0]) && !QFileInfo::exists(sources[1]));
-        if (!hasForeign) {
-            QCOMPARE(move->progress().errors, QStringList());
-            QSKIP("checked the owner's own bits; no second group to check one that can't stay");
-        }
-        QCOMPARE(move->progress().errors,
+        for (const QString &source : std::as_const(sources))
+            QVERIFY(!QFileInfo::exists(source));
+        if (!another)
+            QSKIP("checked the owner's own bits; no second group to check one that stays or can't");
+        QCOMPARE(groupOf(into + QStringLiteral("/stays")), *another);
+        QCOMPARE(modeOf(into + QStringLiteral("/stays")), mode_t(02755));
+        // As if the user weren't in that group.
+        chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
+        Task *kept = tasks.start(Task::Move, {foreign}, into);
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(kept->progress().errors,
                  (QStringList{QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata").arg(foreign),
                               QStringLiteral("%1: copied without its setgid bit (%2)").arg(foreign, QString::fromLocal8Bit(strerror(EPERM)))}));
         QCOMPARE(modeOf(foreign), mode_t(02755));
         QCOMPARE(modeOf(into + QStringLiteral("/foreign")), mode_t(0755));
+    }
+
+    void copiesKeepTheirGroupWhereTheUserIsInIt() {
+        const std::optional<gid_t> another = secondGroup();
+        if (!another)
+            QSKIP("needs a second group this user belongs to");
+        const QString base = makeTree(), src = base + QStringLiteral("/src"), beta = base + QStringLiteral("/beta");
+        writeFile(src + QStringLiteral("/secret.txt"));
+        writeFile(src + QStringLiteral("/shared.txt"));
+        writeFile(src + QStringLiteral("/pkg/inner.txt"));
+        const QList<QPair<QString, mode_t>> modes = {{QStringLiteral("/secret.txt"), 0640}, {QStringLiteral("/shared.txt"), 0664},
+                                                     {QStringLiteral("/pkg/inner.txt"), 0640}, {QStringLiteral("/pkg"), 0770}};
+        for (const auto &[name, mode] : modes) {
+            QVERIFY(setGroup(src + name, *another));
+            QCOMPARE(chmod(QFile::encodeName(src + name).constData(), mode), 0);
+        }
+        // A folder's setgid bit would give the copy its group instead.
+        const QString team = base + QStringLiteral("/team"), mine = src + QStringLiteral("/mine.txt");
+        QDir().mkpath(team);
+        QVERIFY(setGroup(team, *another));
+        const bool inherits = chmod(QFile::encodeName(team).constData(), 02775) == 0;
+        writeFile(mine);
+        QCOMPARE(chmod(QFile::encodeName(mine).constData(), 0640), 0);
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *copy = tasks.start(Task::Copy, {src + QStringLiteral("/secret.txt"), src + QStringLiteral("/shared.txt"), src + QStringLiteral("/pkg")}, beta);
+        Task *intoTeam = tasks.start(Task::Copy, {mine}, team);
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(copy->progress().errors, QStringList());
+        QCOMPARE(copy->progress().state, Task::Done);
+        for (const auto &[name, mode] : modes) {
+            QCOMPARE(groupOf(beta + name), *another);
+            QCOMPARE(modeOf(beta + name), mode);
+        }
+        QCOMPARE(intoTeam->progress().errors, QStringList());
+        QCOMPARE(groupOf(team + QStringLiteral("/mine.txt")), groupOf(mine));
+        QCOMPARE(modeOf(team + QStringLiteral("/mine.txt")), mode_t(0640));
+        if (!inherits)
+            QSKIP("setgid bits refused here; checked copies keep their group");
+    }
+
+    void copiesWithoutTheirGroupGiveTheirNewGroupNoMoreThanOthers() {
+        const std::optional<gid_t> another = secondGroup();
+        if (!another)
+            QSKIP("needs a second group this user belongs to");
+        // As if the user weren't in it, like the group of a system file.
+        const auto reset = qScopeGuard([] { chownHook = {}; });
+        chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
+        const QString base = makeTree(), src = base + QStringLiteral("/src"), beta = base + QStringLiteral("/beta");
+        // The mode of each original, and of its copy.
+        const QList<std::tuple<QString, mode_t, mode_t>> modes = {
+            {QStringLiteral("/secret.txt"), 0640, 0600}, {QStringLiteral("/shared.txt"), 0664, 0644},
+            {QStringLiteral("/public.txt"), 0644, 0644}, {QStringLiteral("/shunned.txt"), 0604, 0604},
+            {QStringLiteral("/pkg/inner.txt"), 0644, 0644}, {QStringLiteral("/pkg"), 0770, 0700},
+            // Its setgid bit would hand the new group on.
+            {QStringLiteral("/tools/inner.txt"), 0644, 0644}, {QStringLiteral("/tools"), 02755, 0755},
+        };
+        for (const auto &[name, mode, copied] : modes) {
+            if (!name.endsWith(QStringLiteral("/pkg")) && !name.endsWith(QStringLiteral("/tools")))
+                writeFile(src + name);
+            QVERIFY(setGroup(src + name, *another));
+            QCOMPARE(chmod(QFile::encodeName(src + name).constData(), mode), 0);
+        }
+        const QString mine = src + QStringLiteral("/mine.txt");
+        writeFile(mine);
+        QCOMPARE(chmod(QFile::encodeName(mine).constData(), 0640), 0);
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        QStringList sources;
+        for (const char *name : {"/secret.txt", "/shared.txt", "/public.txt", "/shunned.txt", "/pkg", "/tools", "/mine.txt"})
+            sources << src + QLatin1String(name);
+        Task *copy = tasks.start(Task::Copy, sources, beta);
+        QTRY_COMPARE(finished.size(), 1);
+        QStringList expected;
+        for (const char *name : {"/secret.txt", "/shared.txt", "/pkg"})
+            expected << QStringLiteral("%1: copied without its group %2, so group %3 gets only what others get (%4)")
+                            .arg(src + QLatin1String(name), groupName(*another), groupName(groupOf(beta + QLatin1String(name))),
+                                 QString::fromLocal8Bit(strerror(EPERM)));
+        QCOMPARE(copy->progress().errors, expected);
+        QCOMPARE(copy->progress().state, Task::Failed);
+        QCOMPARE(copy->progress().created.size(), sources.size());
+        for (const auto &[name, mode, copied] : modes) {
+            QVERIFY(groupOf(beta + name) != *another);
+            QCOMPARE(modeOf(beta + name), copied);
+        }
+        QCOMPARE(groupOf(beta + QStringLiteral("/mine.txt")), groupOf(mine));
+        QCOMPARE(modeOf(beta + QStringLiteral("/mine.txt")), mode_t(0640));
+    }
+
+    void crossDeviceMoveKeepsTheOriginalWhereItsGroupCannotStay() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        const std::optional<gid_t> another = secondGroup();
+        if (!another)
+            QSKIP("needs a second group this user belongs to");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString from = makeTree() + QStringLiteral("/from"), into = other.path();
+        const QString secret = from + QStringLiteral("/secret.txt"), readable = from + QStringLiteral("/public.txt"),
+                      stays = from + QStringLiteral("/stays.txt"), tools = from + QStringLiteral("/tools"),
+                      staysTools = from + QStringLiteral("/stays-tools");
+        writeFile(tools + QStringLiteral("/inner.txt"));
+        writeFile(staysTools + QStringLiteral("/inner.txt"));
+        for (const auto &[file, mode] : {std::pair{secret, 0640}, std::pair{readable, 0644}, std::pair{stays, 0640},
+                                         std::pair{tools + QStringLiteral("/inner.txt"), 0644}, std::pair{tools, 02755},
+                                         std::pair{staysTools + QStringLiteral("/inner.txt"), 0644}, std::pair{staysTools, 02755}}) {
+            if (!QFileInfo::exists(file))
+                writeFile(file);
+            QVERIFY(setGroup(file, *another));
+            QCOMPARE(chmod(QFile::encodeName(file).constData(), mode_t(mode)), 0);
+        }
+        const auto reset = qScopeGuard([] { chownHook = {}; });
+        chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {secret, readable, tools}, into);
+        QTRY_COMPARE(finished.size(), 1);
+        const QString kept = QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata");
+        QCOMPARE(move->progress().errors,
+                 (QStringList{kept.arg(secret),
+                              QStringLiteral("%1: copied without its group %2, so group %3 gets only what others get (%4)")
+                                  .arg(secret, groupName(*another), groupName(groupOf(into + QStringLiteral("/secret.txt"))),
+                                       QString::fromLocal8Bit(strerror(EPERM))),
+                              kept.arg(tools), QStringLiteral("%1: copied without its setgid bit (%2)").arg(tools, QString::fromLocal8Bit(strerror(EPERM)))}));
+        QCOMPARE(move->progress().moved, (QList<QPair<QString, QString>>{{readable, into + QStringLiteral("/public.txt")}}));
+        QCOMPARE(modeOf(secret), mode_t(0640));
+        QCOMPARE(groupOf(secret), *another);
+        QCOMPARE(modeOf(into + QStringLiteral("/secret.txt")), mode_t(0600));
+        QVERIFY(!QFileInfo::exists(readable));
+        QCOMPARE(modeOf(into + QStringLiteral("/public.txt")), mode_t(0644));
+        QCOMPARE(modeOf(tools), mode_t(02755));
+        QVERIFY(QFile::exists(tools + QStringLiteral("/inner.txt")));
+        QCOMPARE(modeOf(into + QStringLiteral("/tools")), mode_t(0755));
+        // A group the user is in stays, so nothing is lost.
+        chownHook = {};
+        Task *moved = tasks.start(Task::Move, {stays, staysTools}, into);
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(moved->progress().errors, QStringList());
+        QVERIFY(!QFileInfo::exists(stays) && !QFileInfo::exists(staysTools));
+        QCOMPARE(groupOf(into + QStringLiteral("/stays.txt")), *another);
+        QCOMPARE(modeOf(into + QStringLiteral("/stays.txt")), mode_t(0640));
+        QCOMPARE(groupOf(into + QStringLiteral("/stays-tools")), *another);
+        QCOMPARE(modeOf(into + QStringLiteral("/stays-tools")), mode_t(02755));
     }
 
     void partlyReadFoldersFailTheCopy() {
