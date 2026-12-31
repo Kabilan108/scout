@@ -94,6 +94,9 @@ std::atomic_bool breakReaddir = false; // reading any folder named "broken" fail
 std::function<void(const char *to)> renameHook; // runs just before each renameat2(), as another program could
 // A nonzero errno makes that renameat2() fail. Set only while no task runs.
 std::function<int(const QString &from, const QString &to)> renameFault;
+// While set, every second flistxattr() that fills a list gives the names in reverse order.
+std::atomic_bool reverseAttributeLists = false;
+std::atomic_int attributeLists = 0;
 
 } // namespace
 
@@ -145,6 +148,16 @@ extern "C" int fchown(int fd, uid_t owner, gid_t group) noexcept {
     if (errno != 0)
         return -1;
     return int(syscall(SYS_fchown, fd, owner, group));
+}
+
+extern "C" ssize_t flistxattr(int fd, char *list, size_t size) noexcept {
+    const ssize_t n = syscall(SYS_flistxattr, fd, list, size);
+    if (n > 1 && list && reverseAttributeLists && ++attributeLists % 2 == 0) {
+        QList<QByteArray> names = QByteArray(list, n - 1).split('\0');
+        std::reverse(names.begin(), names.end());
+        memcpy(list, (names.join('\0') + '\0').constData(), size_t(n));
+    }
+    return n;
 }
 
 extern "C" dirent *readdir(DIR *dir) {
@@ -4493,15 +4506,25 @@ private slots:
             writeFile(at(name));
             QCOMPARE(chmod(QFile::encodeName(at(name)).constData(), 0640), 0);
         }
-        QStringList sources = {at("/chmodded.txt"), at("/tagged.txt"), at("/listed.txt"), at("/plain.txt"), at("/pkg")};
+        // One that keeps its attributes and list goes as usual.
+        writeFile(at("/unchanged.txt"));
+        writeFile(into + QStringLiteral("/probe"));
+        const QList<std::pair<const char *, QByteArray>> lasting = {
+            {"user.scout.b", "two"}, {"user.scout.a", "one"}, {kAccessList, accessList(getuid(), {6, 4, 4, 4, 0})}};
+        bool attributed = true;
+        for (const auto &[key, value] : lasting)
+            attributed = attributed && setAttribute(into + QStringLiteral("/probe"), key, value) == 0 &&
+                         setAttribute(at("/unchanged.txt"), key, value) == 0;
+        QStringList sources = {at("/chmodded.txt"), at("/tagged.txt"), at("/listed.txt"), at("/plain.txt"), at("/unchanged.txt"), at("/pkg")};
+        writeFile(at("/regrouped.txt"));
+        struct stat made {};
+        QCOMPARE(lstat(QFile::encodeName(at("/regrouped.txt")).constData(), &made), 0);
         gid_t groups[256];
         const int count = getgroups(256, groups);
-        const auto another = std::find_if(groups, groups + std::max(count, 0), [](gid_t g) { return g != getegid(); });
+        const auto another = std::find_if(groups, groups + std::max(count, 0), [&made](gid_t g) { return g != made.st_gid; });
         const bool regroup = another != groups + std::max(count, 0);
-        if (regroup) {
-            writeFile(at("/regrouped.txt"));
+        if (regroup)
             sources << at("/regrouped.txt");
-        }
         std::atomic_int syncs = 0, chmodError = -1, tagError = -1, listError = -1, innerError = -1, groupError = -1;
         const auto reset = qScopeGuard([] { syncHook = {}; });
         // Runs once everything is copied and before any original is removed.
@@ -4545,15 +4568,50 @@ private slots:
             QCOMPARE(attribute(at("/tagged.txt"), "user.scout.test"), std::optional<QByteArray>("late"));
         if (listError == 0)
             QCOMPARE(attribute(at("/listed.txt"), kAccessList), std::optional<QByteArray>(accessList(getuid(), {6, 4, 0, 4, 0})));
-        for (const char *name : {"/chmodded.txt", "/tagged.txt", "/listed.txt", "/plain.txt", "/pkg/other.txt"})
+        for (const char *name : {"/chmodded.txt", "/tagged.txt", "/listed.txt", "/plain.txt", "/unchanged.txt", "/pkg/other.txt"})
             QVERIFY2(QFile::exists(into + QLatin1String(name)), name);
         // Unchanged ones go, as in any move.
-        QVERIFY(!QFileInfo::exists(at("/plain.txt")));
-        QVERIFY(!QFileInfo::exists(at("/pkg/other.txt")));
-        if (tagError != 0 || listError != 0 || !regroup || groupError != 0)
-            QSKIP(qPrintable(QStringLiteral("modes checked; extended attributes: %1, access lists: %2, groups: %3")
+        for (const char *name : {"/plain.txt", "/unchanged.txt", "/pkg/other.txt"})
+            QVERIFY2(!QFileInfo::exists(at(name)), name);
+        if (attributed)
+            for (const auto &[key, value] : lasting)
+                QCOMPARE(attribute(into + QStringLiteral("/unchanged.txt"), key), std::optional<QByteArray>(value));
+        if (tagError != 0 || listError != 0 || !attributed || !regroup || groupError != 0)
+            QSKIP(qPrintable(QStringLiteral("modes checked; extended attributes: %1, access lists: %2, kept ones: %3, groups: %4")
                                  .arg(QString::fromLocal8Bit(strerror(tagError)), QString::fromLocal8Bit(strerror(listError)),
+                                      attributed ? QStringLiteral("checked") : QStringLiteral("not supported"),
                                       regroup ? QString::fromLocal8Bit(strerror(groupError)) : QStringLiteral("no second group"))));
+    }
+
+    void crossDeviceMoveIgnoresTheOrderAttributesAreListedIn() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString file = makeTree() + QStringLiteral("/from/tagged.txt"), probe = other.path() + QStringLiteral("/probe");
+        writeFile(file);
+        writeFile(probe);
+        for (const char *key : {"user.scout.a", "user.scout.b"}) {
+            int error = setAttribute(file, key, key);
+            error = error ? error : setAttribute(probe, key, key);
+            if (error)
+                QSKIP(qPrintable(QStringLiteral("no extended attributes here: ") + QString::fromLocal8Bit(strerror(error))));
+        }
+        QVERIFY(QFile::remove(probe));
+        const auto reset = qScopeGuard([] { reverseAttributeLists = false; });
+        attributeLists = 0;
+        reverseAttributeLists = true;
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {file}, other.path());
+        QTRY_COMPARE(finished.size(), 1);
+        reverseAttributeLists = false;
+        QVERIFY(attributeLists.load() >= 2);
+        QCOMPARE(move->progress().errors, QStringList());
+        QVERIFY(!QFileInfo::exists(file));
+        QCOMPARE(attribute(other.path() + QStringLiteral("/tagged.txt"), "user.scout.b"), std::optional<QByteArray>("user.scout.b"));
     }
 
     void crossDeviceMoveKeepsSetuidOnlyWhereTheOwnerStays() {

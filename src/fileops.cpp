@@ -142,8 +142,11 @@ int readAttributes(int fd, Attributes *attributes) {
             return err;
         attributes->append({name, value});
     }
-    // A list can take away the owner's right to write, which setting the others needs.
-    std::stable_partition(attributes->begin(), attributes->end(), [](const Attribute &a) { return !isAccessList(a.name); });
+    // A list can take away the owner's right to write, which setting the others
+    // needs. Sorted, as the order they are listed in can change by itself.
+    std::sort(attributes->begin(), attributes->end(), [](const Attribute &a, const Attribute &b) {
+        return std::pair(isAccessList(a.name), a.name) < std::pair(isAccessList(b.name), b.name);
+    });
     return 0;
 }
 
@@ -880,7 +883,7 @@ class Worker {
     // What a source entry looked like when it was copied. Keyed by path, so
     // hard links are judged name by name, and carrying the birth time, since
     // a deleted and recreated entry can get the same inode number at once.
-    // The mode, owner and attributes are those the copy got.
+    // With the mode, owner and group the source had, and the attributes the copy got.
     struct Snapshot {
         quint64 dev;
         quint64 ino;
