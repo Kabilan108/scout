@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::CWD;
 
+use crate::fileops::Busy;
 use crate::fileops::{Job, Progress, Stat, TaskId, TaskKind, base_name, busy_message, busy_rename, home_trash};
 
 const KEPT_STEPS: usize = 100;
@@ -71,15 +72,15 @@ pub struct Undone {
     pub action: Option<UndoAction>,
     /// Items left alone.
     pub skipped: Vec<(PathBuf, SkipReason)>,
-    /// A task is using something that would be renamed back, so nothing was done and the step is still there.
-    pub busy: bool,
+    /// Why something can't be renamed back now. Then nothing was done, and the step is still there.
+    pub busy: Option<Busy>,
 }
 
 impl Undone {
     /// "can't undo moved 2 items: a.txt (gone), b.txt (replaced) changed since"
     pub fn problem(&self) -> Option<String> {
-        if self.busy {
-            return Some(busy_message(&format!("undo {}", self.description)));
+        if let Some(busy) = self.busy {
+            return Some(busy_message(&format!("undo {}", self.description), busy));
         }
         let skipped: Vec<String> = self
             .skipped
@@ -181,10 +182,12 @@ impl UndoStack {
             }
         }
         // The others wait in the queue, as tasks.
-        if step.kind == UndoKind::Renames && busy_rename(&back).is_some() {
+        if step.kind == UndoKind::Renames
+            && let Some((_, busy)) = busy_rename(&back)
+        {
             let description = step.description.clone();
             self.steps.push(step);
-            return Some(Undone { description, action: None, skipped: Vec::new(), busy: true });
+            return Some(Undone { description, action: None, skipped: Vec::new(), busy: Some(busy) });
         }
         let UndoStep { kind, description, .. } = step;
         let action = (!back.is_empty()).then(|| match kind {
@@ -195,7 +198,7 @@ impl UndoStack {
                 trash: self.trash.clone().unwrap_or_else(home_trash),
             }),
         });
-        Some(Undone { description, action, skipped, busy: false })
+        Some(Undone { description, action, skipped, busy: None })
     }
 }
 

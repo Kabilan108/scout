@@ -17,7 +17,7 @@ use scout_core::clipboard::{ClipboardFiles, GNOME_COPIED, KDE_CUT, PLAIN, URI_LI
 use scout_core::commands::expand_home;
 use scout_core::entry::{EntryKind, FileEntry};
 use scout_core::fileops::{
-    self, Job, RECOVERY_NEEDED, Task, TaskId, TaskKind, TaskState, busy_message, busy_rename, is_busy, rename_no_replace,
+    self, Job, RECOVERY_NEEDED, Task, TaskId, TaskKind, TaskState, busy_message, busy_rename, busy_with, rename_no_replace,
     rename_unchanged,
 };
 use scout_core::undo::{FileStamp, UndoAction};
@@ -496,8 +496,8 @@ impl Scout {
     /// `to` counts from the folder `from` is in, whatever shows by now.
     fn rename_to(&mut self, from: &Path, to: &Path, tx: &mut Tx) -> bool {
         let to = clean_path(&from.parent().unwrap_or(from).join(to));
-        if busy_rename(&[(from.to_owned(), to.clone())]).is_some() {
-            self.error(busy_message(&format!("rename {}", base_name(from))), tx);
+        if let Some((_, busy)) = busy_rename(&[(from.to_owned(), to.clone())]) {
+            self.error(busy_message(&format!("rename {}", base_name(from)), busy), tx);
             return false;
         }
         let renamed = if to == from { Err(ErrorKind::AlreadyExists.into()) } else { rename_no_replace(from, &to) };
@@ -551,8 +551,10 @@ impl Scout {
         }
         let path = clean_path(&self.current.path.join(expand_home(name, &self.places.home)));
         let shown = self.tilde(&path);
-        if path.symlink_metadata().is_err() && is_busy(&path) {
-            return self.error(busy_message(&format!("create {shown}")), tx);
+        if path.symlink_metadata().is_err()
+            && let Some(busy) = busy_with(&path)
+        {
+            return self.error(busy_message(&format!("create {shown}"), busy), tx);
         }
         match fileops::create(&path, name.ends_with('/')) {
             Ok(()) => {
@@ -582,8 +584,8 @@ impl Scout {
     /// The question before a bulk rename was answered with yes.
     pub(crate) fn rename_checked(&mut self, renames: &[(PathBuf, PathBuf)], stamps: &[FileStamp], tx: &mut Tx) {
         match busy_rename(renames) {
-            Some((from, _)) => {
-                self.error(format!("can't rename {} while a task is using it; nothing renamed", base_name(from)), tx);
+            Some((from, busy)) => {
+                self.error(format!("can't rename {} while {}; nothing renamed", base_name(from), busy.reason()), tx);
             }
             None => {
                 self.apply_renames(renames, stamps, true, tx);

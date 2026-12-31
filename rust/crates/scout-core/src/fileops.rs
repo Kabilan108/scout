@@ -28,7 +28,7 @@ use crate::undo::FileStamp;
 use crate::{Cancel, display_name};
 use run::{Host, Run};
 
-pub use busy::{IdleTask, busy_message, busy_rename, is_busy};
+pub use busy::{Busy, IdleTask, busy_message, busy_rename, busy_with};
 pub use rename::{RECOVERY_NEEDED, check_renames, create, rename_all, rename_no_replace, rename_unchanged};
 pub(crate) use sys::Stat;
 pub(crate) use trash::clean;
@@ -243,7 +243,7 @@ impl Task {
             let (shared, changed) = (Arc::clone(&inner), Arc::clone(&changed));
             move || {
                 let ended = catch_unwind(AssertUnwindSafe(|| {
-                    if turn.wait(|| queue::Claims::of(&shared.job)) {
+                    if turn.wait(|| (host.look_up)(&shared.job)) {
                         let mut run = Run::new(&shared, host, &*changed);
                         run.others_ran = turn.others_ran();
                         run.job(&shared.job);

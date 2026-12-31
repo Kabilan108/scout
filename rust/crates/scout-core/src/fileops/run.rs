@@ -10,6 +10,7 @@ use rustix::io::{Errno, Result};
 
 use super::across::{Move, Waiting};
 use super::copy::{Staged, measure, stage};
+use super::queue::Claims;
 use super::remove::{Which, remove};
 use super::rename::{make_folders, move_to_unique, remove_empty, rename_at};
 use super::staging::{self, STILL_COPYING};
@@ -47,6 +48,8 @@ pub(super) type Sync = dyn Fn(BorrowedFd<'_>) -> Result<()> + Send;
 /// Gives an open file or folder an extended attribute: its name, then its value.
 pub(super) type SetAttribute = dyn Fn(BorrowedFd<'_>, &[u8], &[u8]) -> Result<()> + Send;
 
+pub(super) type LookUp = dyn Fn(&Job) -> Claims + Send;
+
 /// What a job needs from around it.
 pub(super) struct Host {
     /// The top folder of a folder's mount, which can have its own trash.
@@ -54,6 +57,8 @@ pub(super) struct Host {
     pub step: Box<OnStep>,
     pub sync: Box<Sync>,
     pub set_attribute: Box<SetAttribute>,
+    /// What a job is going to work on. Can hang on a dead network mount.
+    pub look_up: Box<LookUp>,
 }
 
 impl Default for Host {
@@ -63,6 +68,7 @@ impl Default for Host {
             step: Box::new(|_, _, _| {}),
             sync: Box::new(|file| syncfs(file)),
             set_attribute: Box::new(|file, name, value| fsetxattr(file, name, value, XattrFlags::empty())),
+            look_up: Box::new(Claims::of),
         }
     }
 }

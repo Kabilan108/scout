@@ -137,3 +137,37 @@ fn creates_leave_places_of_unfinished_tasks_alone() {
     w.run("touch alpha/file2.txt");
     assert_eq!(w.message(), "created ~/alpha/file2.txt");
 }
+
+/// Its paths could lead anywhere, so nothing is renamed or made until it is known, or the task is gone.
+#[test]
+fn nothing_is_renamed_or_made_while_a_task_is_starting() {
+    let _alone = alone();
+    let mut w = open();
+    w.go("home/notes.md");
+    w.run("rename notes2.md");
+    let before = names(&w);
+    let stuck = IdleTask::stuck(&Job::Delete { sources: home(&w, &["gone/x"]) });
+    w.go("home/alpha");
+    let refused = |w: &Window, what: &str| {
+        assert_eq!(w.message(), format!("can't {what} while a task is still starting; try again when it finishes"));
+        assert_eq!(names(w), before);
+    };
+    w.run("rename moved");
+    refused(&w, "rename alpha");
+    w.run("touch beta/new.txt");
+    refused(&w, "create ~/beta/new.txt");
+    assert!(!w.path("home/beta/new.txt").exists());
+    w.run("undo");
+    refused(&w, "undo rename notes.md");
+    assert_eq!(w.rt.state.undo_stack.len(), 1);
+    let (paths, folder) = (home(&w, &["file2.txt", "file10.txt"]), w.path("home"));
+    w.rt.update(|s, tx| s.finish_bulk_rename(&paths, b"two.txt\nten.txt\n", &folder, tx));
+    w.settle();
+    w.keys("y");
+    assert_eq!(w.message(), "can't rename file2.txt while a task is still starting; nothing renamed");
+    assert_eq!(names(&w), before);
+
+    drop(stuck);
+    w.run("undo");
+    assert_eq!((w.message(), w.path("home/notes.md").exists()), ("undid rename notes.md", true));
+}

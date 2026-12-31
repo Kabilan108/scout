@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use rustix::fs::CWD;
 
+use super::busy::Busy;
 use super::sys::{Stat, resolved};
 use super::trash::{clean, info_name, info_place, mount_top, trashes_at};
 use super::{Job, TaskId};
@@ -67,6 +68,11 @@ impl State {
         Next::Wait(None)
     }
 
+    fn in_use(&self, claims: &Claims) -> bool {
+        let mut all = self.running.iter().map(|(_, claims)| claims).chain(self.waiting.iter().map(|task| &task.claims));
+        all.any(|other| other.conflict(claims))
+    }
+
     fn waiting(&mut self, id: TaskId) -> Option<&mut Waiting> {
         self.waiting.iter_mut().find(|task| task.id == id)
     }
@@ -94,17 +100,43 @@ impl Queue {
         Turn { queue: self, id, ended_before }
     }
 
-    pub fn is_empty(&self) -> bool {
-        let state = self.lock();
-        state.running.is_empty() && state.waiting.is_empty()
+    /// Whether a task that hasn't ended is in the way of these, by what each has claimed so far.
+    pub fn in_use(&self, claims: &Claims) -> bool {
+        self.lock().in_use(claims)
     }
 
-    /// Whether a task that hasn't ended is in the way of these. Goes by what each has claimed so far: looking up its
-    /// paths here could hang the window on a dead network mount.
-    pub fn is_busy(&self, claims: &Claims) -> bool {
-        let state = self.lock();
-        let mut all = state.running.iter().map(|(_, claims)| claims).chain(state.waiting.iter().map(|task| &task.claims));
-        all.any(|other| other.conflict(claims))
+    /// Whether these have to wait for a task. Until a task has looked up its paths, since it was given or since another
+    /// one ended, they could lead anywhere, so it is in the way of everything. It gets `limit` for that first, counted
+    /// from when it began. Looking up its paths here could hang the window on a dead network mount.
+    ///
+    /// Takes no longer than `limit` and what `look_up` needs, however many tasks there are or end meanwhile. The queue is
+    /// free while it waits, so the tasks can go on.
+    pub fn busy_with(&self, look_up: impl Fn() -> Claims, limit: Duration) -> Option<Busy> {
+        let end = Instant::now() + limit;
+        let mut state = self.lock();
+        while !(state.running.is_empty() && state.waiting.is_empty()) {
+            let ended = state.ended;
+            drop(state);
+            let claims = look_up();
+            state = self.lock();
+            // A task that ended may have changed what these lead to as well.
+            while state.ended == ended {
+                if state.in_use(&claims) {
+                    return Some(Busy::InUse);
+                }
+                let looking = state.waiting.iter().filter(|task| !task.looked_up);
+                let left = looking.map(|task| limit.saturating_sub(task.since.elapsed())).max()?;
+                let left = left.min(end.saturating_duration_since(Instant::now()));
+                if left.is_zero() {
+                    return Some(Busy::Starting);
+                }
+                state = self.changed.wait_timeout(state, left).unwrap_or_else(PoisonError::into_inner).0;
+            }
+            if Instant::now() >= end {
+                return Some(Busy::Starting);
+            }
+        }
+        None
     }
 
     /// A task that is still waiting leaves the queue, even while it is stuck looking up its paths.
@@ -395,7 +427,7 @@ mod tests {
         std::fs::create_dir(path("other")).unwrap();
         std::os::unix::fs::symlink(path("real"), path("link")).unwrap();
         let queue = Queue::new();
-        let busy = |path: PathBuf| queue.is_busy(&Claims::of(&Job::Delete { sources: vec![path] }));
+        let busy = |path: PathBuf| queue.in_use(&Claims::of(&Job::Delete { sources: vec![path] }));
         let job = Job::Copy { sources: vec![path("from/y")], into: path("other/../link/sub") };
         let turn = queue.enter(TaskId(1), 0, Claims::named(&job));
         assert!(busy(path("link/sub/y")) && busy(path("link/sub")) && busy(path("from/y")));
@@ -461,6 +493,111 @@ mod tests {
             look.send(()).unwrap();
             let rest = [events.recv(), events.recv(), events.recv()];
             assert_eq!(rest, [Ok("second runs"), Ok("third looks"), Ok("third runs")]);
+        });
+    }
+
+    const LIMIT: Duration = Duration::from_millis(200);
+    /// For a busy computer. Far less than waiting for each task, or each time, would take.
+    const SLACK: Duration = Duration::from_millis(800);
+
+    #[test]
+    fn a_task_without_a_thread_yet_is_starting() {
+        let queue = Queue::new();
+        let busy = |path: &str| queue.busy_with(|| deleting(path), LIMIT);
+        assert_eq!(busy("/b"), None);
+        let turn = enter(&queue, 1, "/link/x");
+        // By its name at once, and anywhere else once it had its chance.
+        assert_eq!((busy("/link"), busy("/b")), (Some(Busy::InUse), Some(Busy::Starting)));
+        assert!(turn.wait(|| deleting("/a/x")));
+        assert_eq!((busy("/a"), busy("/b")), (Some(Busy::InUse), None));
+        // Cancelled before it ran, it never will.
+        let _stuck = enter(&queue, 2, "/link/y");
+        assert_eq!(busy("/b"), Some(Busy::Starting));
+        queue.cancel(TaskId(2));
+        assert_eq!(busy("/b"), None);
+    }
+
+    /// The window stands still meanwhile, so it is the whole wait that counts and not each task's.
+    #[test]
+    fn a_check_never_waits_longer_than_its_limit() {
+        let queue = Queue::new();
+        let check = || {
+            let start = Instant::now();
+            assert_eq!(queue.busy_with(|| deleting("/b"), LIMIT), Some(Busy::Starting));
+            start.elapsed()
+        };
+        std::thread::scope(|scope| {
+            let _stuck = enter(&queue, 1, "/link/x");
+            // Another task ends every few milliseconds, and the last one waiting has to look again each time. That goes on
+            // until the checks are over, or have failed.
+            let (going_on, over) = mpsc::channel::<()>();
+            let queue = &queue;
+            scope.spawn(move || {
+                let mut id = 10;
+                while over.try_recv() == Err(mpsc::TryRecvError::Empty) {
+                    id += 1;
+                    queue.lock().running.push((TaskId(id), deleting("/c")));
+                    std::thread::sleep(Duration::from_millis(5));
+                    drop(Turn { queue, id: TaskId(id), ended_before: 0 });
+                    if let Some(task) = queue.lock().waiting(TaskId(1)) {
+                        (task.looked_up, task.since) = (false, Instant::now());
+                    }
+                }
+            });
+            let first = check();
+            let longest = (0..3).map(|_| check()).max();
+            drop(going_on);
+            assert!(first < LIMIT + SLACK && longest < Some(LIMIT + SLACK), "{first:?}, {longest:?}");
+        });
+        // One that has had its chance isn't waited for again.
+        let _stuck = enter(&queue, 2, "/link/x");
+        check();
+        let start = Instant::now();
+        (0..20).for_each(|_| _ = check());
+        assert!(start.elapsed() < LIMIT + SLACK, "{:?}", start.elapsed());
+    }
+
+    /// A task that ended while the check waited may have changed what its paths lead to.
+    #[test]
+    fn a_check_looks_again_when_a_task_ends() {
+        let queue = Queue::new();
+        let deleting_a = enter(&queue, 1, "/a");
+        assert!(deleting_a.wait(|| deleting("/a")));
+        let linking = enter(&queue, 2, "/links/new");
+        // Keeps the check waiting, whenever the other one ends.
+        let _stuck = enter(&queue, 3, "/stuck");
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(20));
+                assert!(linking.wait(|| deleting("/links/new")));
+            });
+            // The link that it goes through leads to what is being deleted, once it is there.
+            let claims = || deleting(if queue.ended() == 0 { "/links/other/x" } else { "/a/x" });
+            assert_eq!(queue.busy_with(claims, Duration::from_secs(60)), Some(Busy::InUse));
+        });
+    }
+
+    /// Looking up the paths of the check, or waiting, must not keep a task from finishing its own look.
+    #[test]
+    fn a_check_ends_as_soon_as_the_task_has_looked() {
+        let queue = Queue::new();
+        let turn = enter(&queue, 1, "/link/x");
+        std::thread::scope(|scope| {
+            let (sender, looking) = mpsc::channel();
+            let turn = &turn;
+            scope.spawn(move || {
+                assert!(turn.wait(|| {
+                    sender.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(20));
+                    deleting("/a/x")
+                }));
+            });
+            looking.recv().unwrap();
+            // With a limit that would be over long after the test.
+            let start = Instant::now();
+            assert_eq!(queue.busy_with(|| deleting("/a"), Duration::from_secs(300)), Some(Busy::InUse));
+            assert_eq!(queue.busy_with(|| deleting("/b"), Duration::from_secs(300)), None);
+            assert!(start.elapsed() < Duration::from_secs(60));
         });
     }
 
