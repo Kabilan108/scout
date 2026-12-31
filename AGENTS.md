@@ -20,6 +20,7 @@ target (`org.freedesktop.FileManager1`).
 - `src/overlays.cpp`: the `card` helpers every popup is drawn with.
 - `nix/hm-module.nix`: `programs.scout` for home-manager.
 - `tools/harness/`: headless verification against the real binary.
+- `tools/bench/`: speed and memory of several scout binaries, compared. Read its README first.
 - `rust/`: the version on Rune, not in use yet. Start with `rust/README.md`. A change in
   behavior here needs the same change there, or a line in `rust/differences.md`.
 

@@ -6,6 +6,8 @@ pub struct Frame {
     pub width: usize,
     pub pixel_bytes: usize,
     pub stride: usize,
+    /// Whether a pixel starts with red, and not with blue.
+    pub red_first: bool,
     pub pixels: Vec<u8>,
 }
 
@@ -51,6 +53,37 @@ impl Frame {
         (top != usize::MAX).then(|| Area { x: left, y: top, width: right - left + 1, height: bottom - top + 1 })
     }
 
+    /// How many pixels of `area` are `wanted`, a function of where a pixel starts and its red, green and blue.
+    fn count(&self, area: Area, mut wanted: impl FnMut(usize, [u8; 3]) -> bool) -> usize {
+        let height = self.pixels.len().checked_div(self.stride).unwrap_or(0);
+        let mut count = 0;
+        for y in area.y..(area.y + area.height).min(height) {
+            for x in area.x..(area.x + area.width).min(self.width) {
+                let at = y * self.stride + x * self.pixel_bytes;
+                let (a, g, b) = (self.pixels[at], self.pixels[at + 1], self.pixels[at + 2]);
+                let color = if self.red_first { [a, g, b] } else { [b, g, a] };
+                count += usize::from(wanted(at, color));
+            }
+        }
+        count
+    }
+
+    /// How many pixels of `area` differ from `other` by more than `tolerance` in some channel.
+    /// Frames of different sizes differ everywhere.
+    pub fn differing(&self, other: &Frame, area: Area, tolerance: u8) -> usize {
+        if (self.width, self.pixel_bytes, self.stride, self.pixels.len())
+            != (other.width, other.pixel_bytes, other.stride, other.pixels.len())
+        {
+            return area.width * area.height;
+        }
+        self.count(area, |at, _| (at..at + 3).any(|i| self.pixels[i].abs_diff(other.pixels[i]) > tolerance))
+    }
+
+    /// How many pixels of `area` have `color`, give or take `tolerance` in each channel.
+    pub fn colored(&self, color: [u8; 3], area: Area, tolerance: u8) -> usize {
+        self.count(area, |_, c| c.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= tolerance))
+    }
+
     /// Whether something other than a text cursor differs.
     pub fn changed_from(&self, other: &Frame) -> Option<Area> {
         self.difference(other).filter(|area| !area.is_text_cursor())
@@ -62,7 +95,7 @@ mod tests {
     use super::*;
 
     fn frame() -> Frame {
-        Frame { width: 100, pixel_bytes: 4, stride: 400, pixels: vec![10; 400 * 80] }
+        Frame { width: 100, pixel_bytes: 4, stride: 400, red_first: false, pixels: vec![10; 400 * 80] }
     }
 
     fn paint(frame: &mut Frame, area: Area, value: u8) {
@@ -85,7 +118,7 @@ mod tests {
 
     #[test]
     fn pixels_may_have_three_bytes() {
-        let before = Frame { width: 100, pixel_bytes: 3, stride: 304, pixels: vec![10; 304 * 80] };
+        let before = Frame { width: 100, pixel_bytes: 3, stride: 304, red_first: false, pixels: vec![10; 304 * 80] };
         let area = Area { x: 93, y: 9, width: 7, height: 3 };
         let mut after = before.clone();
         paint(&mut after, area, 99);
@@ -101,6 +134,21 @@ mod tests {
         // A cursor that moved covers both places.
         paint(&mut after, Area { x: 58, y: 10, width: 2, height: 20 }, 99);
         assert!(after.changed_from(&frame()).is_some());
+    }
+
+    #[test]
+    fn pixels_are_counted_within_an_area() {
+        let all = Area { x: 0, y: 0, width: 100, height: 80 };
+        let mut after = frame();
+        paint(&mut after, Area { x: 10, y: 10, width: 5, height: 4 }, 30);
+        assert_eq!(after.differing(&frame(), all, 19), 20);
+        assert_eq!(after.differing(&frame(), all, 20), 0);
+        assert_eq!(after.differing(&frame(), Area { x: 0, y: 0, width: 12, height: 80 }, 0), 8);
+        assert_eq!(after.differing(&Frame::default(), all, 255), 8000);
+        after.pixels[0..3].copy_from_slice(&[3, 2, 1]);
+        assert_eq!(after.colored([1, 2, 3], all, 0), 1);
+        after.red_first = true;
+        assert_eq!((after.colored([1, 2, 3], all, 0), after.colored([3, 2, 1], all, 0)), (0, 1));
     }
 
     #[test]
