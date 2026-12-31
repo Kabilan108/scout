@@ -3,7 +3,7 @@
 use std::ffi::{OsStr, OsString};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{
     AtFlags, CWD, Dir, FileType, Mode, OFlags, Statx, StatxFlags, StatxTimestamp, Timespec, Timestamps, fchmod, openat, statx,
@@ -27,6 +27,8 @@ pub(crate) struct Stat {
     pub size: u64,
     pub accessed: Timespec,
     pub modified: Timespec,
+    /// When anything about it changed last, its number of names included.
+    pub changed: Timespec,
     mount: Option<u64>,
     has_birth_time: bool,
 }
@@ -59,6 +61,7 @@ impl Stat {
             size: raw.stx_size,
             accessed: timespec(raw.stx_atime),
             modified: timespec(raw.stx_mtime),
+            changed: timespec(raw.stx_ctime),
             mount: has(StatxFlags::MNT_ID).then_some(raw.stx_mnt_id),
             has_birth_time: has(StatxFlags::BTIME),
         })
@@ -116,6 +119,51 @@ impl Place {
 pub(crate) fn resolved(path: &Path) -> PathBuf {
     let known = path.ancestors().find_map(|above| Some((above.canonicalize().ok()?, path.strip_prefix(above).ok()?)));
     known.map_or_else(|| path.to_owned(), |(real, rest)| real.join(rest))
+}
+
+/// Device and inode, which tell an entry however it is reached, through another mount too.
+pub(crate) type Identity = (u64, u64);
+
+/// Where a folder path leads, followed one entry at a time as the kernel does.
+pub(crate) struct Way {
+    /// With symlinks resolved, as far as the folder exists.
+    pub real: PathBuf,
+    /// Every entry on the way, symlinks and what they lead through included.
+    pub passed: Vec<(PathBuf, Identity)>,
+}
+
+pub(crate) fn way_to(folder: &Path) -> Way {
+    const MOST_LINKS: usize = 40;
+    // Backwards, so that the next one is at the end.
+    let parts = |path: &Path| {
+        let parts = path.components().rev().filter(|part| *part != Component::CurDir);
+        parts.map(|part| part.as_os_str().to_owned()).collect::<Vec<_>>()
+    };
+    let mut left = parts(folder);
+    let (mut real, mut passed, mut links) = (PathBuf::from("/"), Vec::new(), 0);
+    while let Some(part) = left.pop() {
+        if part == ".." {
+            real.pop();
+            continue;
+        }
+        // A symlink's target may begin at the root, and then this does too.
+        let entry = real.join(&part);
+        let stat = Stat::at(CWD, &entry).ok();
+        // The root is on every way, and is never renamed.
+        passed.extend(stat.filter(|_| part != "/").map(|stat| (entry.clone(), (stat.stamp.dev, stat.stamp.ino))));
+        let link = stat.filter(|stat| stat.kind == FileType::Symlink && links < MOST_LINKS);
+        if let Some(target) = link.and_then(|_| std::fs::read_link(&entry).ok()) {
+            links += 1;
+            left.extend(parts(&target));
+            continue;
+        }
+        real = entry;
+        if !stat.is_some_and(|stat| stat.is_folder()) {
+            real.extend(left.into_iter().rev());
+            break;
+        }
+    }
+    Way { real, passed }
 }
 
 /// One path for each entry, however it is reached. The entry itself may be a symlink.

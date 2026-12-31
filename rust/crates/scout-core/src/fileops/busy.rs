@@ -59,13 +59,13 @@ fn is_in_use(paths: &[&Path]) -> bool {
     QUEUE.in_use(&Claims::of_entries(paths, &mut Folders::look_up())) || is_unfinished(paths)
 }
 
-/// Whether one of them is a hidden copy that is still being made, or in one. The task that makes it claims only the
-/// final name, and may belong to another scout.
+/// Whether one of them is a copy that is still being made, or whose original isn't gone yet, or in one. The task claims
+/// only the name it asked for, which is neither the hidden one nor "name (2)", and it may belong to another scout.
 fn is_unfinished(paths: &[&Path]) -> bool {
     let mut folders = Folders::look_up();
     paths.iter().any(|path| {
         let entry = folders.resolved_entry(path);
-        staging::looks_unfinished(&entry) && staging::holds(&entry)
+        (staging::looks_unfinished(&entry) || staging::is_making_any()) && staging::holds(&entry)
     })
 }
 

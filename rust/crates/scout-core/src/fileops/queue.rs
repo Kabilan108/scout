@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use rustix::fs::CWD;
 
 use super::busy::Busy;
-use super::sys::{Stat, resolved};
+use super::sys::{Stat, Way, way_to};
 use super::trash::{clean, info_name, info_place, mount_top, trashes_at};
 use super::{Job, TaskId};
 
@@ -217,7 +217,7 @@ impl Drop for Turn<'_> {
 #[derive(Default)]
 pub(super) struct Claims {
     entries: HashSet<Key>,
-    /// The folders that these are in, up to the root.
+    /// The folders that these are in, up to the root, and every symlink on the way there with what it leads through.
     above: HashSet<Key>,
 }
 
@@ -228,11 +228,11 @@ enum Key {
     File(u64, u64),
 }
 
-/// What folders resolve to, since most entries share theirs.
+/// Where folders lead, since most entries share theirs.
 pub(super) enum Folders {
     /// Nothing is looked up, so this never blocks.
     NamesOnly,
-    LookedUp(HashMap<PathBuf, PathBuf>),
+    LookedUp(HashMap<PathBuf, Way>),
 }
 
 impl Folders {
@@ -240,16 +240,16 @@ impl Folders {
         Self::LookedUp(HashMap::new())
     }
 
-    fn resolved(&mut self, folder: &Path) -> Option<&PathBuf> {
+    fn way_to(&mut self, folder: &Path) -> Option<&Way> {
         match self {
             Self::NamesOnly => None,
-            Self::LookedUp(known) => Some(known.entry(folder.to_owned()).or_insert_with(|| resolved(folder))),
+            Self::LookedUp(known) => Some(known.entry(folder.to_owned()).or_insert_with(|| way_to(folder))),
         }
     }
 
     /// Without symlinks on the way to it, as far as that is looked up.
     pub fn resolved_entry(&mut self, path: &Path) -> PathBuf {
-        let real = path.parent().zip(path.file_name()).and_then(|(folder, name)| Some(self.resolved(folder)?.join(name)));
+        let real = path.parent().zip(path.file_name()).and_then(|(folder, name)| Some(self.way_to(folder)?.real.join(name)));
         real.unwrap_or_else(|| path.to_owned())
     }
 
@@ -290,10 +290,13 @@ impl Claims {
                 sources.iter().filter_map(|source| source.file_name()).for_each(|name| claims.add(&into.join(name), real));
             }
             Job::Trash { sources, trash } => {
+                let sources: Vec<PathBuf> =
+                    sources.iter().map(|source| std::path::absolute(source).unwrap_or_else(|_| source.clone())).collect();
                 for (folder, name) in sources.iter().filter_map(|source| source.parent().zip(source.file_name())) {
                     let top = || if names_only { None } else { mount_top(folder) };
                     let on_mount = || top().map(|top| trashes_at(&top)).into_iter().flatten();
-                    let trashes = trashes.entry(folder).or_insert_with(|| on_mount().chain([trash.clone()]).collect::<Vec<_>>());
+                    let trashes =
+                        trashes.entry(folder.to_owned()).or_insert_with(|| on_mount().chain([trash.clone()]).collect::<Vec<_>>());
                     for trash in trashes.iter() {
                         claims.add(&trash.join("files").join(name), real);
                         claims.add(&trash.join("info").join(info_name(name)), real);
@@ -318,6 +321,10 @@ impl Claims {
         let cleaned = clean(&given);
         // The kernel follows "link/.." to where the link leads, and people read it as the folder the link is in.
         let entry = real.resolved_entry(&given);
+        let folder = given.parent().filter(|folder| !self.above.contains(&Key::Path((*folder).to_owned())));
+        for (path, (dev, ino)) in folder.and_then(|folder| real.way_to(folder)).into_iter().flat_map(|way| &way.passed) {
+            self.above.extend([Key::Path(path.clone()), Key::File(*dev, *ino)]);
+        }
         for path in [Some(&cleaned), Some(&entry).filter(|entry| **entry != cleaned)].into_iter().flatten() {
             let (folder, name) = path.parent().zip(path.file_name()).unwrap_or((path, OsStr::new("")));
             self.entries.extend(real.keys(&folder.join(name)));
@@ -354,6 +361,8 @@ mod tests {
         let restore = |from, to| Job::Restore { moves: vec![(path(from), path(to))] };
         let link = |from, into| Job::Link { sources: vec![path(from)], into: path(into) };
         let here = std::env::current_dir().unwrap();
+        // A name alone is on the disk that this folder is on.
+        let [_, own_trash] = trashes_at(&mount_top(&here).unwrap());
         let (deep, single) = (here.join("a/b"), here.join("file"));
         let [_, on_mount] = trashes_at(Path::new("/"));
         for (a, b, expected) in [
@@ -373,6 +382,7 @@ mod tests {
             (trash("/x"), delete("/none/Trash/info/x.trashinfo"), true),
             (restore("/none/Trash/files/x", "/x"), delete("/none/Trash/info/x.trashinfo"), true),
             (trash("/x"), delete(on_mount.to_str().unwrap()), true),
+            (trash("x"), delete(own_trash.to_str().unwrap()), true),
             // The same files, or some of them.
             (delete("/a"), delete("/a/b"), true),
             (copy("/a", "/out"), copy("/a/b", "/other"), true),
@@ -406,6 +416,11 @@ mod tests {
         assert!(into_it.conflict(&delete("link")));
         std::os::unix::fs::symlink(path("real"), path("other")).unwrap();
         assert!(!into_it.conflict(&delete("other")));
+        // Others that go through the same links, or the same folder, don't have to wait for each other.
+        std::os::unix::fs::symlink(path("other"), path("chain")).unwrap();
+        let through = |from: &str| Claims::of(&Job::Copy { sources: vec![from.into()], into: path("chain/sub") });
+        assert!(!through("/none/y").conflict(&through("/none/z")) && !through("/none/z").conflict(&into_it));
+        assert!(through("/none/y").conflict(&through("/none/y")) && through("/none/y").conflict(&delete("other")));
         // The same new name in the same folder, although neither exists yet.
         let restore = |to| Claims::of(&Job::Restore { moves: vec![("/none/x".into(), path(to))] });
         assert!(restore("link/sub/new").conflict(&restore("real/sub/new")));

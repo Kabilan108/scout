@@ -303,14 +303,18 @@ impl Scout {
 
     fn start_task(&mut self, job: Job, tx: &mut Tx) {
         if !job.sources().is_empty() {
-            let title = self.run_task(job, tx).title();
+            let title = self.run_task(job, None, tx).title();
             self.info(format!("{title}…"), tx);
         }
     }
 
-    fn run_task(&mut self, job: Job, tx: &mut Tx) -> Task {
+    fn run_task(&mut self, job: Job, recorded: Option<Vec<FileStamp>>, tx: &mut Tx) -> Task {
         let handle = self.handle.clone();
-        let task = Task::start(job, move || handle.update_if(Self::tasks_advanced));
+        let changed = move || handle.update_if(Self::tasks_advanced);
+        let task = match recorded {
+            Some(recorded) => Task::start_undo(job, recorded, changed),
+            None => Task::start(job, changed),
+        };
         self.files.tasks.push(task.clone());
         self.tasks_changed(tx);
         task
@@ -409,8 +413,8 @@ impl Scout {
         let message = undone.message().unwrap_or_default();
         match undone.action {
             None => {}
-            Some(UndoAction::Run(job)) => {
-                let task = self.run_task(job, tx);
+            Some(UndoAction::Run(job, stamps)) => {
+                let task = self.run_task(job, Some(stamps), tx);
                 self.undo_stack.mark_undo_task(task.id());
                 self.info(message, tx);
             }

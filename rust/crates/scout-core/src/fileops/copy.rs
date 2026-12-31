@@ -19,6 +19,7 @@ use super::sys::{self, Place, Stat};
 use super::walk::{OpenFolders, Outcome, Visit, Visitor, walk};
 use super::{INSIDE_ITSELF, unique_destination};
 use crate::os_message;
+use crate::undo::FileStamp;
 
 const UNSUPPORTED: &str = "unsupported file type";
 const IN_KERNEL: usize = 8 << 20;
@@ -28,12 +29,18 @@ const BUFFER: usize = 1 << 20;
 /// are in the tree and not by inode, so the names of a hard-linked file are judged one by one.
 #[derive(Default)]
 pub(super) struct Copied {
-    entries: HashMap<(EntryId, OsString), (EntryId, Stat)>,
+    entries: HashMap<(EntryId, OsString), Original>,
     ids: usize,
 }
 
 /// 0 is above the top of the tree.
 type EntryId = usize;
+
+struct Original {
+    id: EntryId,
+    stat: Stat,
+    attributes: Attributes,
+}
 
 impl Copied {
     fn new_id(&mut self) -> EntryId {
@@ -47,13 +54,39 @@ impl Copied {
     /// Two kinds of writes to a file are lost all the same. Linux can't remove a file on the condition that it hasn't
     /// changed, so one that lands between this look and the removal goes unseen. And a program that has the file mapped
     /// into memory can change it without the file's time changing until the kernel next writes the page back.
-    pub fn unchanged(&self, parent: EntryId, name: &OsStr, now: &Stat) -> Option<EntryId> {
-        let (id, then) = self.entries.get(&(parent, name.to_owned()))?;
+    pub fn unchanged(&self, run: &Run<'_>, folder: BorrowedFd<'_>, parent: EntryId, name: &OsStr, now: &Stat) -> Option<EntryId> {
+        let Original { id, stat: then, attributes } = self.entries.get(&(parent, name.to_owned()))?;
         let same = then.stamp == now.stamp
-            && then.kind == now.kind
-            && (now.is_folder() || (then.modified, then.size) == (now.modified, now.size));
+            && (then.kind, then.mode, then.uid, then.gid) == (now.kind, now.mode, now.uid, now.gid)
+            && (now.is_folder() || (then.modified, then.size) == (now.modified, now.size))
+            // This time alone says too little: it also changes when another name of the same file is removed.
+            && (then.changed == now.changed || attributes_of(run, folder, name, now).is_ok_and(|now| now == *attributes));
         same.then_some(*id)
     }
+
+    /// The same for the top of the tree. True if it is gone, which removing it will report.
+    pub fn top_unchanged(&self, run: &Run<'_>, top: &Place) -> bool {
+        let now = Stat::at(&top.folder, &top.name);
+        now.map_or(true, |now| self.unchanged(run, top.folder.as_fd(), 0, &top.name, &now).is_some())
+    }
+
+    /// What was copied as the top of the tree.
+    pub fn top_stamp(&self, top: &Place) -> Option<FileStamp> {
+        self.entries.get(&(0, top.name.clone())).map(|original| original.stat.stamp)
+    }
+}
+
+fn attributes_of(run: &Run<'_>, folder: BorrowedFd<'_>, name: &OsStr, now: &Stat) -> rustix::io::Result<Attributes> {
+    let file = match now.kind {
+        FileType::RegularFile => open_file(folder, name)?,
+        FileType::Directory => sys::open_folder(folder, name)?,
+        // Copies of the others get none.
+        _ => return Ok(Attributes::default()),
+    };
+    if !Stat::of(&file)?.same_file(now) {
+        return Err(Errno::STALE);
+    }
+    Attributes::read(&*run.host.get_attribute, &file)
 }
 
 /// A complete copy that still has its hidden name.
@@ -195,25 +228,25 @@ impl Visitor for Copier<'_> {
                 self.run.error(path, STILL_COPYING);
                 Err(())
             }
-            FileType::Symlink => self.copy_symlink(parent, name, path).map(|stat| (stat, None)),
+            FileType::Symlink => self.copy_symlink(parent, name, path).map(|stat| (stat, Attributes::default(), None)),
             FileType::Directory => {
-                self.copy_folder(parent, name, path).map(|(folder, stat, attributes)| (stat, Some((folder, attributes))))
+                self.copy_folder(parent, name, path).map(|(folder, stat, attributes)| (stat, attributes, Some(folder)))
             }
-            FileType::RegularFile => self.copy_file(parent, name, path).map(|stat| (stat, None)),
+            FileType::RegularFile => self.copy_file(parent, name, path).map(|(stat, attributes)| (stat, attributes, None)),
             _ => {
                 self.run.error(path, UNSUPPORTED);
                 Err(())
             }
         });
         match copied {
-            Ok((stat, Some((folder, attributes)))) => {
+            Ok((stat, attributes, Some(folder))) => {
                 let id = self.copied.new_id();
                 self.levels.push((id, stat, attributes));
                 Visit::Enter(folder, stat)
             }
-            Ok((stat, None)) => {
+            Ok((stat, attributes, None)) => {
                 let id = self.copied.new_id();
-                self.record(name, id, stat);
+                self.record(name, Original { id, stat, attributes });
                 Visit::Done(Outcome::Ok)
             }
             Err(()) => Visit::Done(Outcome::Failed),
@@ -235,7 +268,7 @@ impl Visitor for Copier<'_> {
         self.finish(&attributes, &made, &stat, path);
         // Some file systems have no times to set. The copy is complete without them.
         let _ = futimens(&made, &stat.times());
-        self.record(name, id, stat);
+        self.record(name, Original { id, stat, attributes });
         Outcome::Ok
     }
 
@@ -246,9 +279,9 @@ impl Visitor for Copier<'_> {
 
 /// `Err(())` means that the error has been reported.
 impl Copier<'_> {
-    fn record(&mut self, name: &OsStr, id: EntryId, stat: Stat) {
+    fn record(&mut self, name: &OsStr, original: Original) {
         let parent = self.levels.last().map_or(0, |(id, ..)| *id);
-        self.copied.entries.insert((parent, name.to_owned()), (id, stat));
+        self.copied.entries.insert((parent, name.to_owned()), original);
     }
 
     /// Remembers what was just made, if it is the top of the copy.
@@ -322,7 +355,7 @@ impl Copier<'_> {
             self.run.error(path, INSIDE_ITSELF);
             return Err(());
         }
-        let attributes = Attributes::read(&source).map_err(|e| self.attributes_error(path, e))?;
+        let attributes = Attributes::read(&*self.run.host.get_attribute, &source).map_err(|e| self.attributes_error(path, e))?;
 
         // Nobody else gets in before the access list is there, and the owner's rights let entries be added.
         let (folder, copy) = self.target(name);
@@ -338,14 +371,14 @@ impl Copier<'_> {
         Ok((source, stat, attributes))
     }
 
-    fn copy_file(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Result<Stat, ()> {
+    fn copy_file(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Result<(Stat, Attributes), ()> {
         let opened = open_file(parent, name).and_then(|file| Ok((Stat::of(&file)?, file)));
         let (stat, input) = opened.map_err(|e| self.error(path, e))?;
         if stat.kind != FileType::RegularFile {
             self.run.error(path, UNSUPPORTED);
             return Err(());
         }
-        let attributes = Attributes::read(&input).map_err(|e| self.attributes_error(path, e))?;
+        let attributes = Attributes::read(&*self.run.host.get_attribute, &input).map_err(|e| self.attributes_error(path, e))?;
         let (folder, copy) = self.target(name);
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
         let output = openat(folder, copy, flags, Mode::RUSR | Mode::WUSR).map_err(self.target_error(path))?;
@@ -374,7 +407,7 @@ impl Copier<'_> {
             // If this fails, removing the whole partial copy reports it.
             let _ = sys::remove_ours(folder, copy, &made);
         }
-        written.map(|()| stat)
+        written.map(|()| (stat, attributes))
     }
 
     /// `Err(None)` means cancelled.

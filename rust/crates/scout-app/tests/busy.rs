@@ -147,7 +147,8 @@ fn nothing_is_renamed_or_made_while_a_task_is_starting() {
     w.run("rename notes2.md");
     let before = names(&w);
     let stuck = IdleTask::stuck(&Job::Delete { sources: home(&w, &["gone/x"]) });
-    w.go("home/alpha");
+    w.run("cd ~/alpha");
+    w.keys("h");
     let refused = |w: &Window, what: &str| {
         assert_eq!(w.message(), format!("can't {what} while a task is still starting; try again when it finishes"));
         assert_eq!(names(w), before);

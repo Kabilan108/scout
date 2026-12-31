@@ -204,3 +204,58 @@ fn busy_checks_look_again_when_a_task_ends() {
     assert_eq!(delete.wait(LIMIT).unwrap().state, TaskState::Done);
     assert!(!exists(&beta));
 }
+
+/// It has a name that its task didn't claim, and its original isn't gone yet.
+#[test]
+fn a_numbered_copy_is_busy_until_its_original_is_gone() {
+    let Some(s) = Setup::new() else { return };
+    let sub = s.a().join("sub");
+    write(sub.join("Y"), "taken");
+    let seen = Arc::new(Mutex::new(None));
+    let step = {
+        let (sub, seen) = (sub.clone(), Arc::clone(&seen));
+        during(Step::Remove, s.y(), 1, move || {
+            let paths = ["Y (2)", "Y (2)/new", "Y (3)"].map(|name| busy_with(&sub.join(name)));
+            *seen.lock().unwrap() = Some(paths);
+        })
+    };
+    let p = run_with(s.job(), step);
+    assert_eq!((p.state, p.created), (TaskState::Done, vec![sub.join("Y (2)")]));
+    assert_eq!(*seen.lock().unwrap(), Some([Some(Busy::InUse), Some(Busy::InUse), None]));
+    assert_eq!(busy_with(&sub.join("Y (2)")), None);
+}
+
+/// Swapping one would send the rest of the task's files elsewhere.
+#[test]
+fn every_link_on_the_way_is_busy() {
+    let _alone = hold_up_the_queue();
+    let tree = tree();
+    let path = |name: &str| tree.path().join(name);
+    fs::create_dir_all(path("real/target")).unwrap();
+    symlink("./middle", path("first")).unwrap();
+    symlink(path("a/b"), path("middle")).unwrap();
+    symlink("real", path("a")).unwrap();
+    symlink("target", path("real/b")).unwrap();
+    symlink("real", path("beside")).unwrap();
+    let gate = Gate::closed();
+    let (sender, copying) = std::sync::mpsc::channel();
+    let wait = gate.wait();
+    let step = move |step: Step, _: &Path, _: &Cancel| {
+        if step == Step::Copy {
+            let _ = sender.send(());
+            wait();
+        }
+    };
+    let sources = ["file2.txt", "file10.txt"].map(path);
+    let task = Task::start_on(host(step), copy(&sources, path("first")), || {});
+    copying.recv_timeout(LIMIT).unwrap();
+    for name in ["first", "middle", "a", "real", "real/b", "a/b", "real/target"] {
+        assert_eq!(busy_with(&path(name)), Some(Busy::InUse), "{name}");
+    }
+    for name in ["beside", "real/target/other", "real/other", "alpha", "notes.md"] {
+        assert_eq!(busy_with(&path(name)), None, "{name}");
+    }
+    gate.open();
+    assert_eq!(task.wait(LIMIT).unwrap().state, TaskState::Done);
+    assert_eq!(names(path("real/target")), ["file10.txt", "file2.txt"]);
+}

@@ -8,11 +8,11 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, linkat, mkdirat, openat, renameat, renameat_with, unlinkat};
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, RenameFlags, linkat, mkdirat, openat, renameat, renameat_with, unlinkat};
 use rustix::io::{Errno, Result};
 
 use super::run::{Run, Step};
-use super::sys::{self, Place, Stat};
+use super::sys::{self, Identity, Place, Stat, Way};
 use super::{base_name, unique_destination};
 use crate::undo::FileStamp;
 use crate::{display_name, os_message};
@@ -92,9 +92,6 @@ pub(super) fn move_to_unique(run: &Run<'_>, from: &Place, folder: impl AsFd, int
 /// What the errors about entries begin with that are neither where they were nor where they should be.
 pub const RECOVERY_NEEDED: &str = "recovery needed: ";
 
-/// Device and inode, which tell an entry however it is reached, through another mount too.
-type Identity = (u64, u64);
-
 /// Looks for what would stop [`rename_all`], changing nothing. Returns what each source is, for
 /// [`rename_unchanged`].
 pub fn check_renames(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<Vec<FileStamp>, String> {
@@ -155,14 +152,14 @@ struct Planned {
 }
 
 fn plan(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<Vec<Planned>, String> {
-    let mut walks: HashMap<&Path, Walk> = HashMap::new();
+    let mut ways: HashMap<&Path, Way> = HashMap::new();
     for path in renames.iter().flat_map(|(from, to)| [from, to]) {
         path_problem(path)?;
         let folder = path.parent().unwrap_or(path);
-        walks.entry(folder).or_insert_with(|| walk(folder));
+        ways.entry(folder).or_insert_with(|| sys::way_to(folder));
     }
-    let walk = |path: &Path| &walks[path.parent().unwrap_or(path)];
-    let real = |path: &PathBuf| walk(path).real.join(path.file_name().unwrap_or_default());
+    let way = |path: &Path| &ways[path.parent().unwrap_or(path)];
+    let real = |path: &PathBuf| way(path).real.join(path.file_name().unwrap_or_default());
     let real: Vec<(PathBuf, PathBuf)> = renames.iter().map(|(from, to)| (real(from), real(to))).collect();
     let sources: HashSet<&Path> = real.iter().map(|(from, _)| from.as_path()).collect();
     let identity = |stamp: &FileStamp| (stamp.dev, stamp.ino);
@@ -181,9 +178,9 @@ fn plan(renames: &[(PathBuf, PathBuf)]) -> std::result::Result<Vec<Planned>, Str
             return Err(format!("{} already exists", base_name(to)));
         }
         // Paths through an entry stop leading there once it is renamed, and marks and undo would follow them.
-        let on_the_way = walk(from).passed.iter().chain(&walk(to).passed);
+        let on_the_way = way(from).passed.iter().chain(&way(to).passed);
         if real != real_to
-            && let Some(renamed) = on_the_way.into_iter().find_map(|entry| moving.get(entry))
+            && let Some(renamed) = on_the_way.into_iter().find_map(|(_, entry)| moving.get(entry))
         {
             return Err(format!("{name} is inside {}, which is being renamed too", base_name(renamed)));
         }
@@ -210,45 +207,6 @@ fn path_problem(path: &Path) -> std::result::Result<(), String> {
         return Err(format!("{} is not a usable path", path.display()));
     }
     Ok(())
-}
-
-/// Where a folder path leads, followed one entry at a time as the kernel does.
-struct Walk {
-    /// With symlinks resolved, as far as the folder exists.
-    real: PathBuf,
-    /// Every entry on the way, symlinks included.
-    passed: Vec<Identity>,
-}
-
-fn walk(folder: &Path) -> Walk {
-    const MOST_LINKS: usize = 40;
-    let parts = |path: &Path| path.components().rev().map(|part| part.as_os_str().to_owned()).collect::<Vec<_>>();
-    // The next one is at the end.
-    let mut left = parts(folder);
-    let (mut real, mut passed, mut links) = (PathBuf::from("/"), Vec::new(), 0);
-    while let Some(part) = left.pop() {
-        if part == ".." {
-            real.pop();
-            continue;
-        }
-        // A symlink's target may begin at the root, and then this does too.
-        let entry = real.join(&part);
-        let stat = Stat::at(CWD, &entry).ok();
-        // The root is on every way, and is never renamed.
-        passed.extend(stat.filter(|_| part != "/").map(|stat| (stat.stamp.dev, stat.stamp.ino)));
-        let link = stat.filter(|stat| stat.kind == FileType::Symlink && links < MOST_LINKS);
-        if let Some(target) = link.and_then(|_| std::fs::read_link(&entry).ok()) {
-            links += 1;
-            left.extend(parts(&target));
-            continue;
-        }
-        real = entry;
-        if !stat.is_some_and(|stat| stat.is_folder()) {
-            real.extend(left.into_iter().rev());
-            break;
-        }
-    }
-    Walk { real, passed }
 }
 
 struct Move<'a> {

@@ -140,7 +140,7 @@ impl Random {
 
 /// Within one clock tick, a new file can get the inode and the birth time of one just deleted, and
 /// then nothing tells them apart. Only a test is that fast.
-fn let_a_tick_pass() {
+pub(super) fn let_a_tick_pass() {
     let now = || rustix::time::clock_gettime(rustix::time::ClockId::RealtimeCoarse);
     let start = now();
     while now() == start {
@@ -502,19 +502,19 @@ impl World {
                 assert_eq!(renames, restored());
                 self.rename(&renames);
             }
-            Some(UndoAction::Run(Job::Restore { moves })) => {
+            Some(UndoAction::Run(Job::Restore { moves }, _)) => {
                 assert_eq!(moves, restored());
                 if !moves.iter().any(|(_, to)| self.model.crosses_a_link(to)) {
                     self.restore(moves, true);
                 }
             }
-            Some(UndoAction::Run(Job::Trash { sources, trash })) => {
+            Some(UndoAction::Run(Job::Trash { sources, trash }, _)) => {
                 assert_eq!(trash, self.home_trash);
                 assert!(back.iter().all(|(_, original)| original.is_none()));
                 assert_eq!(sources, back.into_iter().map(|(now, _)| now).collect::<Vec<_>>());
                 self.trash(sources, true);
             }
-            Some(UndoAction::Run(job)) => panic!("undo wants to run {job:?}"),
+            Some(UndoAction::Run(job, _)) => panic!("undo wants to run {job:?}"),
         }
     }
 

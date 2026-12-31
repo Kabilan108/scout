@@ -28,7 +28,7 @@ fn restore_from_trash_folder() {
     // Undoing the restore trashes it again.
     let mut stack = crate::undo::UndoStack::with_trash(trash.clone());
     stack.record_task(TaskId(0), &job, &restored);
-    let Some(crate::undo::UndoAction::Run(undo)) = stack.undo().unwrap().action else { panic!("nothing to run") };
+    let Some(crate::undo::UndoAction::Run(undo, _)) = stack.undo().unwrap().action else { panic!("nothing to run") };
     assert_eq!(run(undo).state, TaskState::Done);
     assert!(!exists(base.join("file2.txt")));
     assert_eq!(names(trash.join("files")), ["file2.txt"]);
@@ -175,6 +175,26 @@ fn a_name_taken_while_trashing_stays_with_its_owner() {
             assert_eq!(names(trash.join("info")), ["racer (2).txt.trashinfo"]);
         }
     }
+}
+
+/// If scout is killed between its two steps, an info file it had made for a name that is taken would say that the file
+/// already there came from elsewhere.
+#[test]
+fn a_taken_name_never_gets_an_info_file() {
+    let tree = tree();
+    let trash = tree.path().join("Trash");
+    write(trash.join("files/notes.md"), "old");
+    let tried = Arc::new(Mutex::new(Vec::new()));
+    let step = {
+        let tried = Arc::clone(&tried);
+        move |step: Step, path: &Path, _: &Cancel| {
+            if step == Step::Rename {
+                tried.lock().unwrap().push(base_name(path));
+            }
+        }
+    };
+    let p = run_with(Job::Trash { sources: vec![tree.path().join("notes.md")], trash: trash.clone() }, step);
+    assert_eq!((p.errors, tried.lock().unwrap().clone()), (vec![], vec!["notes (2).md".to_owned()]));
 }
 
 /// Cleaned up, these would name the folder itself. Relative ones are given to a process that is in a folder of the test.

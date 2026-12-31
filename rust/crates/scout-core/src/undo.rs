@@ -54,8 +54,10 @@ pub struct UndoStep {
 /// What the app must do to take a step back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UndoAction {
-    /// Start this task. An undone copy goes to the trash.
-    Run(Job),
+    /// Start this task with [`Task::start_undo`]. An undone copy goes to the trash.
+    ///
+    /// [`Task::start_undo`]: crate::fileops::Task::start_undo
+    Run(Job, Vec<FileStamp>),
     /// Apply with `rename_unchanged`. The stamps tell what was looked at here.
     Rename(Vec<(PathBuf, PathBuf)>, Vec<FileStamp>),
 }
@@ -96,8 +98,8 @@ impl Undone {
     /// What the status bar says about the action: for a task when it starts, for renames once they worked.
     pub fn message(&self) -> Option<String> {
         self.action.as_ref().map(|action| match action {
-            UndoAction::Run(Job::Trash { .. }) => format!("undoing {} (moving to the trash)…", self.description),
-            UndoAction::Run(_) => format!("undoing {}…", self.description),
+            UndoAction::Run(Job::Trash { .. }, _) => format!("undoing {} (moving to the trash)…", self.description),
+            UndoAction::Run(..) => format!("undoing {}…", self.description),
             UndoAction::Rename(..) => format!("undid {}", self.description),
         })
     }
@@ -191,12 +193,12 @@ impl UndoStack {
         }
         let UndoStep { kind, description, .. } = step;
         let action = (!back.is_empty()).then(|| match kind {
-            UndoKind::Moves => UndoAction::Run(Job::Restore { moves: back }),
+            UndoKind::Moves => UndoAction::Run(Job::Restore { moves: back }, stamps),
             UndoKind::Renames => UndoAction::Rename(back, stamps),
-            UndoKind::Restored => UndoAction::Run(Job::Trash {
-                sources: back.into_iter().map(|(current, _)| current).collect(),
-                trash: self.trash.clone().unwrap_or_else(home_trash),
-            }),
+            UndoKind::Restored => {
+                let sources = back.into_iter().map(|(current, _)| current).collect();
+                UndoAction::Run(Job::Trash { sources, trash: self.trash.clone().unwrap_or_else(home_trash) }, stamps)
+            }
         });
         Some(Undone { description, action, skipped, busy: None })
     }
@@ -266,8 +268,9 @@ mod tests {
                     assert_eq!(rename_unchanged(&renames, &stamps).1, [""; 0]);
                     None
                 }
-                Some(UndoAction::Run(job)) => {
-                    let (task, progress) = Self::start(job);
+                Some(UndoAction::Run(job, stamps)) => {
+                    let task = Task::start_undo(job, stamps, || {});
+                    let progress = task.wait(Duration::from_secs(300)).expect("the task ends");
                     self.stack.mark_undo_task(task.id());
                     self.stack.record_task(task.id(), task.job(), &progress);
                     Some(progress)

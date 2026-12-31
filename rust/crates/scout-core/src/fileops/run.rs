@@ -5,7 +5,7 @@ use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rustix::fs::{CWD, XattrFlags, fsetxattr, symlinkat, syncfs};
+use rustix::fs::{CWD, XattrFlags, fgetxattr, fsetxattr, symlinkat, syncfs};
 use rustix::io::{Errno, Result};
 
 use super::across::{Move, Waiting};
@@ -22,6 +22,8 @@ use crate::{Cancel, os_message};
 
 const WRITING: &str = "writing to the disk…";
 const REPLACED: &str = "changed while waiting for another task, so nothing was done with it";
+
+pub(super) const LEFT_ALONE: &str = "has changed since, so it was left alone";
 
 /// Moments when another program can get in between, each with the path it is about. Tests do just that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +50,8 @@ pub(super) type Sync = dyn Fn(BorrowedFd<'_>) -> Result<()> + Send;
 /// Gives an open file or folder an extended attribute: its name, then its value.
 pub(super) type SetAttribute = dyn Fn(BorrowedFd<'_>, &[u8], &[u8]) -> Result<()> + Send;
 
+/// Reads an extended attribute by its name, or its size into an empty buffer.
+pub(super) type GetAttribute = dyn Fn(BorrowedFd<'_>, &[u8], &mut [u8]) -> Result<usize> + Send;
 pub(super) type LookUp = dyn Fn(&Job) -> Claims + Send;
 
 /// What a job needs from around it.
@@ -57,6 +61,7 @@ pub(super) struct Host {
     pub step: Box<OnStep>,
     pub sync: Box<Sync>,
     pub set_attribute: Box<SetAttribute>,
+    pub get_attribute: Box<GetAttribute>,
     /// What a job is going to work on. Can hang on a dead network mount.
     pub look_up: Box<LookUp>,
 }
@@ -68,6 +73,7 @@ impl Default for Host {
             step: Box::new(|_, _, _| {}),
             sync: Box::new(|file| syncfs(file)),
             set_attribute: Box::new(|file, name, value| fsetxattr(file, name, value, XattrFlags::empty())),
+            get_attribute: Box::new(|file, name, buffer| fgetxattr(file, name, buffer)),
             look_up: Box::new(Claims::of),
         }
     }
@@ -80,12 +86,22 @@ pub(super) struct Run<'a> {
     told: Cell<Option<Instant>>,
     /// Other tasks have run since this one was given.
     pub others_ran: bool,
+    /// What undo recorded of the item that is being worked on.
+    pub recorded: Cell<Option<FileStamp>>,
     pub waiting: RefCell<Waiting>,
 }
 
 impl<'a> Run<'a> {
     pub fn new(shared: &'a Shared, host: Host, changed: &'a dyn Fn()) -> Self {
-        Self { shared, host, changed, told: Cell::new(None), others_ran: false, waiting: RefCell::default() }
+        Self {
+            shared,
+            host,
+            changed,
+            told: Cell::new(None),
+            others_ran: false,
+            recorded: Cell::new(None),
+            waiting: RefCell::default(),
+        }
     }
 }
 
@@ -147,7 +163,7 @@ impl Run<'_> {
         let check = self.others_ran && !matches!(self.shared.job, Job::Link { .. });
         let given = items.iter().zip(&self.shared.stamps);
         let replaced: Vec<bool> = given.map(|(item, given)| check && FileStamp::of(item.path()) != *given).collect();
-        for (item, replaced) in items.iter().zip(replaced) {
+        for (index, (item, replaced)) in items.iter().zip(replaced).enumerate() {
             let source = item.path();
             let target = item.target().map(Path::to_owned).or_else(|| Some(into?.join(source.file_name()?)));
             // Before anything is looked up or made for this item, which could depend on them.
@@ -167,6 +183,8 @@ impl Run<'_> {
             } else if target.is_some_and(|target| staging::holds(&sys::resolved_entry(&target))) {
                 // Its owner may yet remove it with everything in it.
                 self.error(source, "the destination is still being copied");
+            } else if !self.is_as_recorded(index, source) {
+                self.error(source, LEFT_ALONE);
             } else {
                 act(item);
             }
@@ -175,6 +193,13 @@ impl Run<'_> {
             }
         }
         self.finish_moves();
+    }
+
+    /// Undo looked at the item before the task began, and this is right before its turn.
+    fn is_as_recorded(&self, index: usize, source: &Path) -> bool {
+        let Some(recorded) = &self.shared.recorded else { return true };
+        self.recorded.set(recorded.get(index).copied());
+        self.recorded.get().is_some_and(|recorded| FileStamp::of(source) == Some(recorded))
     }
 
     pub fn done(&self) {

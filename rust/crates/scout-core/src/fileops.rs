@@ -209,6 +209,8 @@ struct Shared {
     job: Job,
     /// What the job's sources were when it was given.
     stamps: Vec<Option<FileStamp>>,
+    /// What each source has to be when its turn comes, for undo.
+    recorded: Option<Vec<FileStamp>>,
     cancel: Cancel,
     progress: Mutex<Progress>,
     ended: Condvar,
@@ -225,10 +227,26 @@ impl Task {
     /// the others wait their turn. `changed` is called from that thread, about every 100 ms while there are
     /// changes, and once more after the last one.
     pub fn start(job: Job, changed: impl Fn() + Send + Sync + 'static) -> Self {
-        Self::start_on(Host::default(), job, changed)
+        Self::start_recorded(Host::default(), job, None, changed)
     }
 
+    /// Like [`Task::start`], but leaves alone, and reports, every source that isn't what `recorded` says when its turn
+    /// comes. Undo looked at them before, and the task can wait or take long.
+    pub fn start_undo(job: Job, recorded: Vec<FileStamp>, changed: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::start_recorded(Host::default(), job, Some(recorded), changed)
+    }
+
+    #[cfg(test)]
     fn start_on(host: Host, job: Job, changed: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::start_recorded(host, job, None, changed)
+    }
+
+    fn start_recorded(
+        host: Host,
+        job: Job,
+        recorded: Option<Vec<FileStamp>>,
+        changed: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let id = next_id();
         let progress = Progress { total_items: job.sources().len(), ..Progress::default() };
         // In this order, every task that ends after the first look counts.
@@ -236,7 +254,7 @@ impl Task {
         let stamps = job.sources().into_iter().map(FileStamp::of).collect();
         let turn = queue::QUEUE.enter(id, ended_before, queue::Claims::named(&job));
         let (cancel, progress, ended) = (Cancel::default(), Mutex::new(progress), Condvar::new());
-        let inner = Arc::new(Shared { id, job, stamps, cancel, progress, ended });
+        let inner = Arc::new(Shared { id, job, stamps, recorded, cancel, progress, ended });
         let changed = Arc::new(changed);
         let unended = Unended::new();
         let work = {

@@ -33,6 +33,11 @@ Tony decides on the first section before the switch. The others are for referenc
 ## Safer with files
 
 - Nothing touches a copy that is still being made: "is still being copied". This also holds for a second scout.
+- Undoing a move or a copy looks at each item again right before its turn, and leaves alone one that was replaced meanwhile.
+- A move to another disk keeps an original whose mode, owner, access list or attributes changed after it was copied.
+- While a copy or a move runs, renames and new files also keep away from a copy that had to be called "name (2)", and from every
+  symlink on the way to the task's files. Other tasks wait for those symlinks too.
+- A restore also keeps other tasks away from the item's info file in the trash.
 - A folder that can't be read to the end shows an error when it is listed. The Qt build shows the part it could read.
 - Saving several files, or choosing a folder, says so when the folder is gone.
 - A `state.json` that can't be read is left alone. The Qt build replaces it.

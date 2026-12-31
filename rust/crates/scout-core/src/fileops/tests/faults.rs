@@ -98,7 +98,7 @@ fn a_file_edited_while_it_is_copied_stays() {
         })
     };
     let p = run_with(move_to(std::slice::from_ref(&log), tree.path().join("beta")), step);
-    assert_eq!(p.errors[0], format!("{}: {LEFT}", log.display()));
+    assert_eq!(p.errors, [format!("{}: copied, but the original was kept: it changed during the move", log.display())]);
     assert_eq!(read(&log), "one\ntwo\n");
     assert_eq!(read(tree.path().join("beta/log")), "one\ntwo\n");
 }
