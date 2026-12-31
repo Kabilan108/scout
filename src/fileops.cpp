@@ -1274,6 +1274,13 @@ public:
             ok = removeAt(dirfd(dir), child, display + u'/' + QFile::decodeName(child), honorCancel, onlyCopied) && ok;
         }
         closedir(dir);
+        // Its own mode, owner or attributes may have changed while its entries went.
+        struct stat now {};
+        if (ok && onlyCopied && (fstatat(parentFd, name.constData(), &now, AT_SYMLINK_NOFOLLOW) != 0 ||
+                                 !wasCopied(*onlyCopied, display, parentFd, name, now))) {
+            error(display, QStringLiteral("changed during the move, so it was left in place"));
+            return false;
+        }
         if (ok && unlinkat(parentFd, name.constData(), AT_REMOVEDIR) != 0) {
             error(display, errnoString());
             return false;
@@ -1383,13 +1390,14 @@ private:
 
     static qint64 mtimeNs(const struct stat &st) { return qint64(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec; }
 
-    // Birth time, or the change time where the filesystem has none; -1 if unknown.
+    // Birth time; 0 where the filesystem has none, -1 if unknown. Not the
+    // change time instead: removing one name of a file, or what is in a
+    // folder, changes it. The other checks in wasCopied() have to tell there.
     static qint64 bornNs(int dirFd, const char *path) {
         struct statx sx {};
-        if (statx(dirFd, path, AT_SYMLINK_NOFOLLOW, STATX_BTIME | STATX_CTIME, &sx) != 0)
+        if (statx(dirFd, path, AT_SYMLINK_NOFOLLOW, STATX_BTIME, &sx) != 0)
             return -1;
-        const statx_timestamp t = (sx.stx_mask & STATX_BTIME) ? sx.stx_btime : sx.stx_ctime;
-        return qint64(t.tv_sec) * 1000000000 + t.tv_nsec;
+        return (sx.stx_mask & STATX_BTIME) ? qint64(sx.stx_btime.tv_sec) * 1000000000 + sx.stx_btime.tv_nsec : 0;
     }
 
     void noteCopied(const QString &path, const struct stat &st, const Attributes &attributes) {

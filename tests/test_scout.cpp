@@ -97,6 +97,7 @@ std::function<int(const QString &from, const QString &to)> renameFault;
 // While set, every second flistxattr() that fills a list gives the names in reverse order.
 std::atomic_bool reverseAttributeLists = false;
 std::atomic_int attributeLists = 0;
+std::atomic_bool hideBirthTimes = false; // statx() answers as on a file system without birth times
 
 } // namespace
 
@@ -158,6 +159,15 @@ extern "C" ssize_t flistxattr(int fd, char *list, size_t size) noexcept {
         memcpy(list, (names.join('\0') + '\0').constData(), size_t(n));
     }
     return n;
+}
+
+extern "C" int statx(int dir, const char *path, int flags, unsigned int mask, struct statx *buffer) noexcept {
+    const int result = int(syscall(SYS_statx, dir, path, flags, mask, buffer));
+    if (result == 0 && hideBirthTimes) {
+        buffer->stx_mask &= ~unsigned(STATX_BTIME);
+        buffer->stx_btime = {};
+    }
+    return result;
 }
 
 extern "C" dirent *readdir(DIR *dir) {
@@ -4581,6 +4591,71 @@ private slots:
                                  .arg(QString::fromLocal8Bit(strerror(tagError)), QString::fromLocal8Bit(strerror(listError)),
                                       attributed ? QStringLiteral("checked") : QStringLiteral("not supported"),
                                       regroup ? QString::fromLocal8Bit(strerror(groupError)) : QStringLiteral("no second group"))));
+    }
+
+    void crossDeviceMoveKeepsAFolderChangedWhileItsEntriesGo() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString pkg = makeTree() + QStringLiteral("/from/pkg");
+        writeFile(pkg + QStringLiteral("/one.txt"));
+        writeFile(pkg + QStringLiteral("/two.txt"));
+        QCOMPARE(chmod(QFile::encodeName(pkg).constData(), 0755), 0);
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { unlinkGate.closed = false; });
+        unlinkGate.closed = true;
+        Task *move = tasks.start(Task::Move, {pkg}, other.path());
+        // Removing the first entry.
+        QTRY_COMPARE(unlinkGate.waiting.load(), 1);
+        QCOMPARE(chmod(QFile::encodeName(pkg).constData(), 0700), 0);
+        unlinkGate.closed = false;
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(move->progress().errors, (QStringList{pkg + QStringLiteral(": changed during the move, so it was left in place"),
+                                                       pkg + QStringLiteral(": copied, but the original could not be fully removed")}));
+        QCOMPARE(modeOf(pkg), mode_t(0700));
+        QCOMPARE(namesIn(pkg), QStringList());
+        QCOMPARE(modeOf(other.path() + QStringLiteral("/pkg")), mode_t(0755));
+        QVERIFY(QFile::exists(other.path() + QStringLiteral("/pkg/two.txt")));
+    }
+
+    // Removing one name of a file, or what is in a folder, changes its change
+    // time, which is all such a file system has to stand in for the birth time.
+    void crossDeviceMoveWithoutBirthTimes() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString from = makeTree() + QStringLiteral("/from");
+        writeFile(from + QStringLiteral("/pkg/a"), "same\n");
+        QCOMPARE(link(QFile::encodeName(from + QStringLiteral("/pkg/a")).constData(), QFile::encodeName(from + QStringLiteral("/pkg/b")).constData()), 0);
+        writeFile(from + QStringLiteral("/pkg/sub/c"));
+        writeFile(from + QStringLiteral("/chmodded.txt"));
+        const QByteArray chmodded = QFile::encodeName(from + QStringLiteral("/chmodded.txt"));
+        QCOMPARE(chmod(chmodded.constData(), 0644), 0);
+        const auto reset = qScopeGuard([] {
+            hideBirthTimes = false;
+            syncHook = {};
+        });
+        hideBirthTimes = true;
+        syncHook = [&] { return chmod(chmodded.constData(), 0600) == 0 ? 0 : errno; };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {from + QStringLiteral("/pkg"), from + QStringLiteral("/chmodded.txt")}, other.path());
+        QTRY_COMPARE(finished.size(), 1);
+        hideBirthTimes = false;
+        syncHook = {};
+        QCOMPARE(move->progress().errors,
+                 QStringList{from + QStringLiteral("/chmodded.txt: copied, but the original was kept: it changed during the move")});
+        QVERIFY(!QFileInfo::exists(from + QStringLiteral("/pkg")));
+        for (const char *name : {"/pkg/a", "/pkg/b", "/pkg/sub/c", "/chmodded.txt"})
+            QVERIFY2(QFile::exists(other.path() + QLatin1String(name)), name);
+        QCOMPARE(modeOf(from + QStringLiteral("/chmodded.txt")), mode_t(0600));
     }
 
     void crossDeviceMoveIgnoresTheOrderAttributesAreListedIn() {
