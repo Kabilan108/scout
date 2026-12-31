@@ -555,6 +555,20 @@ fn captions_give_sizes_up_to_the_limit() {
 }
 
 #[test]
+fn a_webp_header_tells_whether_it_moves() {
+    let read = |name: &str| fs::read(fixture(name)).expect("the fixture");
+    let moving = read("three-times.webp");
+    assert!(animation::is_animated_webp(&moving));
+    assert!(!animation::is_animated_webp(&moving[..20]));
+    assert!(!animation::is_animated_webp(&read("three.webp")));
+    // As cameras and editors write stills, with room for a profile: the same header without the flag.
+    let mut still = moving;
+    still[20] &= !2;
+    assert!(!animation::is_animated_webp(&still));
+    assert!(!animation::is_animated_webp(&read("three.png")));
+}
+
+#[test]
 fn long_animations_shrink_then_skip_frames() {
     let info = |frame_count| Info { width: 600, height: 400, frame_count, repeat: None };
     assert_eq!(Plan::new(&info(200), 600), Plan { side: 600, every: 1 });
