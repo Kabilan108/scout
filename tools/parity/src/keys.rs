@@ -200,8 +200,7 @@ fn read_states(finished: &Finished, workspace: &Workspace, steps: usize) -> Resu
     Ok(states)
 }
 
-/// What somebody might press next. Nothing closes the window, since the keys after that would go nowhere, and nothing
-/// goes into the trash's own folder, where the two programs number equal names differently.
+/// What somebody might press next. Nothing closes the window, since the keys after that would go nowhere.
 fn random_script(seed: u64) -> Script {
     const MOVES: &[&str] = &[
         "j",

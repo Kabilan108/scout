@@ -161,8 +161,7 @@ fn try_list(options: &Options, programs: &[Program; 2], list: &List) -> Result<A
         let file = workspace.work().join("operations.json");
         fs::write(&file, serde_json::to_vec(&operations)?)?;
         let finished = workspace.run(options, program, &[file.into(), trash.clone().into()])?;
-        let outcomes = read_outcomes(&finished.output, operations.len(), &trash.to_string_lossy())
-            .map_err(|e| format!("program {name}: {e}"))?;
+        let outcomes = read_outcomes(&finished.output, operations.len()).map_err(|e| format!("program {name}: {e}"))?;
         workspace.set_aside(name)?;
         runs.push((outcomes, finished.during));
     }
@@ -196,7 +195,7 @@ fn below(item: &Item, prefix: &str) -> Option<Item> {
     Some(Item { path, same_as, ..item.clone() })
 }
 
-fn read_outcomes(output: &str, operations: usize, trash: &str) -> Result<Vec<Outcome>> {
+fn read_outcomes(output: &str, operations: usize) -> Result<Vec<Outcome>> {
     let mut outcomes = Vec::new();
     for line in output.lines() {
         let mut outcome: Outcome = serde_json::from_str(line).map_err(|e| format!("not an outcome: {line:?}: {e}"))?;
@@ -205,9 +204,6 @@ fn read_outcomes(output: &str, operations: usize, trash: &str) -> Result<Vec<Out
             *error = final_names(&without_random_names(error));
         }
         outcome.errors.sort();
-        for (from, to) in &mut outcome.moved {
-            *to = names::without_number(from, to, trash);
-        }
         outcomes.push(outcome);
     }
     if outcomes.len() == operations {
