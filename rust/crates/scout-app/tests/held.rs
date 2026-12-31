@@ -7,7 +7,7 @@ use std::sync::mpsc::channel;
 
 use common::{CTRL, Window, places, root};
 use rune::clipboard::memory;
-use rune::{Key, Mods};
+use rune::{Key, KeyEvent, Mods};
 use scout_app::dialog::dialog_app;
 use scout_core::chooser::{ChooserMode, ChooserRequest};
 use scout_service::Reply;
@@ -134,5 +134,25 @@ fn a_held_key_enters_folders_and_opens_no_file() {
         w.go("home/alpha/deep");
         w.press(key, NONE);
         assert!(answers.try_recv().is_ok(), "a press still chooses");
+    }
+}
+
+/// The move is recorded but not applied yet, so the cursor still seems to be on the folder.
+#[test]
+fn a_held_key_opens_no_file_that_a_move_is_about_to_reach() {
+    let request = ChooserRequest { mode: ChooserMode::Open, ..ChooserRequest::default() };
+    for key in [text("l"), Key::Right, Key::Enter] {
+        let root = tree();
+        let (send, answers) = channel();
+        let request = ChooserRequest { current_folder: root.path().join("home"), ..request.clone() };
+        let app = dialog_app(places(root.path()), request, Reply::new(move |answer| send.send(answer).unwrap()), None);
+        let mut w = Window::of(root, app);
+        w.keys("gg");
+        assert_eq!(w.under_cursor(), "alpha");
+        w.rt.key(KeyEvent { key: text("j"), mods: NONE });
+        w.rt.repeat_key(KeyEvent { key: key.clone(), mods: NONE });
+        w.settle();
+        assert_eq!(w.under_cursor(), "b", "{key:?}");
+        assert!(answers.try_recv().is_err(), "{key:?} chose a file");
     }
 }

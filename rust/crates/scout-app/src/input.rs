@@ -95,7 +95,8 @@ impl Scout {
             return !matches!(token.as_str(), "q" | "w" | "x" | "c");
         }
         self.keys.alone(&token).is_some_and(|binding| match binding.command.as_str() {
-            "enter" => self.current.at_cursor().is_some_and(|entry| entry.is_dir),
+            // A move that isn't applied yet may lead to a file.
+            "enter" => self.pending_moves.is_none() && self.current.at_cursor().is_some_and(|entry| entry.is_dir),
             command => commands::runs_while_held(command),
         })
     }
