@@ -1,35 +1,75 @@
-//! Still WebP pictures. libwebp decodes them, once Rune's parser, which is safe Rust, has found the file sound and the
-//! size within the limits.
+//! Still WebP pictures. Rune's parser and its lossless decoder are safe Rust, and count what they take. libwebp decodes
+//! lossy pictures, which are most, in less than half the time.
+//!
+//! It never gets anything else. A lossless picture, or the alpha channel of a lossy one, can ask for 65,536 sets of
+//! codes in 300 kB. libwebp makes room for them all, and reads them again whenever it gets more of the file.
 
 use image::metadata::Orientation;
-use rune_webp::DecodeLimits;
+use rune_webp::{DecodeLimits, decode_info, decode_rgba8_pixels};
 use scout_core::Cancel;
 
+use crate::Frame;
 use crate::images::{Loaded, MOST_DECODED, MOST_PIXELS, MOST_SIDE, upright, within_limits};
 use crate::libwebp::{Decoder, Progress};
-use crate::raster::recolored;
+use crate::raster::{ROWS, recolored};
 use crate::shrink::Shrinker;
+use crate::worker::SMALL;
 
-/// Bytes for each pixel that decoding takes at most: RGB, or RGBA, the alpha channel by itself, and all pixels of a
-/// lossless picture or channel once more.
-pub fn bytes_per_pixel(file: &[u8]) -> u64 {
-    // Only this chunk without any other says that the picture is neither.
-    if file.get(12..16) == Some(b"VP8 ") { 4 } else { 9 }
+/// Besides the file. For the codes of lossless pictures and channels, encoders need up to half of [`SMALL`].
+pub fn decoding_bytes(file: &[u8], pixels: u64) -> u64 {
+    let is_lossy = chunk(file, b"VP8 ").is_some();
+    match chunk(file, b"ALPH") {
+        None if is_lossy => pixels * 4 + SMALL / 4,
+        // Its codes and its pixels, and a copy of the chunk with a header.
+        Some(alpha) => pixels * 6 + SMALL + alpha.len() as u64,
+        None => pixels * 6 + SMALL,
+    }
 }
 
 /// `None` for a damaged file, one that was cut short, or once cancelled.
 pub fn decode(file: &[u8], side: u32, cancel: &Cancel) -> Option<Loaded> {
-    let most = usize::try_from(MOST_DECODED).ok()?;
-    let info = rune_webp::decode_info(file, DecodeLimits::new(MOST_SIDE, MOST_SIDE, MOST_PIXELS, most)).ok()?;
+    let info = decode_info(file, budget(MOST_DECODED)?).ok()?;
     let (width, height) = info.dimensions();
-    let needed = u64::from(width) * u64::from(height) * bytes_per_pixel(file);
+    let needed = decoding_bytes(file, u64::from(width) * u64::from(height));
     if info.is_animated || !within_limits(width, height) || needed > MOST_DECODED {
         return None;
     }
-    let mut shrinker = Shrinker::new(width, height, side)?;
-    let mut decoder = Decoder::new(file, width, height, info.has_alpha)?;
+    // Less than was stated, for what Rune holds without counting it.
+    let limits = budget(needed - SMALL / 8)?;
+    let shrinker = Shrinker::new(width, height, side)?;
+    let small = match chunk(file, b"VP8 ") {
+        Some(picture) => {
+            let alpha = match chunk(file, b"ALPH") {
+                Some(alpha) => Some(alpha_channel(alpha.get(8..)?, (width, height), limits)?),
+                None => None,
+            };
+            lossy(picture, alpha.as_deref(), (width, height), shrinker, cancel)?
+        }
+        None => lossless(&decode_rgba8_pixels(file, limits).ok()?, width, shrinker, cancel)?,
+    };
+    let small = recolored(small, info.icc_profile.as_deref(), None, cancel)?;
+    let orientation = chunk(file, b"EXIF").and_then(|chunk| {
+        let exif = &chunk[8..];
+        Orientation::from_exif_chunk(exif.strip_prefix(b"Exif\0\0").unwrap_or(exif))
+    });
+    Some(Loaded::still(upright(small, orientation.unwrap_or(Orientation::NoTransforms)), Some((width, height))))
+}
+
+fn budget(bytes: u64) -> Option<DecodeLimits> {
+    Some(DecodeLimits::new(MOST_SIDE, MOST_SIDE, MOST_PIXELS, usize::try_from(bytes).ok()?))
+}
+
+fn lossy(
+    picture: &[u8],
+    alpha: Option<&[u8]>,
+    (width, height): (u32, u32),
+    mut shrinker: Shrinker,
+    cancel: &Cancel,
+) -> Option<Frame> {
+    let mut decoder = Decoder::new(picture, width, height)?;
     // Handed over in parts, so that a cancel is noticed between them and rows are used while the cache has them.
-    let part = (file.len() / 64).max(4096);
+    let part = (picture.len() / 64).max(4096);
+    let mut rgba = Vec::new();
     let mut taken = 0;
     loop {
         if cancel.is_cancelled() {
@@ -38,31 +78,100 @@ pub fn decode(file: &[u8], side: u32, cancel: &Cancel) -> Option<Loaded> {
         let progress = decoder.advance(part)?;
         for y in taken..decoder.finished_rows() {
             let row = decoder.row(y)?;
-            if info.has_alpha { shrinker.push(row) } else { shrinker.push_opaque(row) }
+            let Some(alpha) = alpha else {
+                shrinker.push_opaque(row);
+                continue;
+            };
+            let clear = alpha.get(y * width as usize..)?;
+            rgba.clear();
+            rgba.extend(row.as_chunks::<3>().0.iter().zip(clear).flat_map(|(&[r, g, b], &a)| [r, g, b, a]));
+            shrinker.push(&rgba);
         }
         taken = decoder.finished_rows();
         match progress {
-            Progress::Done => break,
+            Progress::Done => return shrinker.finish(),
             Progress::Suspended if decoder.is_fed() => return None,
             Progress::Suspended => {}
         }
     }
-    drop(decoder);
-    let small = recolored(shrinker.finish()?, info.icc_profile.as_deref(), None, cancel)?;
-    let orientation = exif(file).and_then(Orientation::from_exif_chunk).unwrap_or(Orientation::NoTransforms);
-    Some(Loaded::still(upright(small, orientation), Some((width, height))))
 }
 
-/// Some programs write the chunk without the flag that announces it.
-fn exif(file: &[u8]) -> Option<&[u8]> {
+/// Decoded in one call that can't be stopped. The header may say that there is no alpha, but only the pixels know.
+fn lossless(rgba: &[u8], width: u32, mut shrinker: Shrinker, cancel: &Cancel) -> Option<Frame> {
+    for (y, row) in rgba.chunks_exact(width as usize * 4).enumerate() {
+        if y % ROWS == 0 && cancel.is_cancelled() {
+            return None;
+        }
+        shrinker.push(row);
+    }
+    shrinker.finish()
+}
+
+/// A byte for each pixel, from the contents of an `ALPH` chunk.
+fn alpha_channel(chunk: &[u8], (width, height): (u32, u32), limits: DecodeLimits) -> Option<Vec<u8>> {
+    let (&header, data) = chunk.split_first()?;
+    let (method, filter, levels, reserved) = (header & 3, header >> 2 & 3, header >> 4 & 3, header >> 6);
+    if levels > 1 || reserved != 0 {
+        return None;
+    }
+    let across = width as usize;
+    let mut alpha = match method {
+        0 => data.get(..across * height as usize)?.to_vec(),
+        1 => {
+            // A lossless picture without its header, whose greens are the channel.
+            let size = (width - 1) | (height - 1) << 14;
+            let picture = [&[0x2F][..], &size.to_le_bytes(), data].concat();
+            let length = u32::try_from(picture.len()).ok()?;
+            let padding = &[0][..picture.len() % 2];
+            let whole = length.checked_add(12 + padding.len() as u32)?;
+            let file = [&b"RIFF"[..], &whole.to_le_bytes(), b"WEBPVP8L", &length.to_le_bytes(), &picture, padding].concat();
+            drop(picture);
+            let rgba = decode_rgba8_pixels(&file, limits).ok()?;
+            rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[1]).collect()
+        }
+        _ => return None,
+    };
+    if filter > 0 {
+        unfilter(&mut alpha, across, filter);
+    }
+    Some(alpha)
+}
+
+/// Each byte is what the ones left of and above it don't tell: the left one (1), the one above (2) or both (3). The first
+/// row only has a left one, and the first column only one above.
+fn unfilter(alpha: &mut [u8], across: usize, filter: u8) {
+    let mut left = 0u8;
+    for byte in &mut alpha[..across] {
+        left = left.wrapping_add(*byte);
+        *byte = left;
+    }
+    for start in (across..alpha.len()).step_by(across) {
+        let (above, row) = alpha[start - across..].split_at_mut(across);
+        let mut left = above[0];
+        let mut corner = above[0];
+        for (byte, &above) in row[..across].iter_mut().zip(&*above) {
+            let expected = match filter {
+                1 => left,
+                2 => above,
+                _ => (i16::from(left) + i16::from(above) - i16::from(corner)).clamp(0, 255) as u8,
+            };
+            left = expected.wrapping_add(*byte);
+            corner = above;
+            *byte = left;
+        }
+    }
+}
+
+/// The first chunk of this kind with its header of 8 bytes. Encoders write some without the flag that announces them.
+fn chunk<'a>(file: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     let mut rest = file.get(12..)?;
     loop {
-        let (header, after) = rest.split_at_checked(8)?;
-        let length = u32::from_le_bytes(header[4..].try_into().ok()?) as usize;
-        let chunk = after.get(..length)?;
-        if header.starts_with(b"EXIF") {
-            return Some(chunk.strip_prefix(b"Exif\0\0").unwrap_or(chunk));
+        let length = u32::from_le_bytes(rest.get(4..8)?.try_into().ok()?) as usize;
+        let end = length.checked_add(8)?;
+        let chunk = rest.get(..end)?;
+        if chunk.starts_with(kind) {
+            return Some(chunk);
         }
-        rest = after.get(length.checked_next_multiple_of(2)?..)?;
+        rest = rest.get(end.checked_next_multiple_of(2)?..)?;
     }
 }

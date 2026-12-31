@@ -1,4 +1,4 @@
-//! libwebp's incremental decoder. All that is unsafe about it is in this file.
+//! libwebp's incremental decoder, for lossy pictures alone. All that is unsafe about it is in this file.
 
 use std::ffi::c_int;
 use std::ptr::{self, NonNull};
@@ -26,9 +26,15 @@ pub enum Progress {
 
 #[allow(unsafe_code)]
 impl<'a> Decoder<'a> {
-    /// `width` and `height` are what the caller has checked. `None` when libwebp reads others from the file.
-    /// Pixels come as RGB, or as RGBA with straight alpha.
-    pub fn new(file: &'a [u8], width: u32, height: u32, alpha: bool) -> Option<Self> {
+    /// `picture` is a file's `VP8 ` chunk with its header. By that name libwebp takes it for lossy whatever is in it, so
+    /// that nothing here reaches its lossless decoder, and what it allocates besides `pixels` grows with the width alone.
+    /// `width` and `height` are what the caller has checked. `None` for another chunk, or if libwebp reads another size.
+    /// Pixels come as RGB.
+    pub fn new(picture: &'a [u8], width: u32, height: u32) -> Option<Self> {
+        if !picture.starts_with(b"VP8 ") {
+            return None;
+        }
+        let file = picture;
         let (mut stated_width, mut stated_height): (c_int, c_int) = (0, 0);
         // SAFETY: `file` is valid for its length, and both results are written to live variables.
         let known = unsafe { ffi::WebPGetInfo(file.as_ptr(), file.len(), &mut stated_width, &mut stated_height) };
@@ -36,7 +42,7 @@ impl<'a> Decoder<'a> {
             return None;
         }
         let (width, height) = (width as usize, height as usize);
-        let stride = width.checked_mul(if alpha { 4 } else { 3 })?;
+        let stride = width.checked_mul(3)?;
         let length = stride.checked_mul(height).filter(|&length| length > 0)?;
         let c_stride = c_int::try_from(stride).ok()?;
         let mut config = Box::new(ffi::WebPDecoderConfig::default());
@@ -45,9 +51,9 @@ impl<'a> Decoder<'a> {
             return None;
         }
         let pixels = Box::into_raw(vec![0; length].into_boxed_slice());
-        config.output.colorspace = if alpha { ffi::MODE_RGBA } else { ffi::MODE_RGB };
+        config.output.colorspace = ffi::MODE_RGB;
         config.output.is_external_memory = 1;
-        config.output.rgba = ffi::WebPRGBABuffer { rgba: pixels.cast(), stride: c_stride, size: length };
+        config.output.u.rgba = ffi::WebPRGBABuffer { rgba: pixels.cast(), stride: c_stride, size: length };
         // Half the time for the same work. libwebp waits for its other thread before each call returns.
         config.options.use_threads = 1;
         let config = Box::into_raw(config);
@@ -156,18 +162,32 @@ mod ffi {
         width: c_int,
         height: c_int,
         pub is_external_memory: c_int,
-        /// The first of two in a union. The other one, for planes, is larger by `rest_of_union`.
-        pub rgba: WebPRGBABuffer,
-        rest_of_union: [usize; 7],
+        pub u: WebPDecBufferUnion,
         pad: [u32; 4],
         private_memory: *mut u8,
     }
 
     #[repr(C)]
+    pub union WebPDecBufferUnion {
+        pub rgba: WebPRGBABuffer,
+        yuva: WebPYUVABuffer,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct WebPRGBABuffer {
         pub rgba: *mut u8,
         pub stride: c_int,
         pub size: usize,
+    }
+
+    /// Four planes: where they are, their strides and their sizes.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct WebPYUVABuffer {
+        planes: [*mut u8; 4],
+        strides: [c_int; 4],
+        sizes: [usize; 4],
     }
 
     #[repr(C)]
@@ -179,12 +199,16 @@ mod ffi {
         pad: [u32; 5],
     }
 
-    // As a C compiler has them.
-    #[cfg(target_pointer_width = "64")]
+    // As a C compiler has them, with pointers of 8 bytes and of 4.
     const _: () = {
-        assert!(size_of::<WebPDecoderConfig>() == 40 + 120 + 80 && offset_of!(WebPDecoderConfig, options) == 160);
-        assert!(offset_of!(WebPDecBuffer, rgba) == 16 && offset_of!(WebPDecBuffer, private_memory) == 112);
+        let wide = size_of::<usize>() == 8;
+        assert!(size_of::<WebPDecBuffer>() == if wide { 120 } else { 84 });
+        assert!(offset_of!(WebPDecBuffer, u) == 16);
+        assert!(offset_of!(WebPDecBuffer, private_memory) == if wide { 112 } else { 80 });
         assert!(offset_of!(WebPDecoderOptions, use_threads) == 40);
+        assert!(offset_of!(WebPDecoderConfig, output) == 40);
+        assert!(offset_of!(WebPDecoderConfig, options) == if wide { 160 } else { 124 });
+        assert!(size_of::<WebPDecoderConfig>() == if wide { 240 } else { 200 });
     };
 
     impl Default for WebPDecBuffer {
@@ -194,8 +218,7 @@ mod ffi {
                 width: 0,
                 height: 0,
                 is_external_memory: 0,
-                rgba: WebPRGBABuffer { rgba: ptr::null_mut(), stride: 0, size: 0 },
-                rest_of_union: [0; 7],
+                u: WebPDecBufferUnion { yuva: WebPYUVABuffer { planes: [ptr::null_mut(); 4], strides: [0; 4], sizes: [0; 4] } },
                 pad: [0; 4],
                 private_memory: ptr::null_mut(),
             }
@@ -203,7 +226,6 @@ mod ffi {
     }
 
     pub const MODE_RGB: c_int = 0;
-    pub const MODE_RGBA: c_int = 1;
     pub const VP8_STATUS_OK: c_int = 0;
     pub const VP8_STATUS_SUSPENDED: c_int = 5;
 

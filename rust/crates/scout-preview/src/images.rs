@@ -409,7 +409,7 @@ pub fn result_bytes((width, height): (u32, u32), side: u32) -> u64 {
 
 /// What decoding takes besides the file, measured for each format with room to spare. `None` when the size is
 /// needed to tell, and the file doesn't give one within the limits.
-fn decoding_bytes(bytes: &[u8], format: Format, size: Option<(u32, u32)>, side: u32) -> Option<u64> {
+pub fn decoding_bytes(bytes: &[u8], format: Format, size: Option<(u32, u32)>, side: u32) -> Option<u64> {
     // Decoded whole, at so many bytes a pixel. The result is made once the rest is down to its pixels.
     let whole = |each: u64| {
         let size = size?;
@@ -420,7 +420,11 @@ fn decoding_bytes(bytes: &[u8], format: Format, size: Option<(u32, u32)>, side: 
         Format::Jpeg => jpeg::decoding_bytes(bytes, side),
         Format::Png if raster::is_interlaced(bytes) => whole(8),
         Format::Png => Some(result_bytes(size?, side)),
-        Format::Webp if !animation::is_animated_webp(bytes) => whole(webp::bytes_per_pixel(bytes)),
+        Format::Webp if !animation::is_animated_webp(bytes) => {
+            let size = size?;
+            let pixels = u64::from(size.0) * u64::from(size.1);
+            Some(webp::decoding_bytes(bytes, pixels).max(pixels * 4 + result_bytes(size, side)))
+        }
         Format::Gif | Format::Webp => Some(animation::decoding_bytes(size?).max(whole(9)?)),
         Format::Bmp | Format::Heif => whole(9),
         Format::Avif => whole(12),

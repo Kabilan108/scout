@@ -713,47 +713,234 @@ fn webps_that_claim_too_much_are_refused_before_decoding() {
     assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
 }
 
-#[test]
-fn a_webp_can_be_stopped_partway() {
-    for (name, alpha) in [("photo.webp", false), ("clear.webp", true), ("clear-lossless.webp", true)] {
-        let data = fs::read(fixture(name)).expect("the fixture");
-        let whole = webp::decode(&data, 600, &Cancel::default()).expect("decodes").frames.remove(0);
-        // Parts that end within a header, and ones that hold many rows.
-        for part in [1, 7, 100, data.len() / 3] {
-            let mut decoder = libwebp::Decoder::new(&data, 97, 71, alpha).expect("a WebP");
-            assert!(decoder.row(0).is_none());
-            let (mut rows, mut stops): (Vec<Vec<u8>>, Vec<usize>) = (Vec::new(), Vec::new());
-            while decoder.advance(part).unwrap_or_else(|| panic!("{name} by {part}")) == libwebp::Progress::Suspended {
-                assert!(!decoder.is_fed());
-                // What was finished stays as it is.
-                assert!(rows.iter().enumerate().all(|(y, row)| decoder.row(y) == Some(&row[..])));
-                rows = (0..decoder.finished_rows()).map(|y| decoder.row(y).expect("finished").to_vec()).collect();
-                assert!(decoder.row(decoder.finished_rows()).is_none());
-                stops.push(rows.len());
+/// Writes a lossless picture bit by bit, lowest first.
+#[derive(Default)]
+struct Bits {
+    bytes: Vec<u8>,
+    used: u32,
+}
+
+impl Bits {
+    fn put(&mut self, value: u32, count: u32) {
+        for i in 0..count {
+            if self.used.is_multiple_of(8) {
+                self.bytes.push(0);
             }
-            assert_eq!(decoder.finished_rows(), 71);
-            assert!(part > 100 || stops.iter().any(|&rows| rows > 0 && rows < 71), "{name} by {part}: {stops:?}");
-            let mut found = Vec::new();
-            for y in 0..71 {
-                let row = decoder.row(y).expect("finished");
-                if alpha {
-                    found.extend(row)
-                } else {
-                    found.extend(row.as_chunks::<3>().0.iter().flat_map(|&[r, g, b]| [r, g, b, 255]))
-                }
-            }
-            assert!(found[..] == whole.rgba[..], "{name} by {part}");
+            *self.bytes.last_mut().expect("pushed") |= ((value >> i & 1) as u8) << (self.used % 8);
+            self.used += 1;
         }
     }
+
+    /// A code whose only word is 0, which takes no bits to say.
+    fn code_for_zero(&mut self) {
+        self.put(0b0001, 4);
+    }
+
+    /// A code with the first 256 words, 8 bits each.
+    fn code_for_bytes(&mut self) {
+        // The lengths are given by a code of their own, whose only word is 8.
+        self.put(0, 1);
+        self.put(12 - 4, 4);
+        (0..11).for_each(|_| self.put(0, 3));
+        self.put(1, 3);
+        // Up to the 256th length: 2 more than 254.
+        self.put(1, 1);
+        self.put(3, 3);
+        self.put(254, 8);
+    }
+
+    /// A word of [`Self::code_for_bytes`]: codes start with their highest bit.
+    fn byte(&mut self, value: u32) {
+        self.put(u32::from((value as u8).reverse_bits()), 8);
+    }
+}
+
+/// The stream of a 1024×1024 lossless picture without its header. Each 4×4 pixels have codes of their own, in as many
+/// bytes as `large` ones take or as few as can be.
+fn many_codes(large: bool) -> Vec<u8> {
+    let mut bits = Bits::default();
+    // No transforms, no color cache, but a picture that says which codes are used where.
+    bits.put(0, 1);
+    bits.put(0, 1);
+    bits.put(1, 1);
+    bits.put(0, 3);
+    bits.put(0, 1);
+    bits.code_for_bytes();
+    bits.code_for_bytes();
+    (0..3).for_each(|_| bits.code_for_zero());
+    for group in 0..65_536 {
+        bits.byte(group & 0xFF);
+        bits.byte(group >> 8);
+    }
+    for _ in 0..65_536 {
+        for _ in 0..4 {
+            if large { bits.code_for_bytes() } else { bits.code_for_zero() }
+        }
+        bits.code_for_zero();
+    }
+    // The pixels take no bits, or are missing.
+    bits.bytes.extend([0; 16]);
+    bits.bytes
+}
+
+fn lossless_webp((width, height): (u32, u32), alpha: bool, stream: &[u8]) -> Vec<u8> {
+    let size = (width - 1) | (height - 1) << 14 | u32::from(alpha) << 28;
+    webp_of(None, (0, 0), &[(b"VP8L", &[&[0x2F][..], &size.to_le_bytes(), stream].concat())])
+}
+
+/// Small files that ask for much memory: 65,536 sets of codes for a lossless picture, or for the alpha channel of a lossy one.
+fn greedy_webps() -> Vec<(&'static str, Vec<u8>)> {
+    let size = (1024, 1024);
+    let flat = fs::read(fixture("flat.webp")).expect("the fixture");
+    let (kind, data) = webp_picture(&flat);
+    let mut found = Vec::new();
+    for (large, names) in [(false, ["codes.webp", "alpha-codes.webp"]), (true, ["large-codes.webp", "alpha-large-codes.webp"])] {
+        let stream = many_codes(large);
+        found.push((names[0], lossless_webp(size, false, &stream)));
+        found.push((names[1], webp_of(Some(1 << 4), size, &[(b"ALPH", &[&[1][..], &stream].concat()), (kind, data)])));
+    }
+    found
+}
+
+#[test]
+fn webps_take_no_more_memory_than_they_state() {
+    const NAME: &str = "SCOUT_TEST_WEBP";
+    if let Some(file) = std::env::var_os(NAME) {
+        let data: Arc<[u8]> = fs::read(&file).expect("the parent's file").into();
+        let before = peak_memory();
+        let started = Instant::now();
+        let shown = decode_now(&data, images::Format::Webp, &Cancel::default()).is_some();
+        let taken = peak_memory() - before;
+        let stated =
+            images::decoding_bytes(&data, images::Format::Webp, images::stated_size(&data), 600).expect("within the limits");
+        println!(
+            "{file:?}, {} kB, shown={shown}: {} MB of {} in {:?}",
+            data.len() >> 10,
+            taken >> 20,
+            stated >> 20,
+            started.elapsed()
+        );
+        assert!(taken <= stated && stated < images::MOST_DECODED, "{taken} of {stated}");
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        return;
+    }
+    let dir = folder();
+    let plain = ["photo.webp", "clear.webp", "clear-lossless.webp", "flat.webp"].map(fixture);
+    for path in greedy_webps().into_iter().map(|(name, data)| write(&dir, name, data)).chain(plain) {
+        let child = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args(["--exact", "--nocapture", "tests::webps_take_no_more_memory_than_they_state"])
+            .env(NAME, &path)
+            .output()
+            .expect("run this test on one file");
+        let said = String::from_utf8_lossy(&child.stdout);
+        print!("{}", said.lines().filter(|line| line.contains(" MB of ")).map(|line| format!("{line}\n")).collect::<String>());
+        assert!(child.status.success(), "{said}{}", String::from_utf8_lossy(&child.stderr));
+    }
+}
+
+fn peak_memory() -> u64 {
+    let status = fs::read_to_string("/proc/self/status").expect("Linux");
+    let peak = status.lines().find_map(|line| line.strip_prefix("VmHWM:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok());
+    peak.expect("a peak") * 1024
+}
+
+#[test]
+fn alpha_channels_decode_with_every_filter() {
+    let none = Cancel::default();
+    let clear = fs::read(fixture("clear.webp")).expect("the fixture");
+    let chunk = |name: &[u8; 4]| {
+        let at = clear.windows(4).position(|w| w == name).expect("the chunk");
+        let length = u32::from_le_bytes(clear[at + 4..at + 8].try_into().expect("four bytes")) as usize;
+        clear[at + 8..at + 8 + length].to_vec()
+    };
+    let (packed, picture) = (chunk(b"ALPH"), chunk(b"VP8 "));
+    let raw: Vec<u8> = (0..97 * 71u32).map(|i| (i * 7 + i / 97 * 31) as u8).collect();
+    let mut planes = Vec::new();
+    for filter in 0..4u8 {
+        for alpha in [[&[1 | filter << 2], &packed[1..]].concat(), [&[filter << 2], &raw[..]].concat()] {
+            let file = webp_of(Some(1 << 4), (97, 71), &[(b"ALPH", &alpha), (b"VP8 ", &picture)]);
+            let ours = webp::decode(&file, 600, &none).expect("decodes").frames.remove(0);
+            let runes = raster_whole(&file, 600);
+            let plane = |frame: &Frame| frame.rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect::<Vec<_>>();
+            assert!(plane(&ours) == plane(&runes), "filter {filter}, method {}", alpha[0] & 3);
+            planes.push(plane(&ours));
+        }
+    }
+    planes.sort();
+    planes.dedup();
+    assert_eq!(planes.len(), 8, "each filter gives something else");
+    for alpha in [&[][..], &[1], &[0, 1, 2], &[2, 0], &[0xC0], &[1 | 3 << 4]] {
+        let file = webp_of(Some(1 << 4), (97, 71), &[(b"ALPH", alpha), (b"VP8 ", &picture)]);
+        assert!(webp::decode(&file, 600, &none).is_none(), "{alpha:?}");
+    }
+}
+
+#[test]
+fn a_lossless_webp_has_the_alpha_its_pixels_say() {
+    // The header's bit is only a hint.
+    let mut file = fs::read(fixture("clear-lossless.webp")).expect("the fixture");
+    let at = file.windows(4).position(|w| w == b"VP8L").expect("a lossless picture") + 8 + 4;
+    assert_eq!(file[at] & 1 << 4, 1 << 4);
+    let honest = picture(&fixture("clear-lossless.webp"));
+    file[at] &= !(1 << 4);
+    if &file[12..16] == b"VP8X" {
+        file[20] &= !(1 << 4);
+    }
+    let image = picture(&write(&folder(), "hint.webp", &file));
+    assert!(image.has_alpha && image.frames[0].rgba == honest.frames[0].rgba);
+}
+
+#[test]
+fn a_webp_can_be_stopped_partway() {
     let data = fs::read(fixture("photo.webp")).expect("the fixture");
+    let picture = &data[12..];
+    let whole = webp::decode(&data, 600, &Cancel::default()).expect("decodes").frames.remove(0);
+    // Parts that end within a header, and ones that hold many rows.
+    for part in [1, 7, 100, data.len() / 3] {
+        let mut decoder = libwebp::Decoder::new(picture, 97, 71).expect("a lossy picture");
+        assert!(decoder.row(0).is_none());
+        let (mut rows, mut stops): (Vec<Vec<u8>>, Vec<usize>) = (Vec::new(), Vec::new());
+        while decoder.advance(part).expect("undamaged") == libwebp::Progress::Suspended {
+            assert!(!decoder.is_fed());
+            // What was finished stays as it is.
+            assert!(rows.iter().enumerate().all(|(y, row)| decoder.row(y) == Some(&row[..])));
+            rows = (0..decoder.finished_rows()).map(|y| decoder.row(y).expect("finished").to_vec()).collect();
+            assert!(decoder.row(decoder.finished_rows()).is_none());
+            stops.push(rows.len());
+        }
+        assert_eq!(decoder.finished_rows(), 71);
+        assert!(part > 100 || stops.iter().any(|&rows| rows > 0 && rows < 71), "by {part}: {stops:?}");
+        let rgb: Vec<u8> = (0..71).flat_map(|y| decoder.row(y).expect("finished").to_vec()).collect();
+        let mut rgba = vec![0; 97 * 71 * 4];
+        images::fill_opaque(&mut rgba, &rgb);
+        assert!(rgba[..] == whole.rgba[..], "by {part}");
+    }
     // Dropped halfway, as after a cancel.
-    let mut half = libwebp::Decoder::new(&data, 97, 71, true).expect("a WebP");
+    let mut half = libwebp::Decoder::new(picture, 97, 71).expect("a lossy picture");
     half.advance(data.len() / 2).expect("undamaged");
     drop(half);
-    assert!(libwebp::Decoder::new(&data, 98, 71, false).is_none(), "another size than the file's");
+    assert!(libwebp::Decoder::new(picture, 98, 71).is_none(), "another size than the picture's");
     let cancel = Cancel::default();
     cancel.cancel();
     assert!(webp::decode(&data, 600, &cancel).is_none());
+}
+
+#[test]
+fn libwebp_only_gets_lossy_pictures() {
+    for name in ["clear-lossless.webp", "three.webp", "clear.webp", "photo.webp"] {
+        let data = fs::read(fixture(name)).expect("the fixture");
+        let (width, height) = images::stated_size(&data).expect("a size");
+        // Whole files, and each of their chunks.
+        assert!(libwebp::Decoder::new(&data, width, height).is_none(), "{name}");
+        for at in (12..data.len() - 8).filter(|&at| matches!(&data[at..at + 4], b"VP8L" | b"VP8X" | b"ALPH")) {
+            assert!(libwebp::Decoder::new(&data[at..], width, height).is_none(), "{name} at {at}");
+        }
+    }
+    // A lossless picture under the other name is a damaged lossy one.
+    let stream = many_codes(false);
+    let disguised = webp_of(None, (0, 0), &[(b"VP8 ", &[&[0x2F, 0xFF, 0xC3, 0xFF, 0][..], &stream].concat())]);
+    assert!(libwebp::Decoder::new(&disguised[12..], 1024, 1024).is_none());
+    assert!(webp::decode(&disguised, 600, &Cancel::default()).is_none());
 }
 
 #[test]
