@@ -52,7 +52,7 @@ let
   };
 
   # Rune and every other crate, compiled for the program and for its tests around empty crates of scout.
-  # Only a change to a Cargo.toml, to Cargo.lock or to rust/vendor builds them again.
+  # Only a change to a Cargo.toml or to Cargo.lock builds them again.
   dependencies = rustPlatform.buildRustPackage (
     common
     // {
@@ -63,7 +63,6 @@ let
           ./rust/Cargo.lock
           ./rust/Cargo.toml
           (lib.fileset.fileFilter (file: file.name == "Cargo.toml") ./rust/crates)
-          ./rust/vendor
         ];
       };
       nativeBuildInputs = [
@@ -100,7 +99,6 @@ rustPlatform.buildRustPackage (
         ./rust/Cargo.toml
         ./rust/crates
         ./rust/golden
-        ./rust/vendor
       ];
     };
 
