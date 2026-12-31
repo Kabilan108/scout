@@ -675,6 +675,7 @@ public:
                 lock.relock();
                 m_claims = std::move(claims);
                 m_lookedUp = true;
+                m_lookedUpAt = ended;
                 m_queue.m_changed.wakeAll();
                 while (!task->isCancelled() && ended == m_queue.m_ended && !m_queue.mayStart(this)) {
                     if (!released) {
@@ -701,6 +702,7 @@ public:
         TaskQueue &m_queue = TaskQueue::instance();
         Claims m_claims;
         bool m_lookedUp = false;
+        quint64 m_lookedUpAt = 0; // m_ended when it looked them up
         QElapsedTimer m_lookup;
         quint64 m_endedBefore = 0;
         bool m_running = false;
@@ -720,7 +722,11 @@ private:
             } else if (other->m_running || ahead) {
                 if (turn->m_claims.overlap(other->m_claims))
                     return false;
-                if (!other->m_lookedUp && (!other->m_lookup.isValid() || !other->m_lookup.hasExpired(kPatienceMs)))
+                if (other->m_running)
+                    continue;
+                // A waiting task looks up its paths again after each task that ends.
+                if (other->m_lookedUp ? other->m_lookedUpAt != m_ended
+                                      : (!other->m_lookup.isValid() || !other->m_lookup.hasExpired(kPatienceMs)))
                     return false;
             }
         }
