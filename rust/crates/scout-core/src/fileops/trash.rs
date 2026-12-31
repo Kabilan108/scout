@@ -7,11 +7,14 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
 
-use rustix::fs::{AtFlags, CWD, Mode, OFlags, mkdirat, openat, unlinkat};
+use rustix::fs::{CWD, Mode, OFlags, mkdirat, openat};
 use rustix::io::{Errno, Result};
 
+use super::numbered_name;
 use super::rename::rename_at;
+use super::run::{Run, Step};
 use super::sys::{self, Place, Stat};
+use crate::os_message;
 
 /// $XDG_DATA_HOME/Trash
 pub fn home_trash() -> PathBuf {
@@ -123,43 +126,65 @@ fn percent_decoded(text: &[u8]) -> Vec<u8> {
 }
 
 /// Moves `source` into `home`, or into the trash of its own mount if `home` is on another one.
-/// Returns where it went. Nothing is ever copied, so a failure leaves the source as it was.
-pub(super) fn trash(source: &Path, home: &Path, mount_top: &dyn Fn(&Path) -> Option<PathBuf>) -> Result<PathBuf> {
-    let errno = |e: std::io::Error| Errno::from_io_error(&e).unwrap_or(Errno::INVAL);
-    let source = std::path::absolute(source).map_err(errno)?;
-    let place = Place::find(&source)?;
-    let stat = Stat::at(&place.folder, &place.name)?;
-    let parent = source.parent().ok_or(Errno::INVAL)?;
-    let real = || Ok(parent.canonicalize().map_err(errno)?.join(&place.name));
+/// Returns where it went, or why it couldn't. Nothing is ever copied, which could take long and fill the disk of the
+/// home trash, so a failure leaves the source as it was.
+pub(super) fn trash(source: &Path, home: &Path, run: &Run<'_>) -> std::result::Result<PathBuf, String> {
+    let text = |error: Errno| os_message(&error.into());
+    let failed = |error: Errno| format!("could not move to trash: {}", text(error));
+    if !names_an_entry(source) {
+        return Err(text(Errno::INVAL));
+    }
+    let source = std::path::absolute(source).map_err(|e| os_message(&e))?;
+    let place = Place::find(&source).map_err(text)?;
+    Stat::at(&place.folder, &place.name).map_err(text)?;
+    let parent = source.parent().ok_or_else(|| text(Errno::INVAL))?;
+    let real = || parent.canonicalize().map(|parent| parent.join(&place.name));
 
     // A home trash on another mount can't take the file, and whatever is wrong with it doesn't matter.
-    if on_same_mount(home, &Stat::of(&place.folder)?) {
+    if on_same_mount(home, &Stat::of(&place.folder).map_err(text)?) {
+        let unusable = |why: String| format!("could not move to trash: {}: {why}", home.display());
         if let Some(above) = home.parent() {
-            DirBuilder::new().recursive(true).mode(0o700).create(above).map_err(errno)?;
+            DirBuilder::new().recursive(true).mode(0o700).create(above).map_err(|e| unusable(os_message(&e)))?;
         }
         let climbs = source.components().any(|part| part == Component::ParentDir);
-        let recorded = if climbs { real()? } else { source.clone() };
-        match Trash::open(CWD, home, home, Owner::Home)?.take(&place, &stat, &recorded) {
+        let recorded = if climbs { real().map_err(|e| os_message(&e))? } else { source.clone() };
+        let trash = Trash::open(CWD, home, home, Owner::Home).map_err(|e| unusable(text(e)))?;
+        match trash.take(run, &place, &recorded) {
             Err(Errno::XDEV) => {}
-            other => return other,
+            other => return other.map_err(failed),
         }
     }
 
-    let top = mount_top(parent).ok_or(Errno::XDEV)?;
+    let refused = |why: String| format!("can't trash it on this disk: {why}");
     // The path as seen from the mount, since the source's own may lead through symlinks.
-    let real = real()?;
-    let recorded = if top == Path::new("/") { &real } else { real.strip_prefix(&top).map_err(|_| Errno::XDEV)? };
+    let found = (run.host.mount_top)(parent).zip(real().ok());
+    let (top, real) = found.ok_or_else(|| refused("its mount wasn't found".into()))?;
+    let below = if top == Path::new("/") { Ok(&*real) } else { real.strip_prefix(&top) };
+    let recorded = below.map_err(|_| refused(format!("it isn't below {}", top.display())))?;
     let [shared, own] = trashes_at(&top);
     // Users may lack the right to list it.
     if let (Some(above), Some(user)) = (shared.parent(), shared.file_name())
         && let Ok(folder) = sys::open_real_path(CWD, above)
         && Stat::of(&folder).is_ok_and(|stat| stat.mode.contains(Mode::SVTX))
         && let Ok(trash) = Trash::open(&folder, Path::new(user), &shared, Owner::Mount)
-        && let Ok(trashed) = trash.take(&place, &stat, recorded)
+        && let Ok(trashed) = trash.take(run, &place, recorded)
     {
         return Ok(trashed);
     }
-    Trash::open(CWD, &own, &own, Owner::Mount)?.take(&place, &stat, recorded)
+    let trash = Trash::open(CWD, &own, &own, Owner::Mount);
+    let trash = trash.map_err(|e| refused(format!("{}: {}", own.display(), text(e))))?;
+    trash.take(run, &place, recorded).map_err(|error| match error {
+        Errno::XDEV => refused(format!("{} is on another one", own.display())),
+        error => failed(error),
+    })
+}
+
+/// False for paths like "folder/.", which would name the folder itself once they are cleaned up.
+fn names_an_entry(path: &Path) -> bool {
+    let path = path.as_os_str().as_bytes();
+    let end = path.iter().rposition(|&b| b != b'/').map_or(0, |last| last + 1);
+    let name = path[..end].rsplit(|&b| b == b'/').next().unwrap_or_default();
+    !matches!(name, b"" | b"." | b"..")
 }
 
 /// The user's part of the shared trash that an administrator may have made on a mount, and the user's own trash there.
@@ -203,35 +228,36 @@ impl Trash {
         Ok(Self { path: path.to_owned(), files, info })
     }
 
-    /// `recorded` is what the info file says about where the entry came from.
-    fn take(&self, place: &Place, stat: &Stat, recorded: &Path) -> Result<PathBuf> {
+    /// Under its own name or the first free numbered one. An entry without its info, or an info without its entry, as a
+    /// crash leaves them, keeps its name too. `recorded` is what the info file says about where the entry came from.
+    fn take(&self, run: &Run<'_>, place: &Place, recorded: &Path) -> Result<PathBuf> {
         let deleted = jiff::Zoned::now().strftime("%Y-%m-%dT%H:%M:%S");
         let text = format!("[Trash Info]\nPath={}\nDeletionDate={deleted}\n", percent_encoded(recorded));
-        let mut name = place.name.clone();
-        for attempt in 0..10_000 {
-            match self.try_name(place, &name, &text) {
-                Err(Errno::EXIST) => {
-                    name = place.name.clone();
-                    name.push(format!("-{}", stat.stamp.ino.wrapping_add(attempt)));
-                }
-                Err(error) => return Err(error),
-                Ok(()) => return Ok(self.path.join("files").join(name)),
+        for n in 1..10_000 {
+            let name = if n == 1 { place.name.clone() } else { numbered_name(&place.name, n) };
+            match self.try_name(run, place, &name, &text) {
+                Err(Errno::EXIST) => {}
+                other => return other,
             }
         }
         Err(Errno::EXIST)
     }
 
     /// The info file comes first, and claims the name.
-    fn try_name(&self, place: &Place, name: &OsStr, text: &str) -> Result<()> {
+    fn try_name(&self, run: &Run<'_>, place: &Place, name: &OsStr, text: &str) -> Result<PathBuf> {
         let info = info_name(name);
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
         let file = openat(&self.info, &info, flags, Mode::RUSR | Mode::WUSR)?;
-        sys::write_all(&file, text.as_bytes())
-            .and_then(|()| sys::close(file))
-            .and_then(|()| rename_at(&place.folder, &place.name, &self.files, name))
-            .inspect_err(|_| {
-                let _ = unlinkat(&self.info, &info, AtFlags::empty());
-            })
+        let made = Stat::of(&file);
+        let entry = self.path.join("files").join(name);
+        let taken = sys::write_all(&file, text.as_bytes()).and_then(|()| sys::close(file)).and_then(|()| {
+            run.step(Step::Rename, &entry);
+            rename_at(&place.folder, &place.name, &self.files, name)
+        });
+        taken.map(|()| entry).inspect_err(|_| {
+            // At worst it stays, which only costs the name. Another program's in its place isn't ours to remove.
+            let _ = made.and_then(|made| sys::remove_ours(&self.info, &info, &made));
+        })
     }
 }
 

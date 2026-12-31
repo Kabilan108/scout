@@ -26,6 +26,7 @@ Tony decides on the first section before the switch. The others are for referenc
 12. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
     about 210 MB and the Qt build 65; with 100,000 files 260 and 100. Holding `j` at 120 keys a second takes about half of one
     core, and the Qt build a twentieth. Both keep up with the keys.
+13. **There is no `layered` theme.** `set theme layered` is an error here, and the palette doesn't offer it.
 
 ## Safer with files
 
@@ -33,10 +34,7 @@ Tony decides on the first section before the switch. The others are for referenc
 - Nobody else can read a copy until it is finished. Copies keep access lists and extended attributes, and exactly the
   original's mode (without setuid and setgid). The Qt build drops the first two and applies the umask.
 - A folder that can't be read to the end shows an error when it is listed. The Qt build shows the part it could read.
-- Trashing never overwrites a trashed file that lost its info file, and fails if the original can't be removed.
-- Info files in the trash can be read by the user only.
 - Saving several files, or choosing a folder, says so when the folder is gone.
-- Tasks also wait for each other's trash on other disks, and for the info files in a trash.
 - A `state.json` that can't be read is left alone. The Qt build replaces it.
 
 ## Files and names
@@ -44,7 +42,7 @@ Tony decides on the first section before the switch. The others are for referenc
 - Names that aren't UTF-8 work in every file operation, in tabs, dialogs and "Show in folder". The Qt build can't find such files.
   A bulk rename refuses to write such names.
 - Very deep trees, and names of up to 255 bytes, can be copied and deleted.
-- Failed copies, restores and trashings leave nothing behind: no hidden copy, no empty folders, no empty trash.
+- Failed copies and restores leave nothing behind: no hidden copy, no empty folders.
 - Errors name the file as it will be called, not the hidden name it has while it is copied.
 - When the target folder is gone, the error says "No such file or directory" where the Qt build says "no such folder".
 - Creating something where a dangling symlink is says "already exists".
@@ -52,9 +50,6 @@ Tony decides on the first section before the switch. The others are for referenc
 - Copying "/" is refused as copying a folder into itself.
 - Without support for renames that never replace, a rename that can't remove the old name takes the new one back.
 - Moves to another disk go in groups of up to 64 items or 3 seconds. Cancelling takes back the ones that aren't done.
-- Trashing works for named pipes on another disk and for dangling symlinks. The home trash is created with its parent folders, and
-  one that can't be opened doesn't stop trashing on other disks. There, `files` and `info` must be real folders of the user.
-- An info file that leads out of its disk counts as unknown.
 - Bulk rename: names are hidden only to break up a circle, one at a time. Listing an entry twice, or a folder together with
   something inside it, is refused. A carriage return at the end of a name stays, and a line with a NUL is refused.
 - A path given as `a/.` or `a/b/..` describes `a`.
@@ -130,7 +125,7 @@ Tony decides on the first section before the switch. The others are for referenc
 - Hard links become separate copies, holes in sparse files are filled, and copied symlinks get new times.
 - If a second scout deletes the destination folder just when copies get their final names, files can be lost.
 - Files can still change unnoticed in the instant between scout's last look and their removal, or through a memory mapping.
-- Trashing never copies. A file on a disk where the user can't create a trash stays, with "could not move to trash".
+- Trashing never copies. A file on a disk where the user can't create a trash stays, with "can't trash it on this disk".
 - Where a file system keeps no creation times (NFS, sshfs, ext3), a task that waited for another one leaves alone any file or folder
   that changed in between, even if it is still the same one.
 - Undo can't tell a file from one that replaced it within the same few milliseconds.

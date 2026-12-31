@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use rustix::fs::CWD;
 
 use super::sys::{Stat, resolved};
-use super::trash::{info_name, info_place, mount_top, trashes_at};
+use super::trash::{clean, info_name, info_place, mount_top, trashes_at};
 use super::{Job, TaskId};
 
 const AT_ONCE: usize = 2;
@@ -33,8 +33,10 @@ struct State {
 
 struct Waiting {
     id: TaskId,
-    /// `None` while it is looking them up.
-    claims: Option<Claims>,
+    /// What is known so far: names alone, until its thread has looked them up.
+    claims: Claims,
+    /// Since the last task ended, which may have changed what the names lead to.
+    looked_up: bool,
     since: Instant,
 }
 
@@ -49,16 +51,17 @@ impl State {
         if self.running.len() < AT_ONCE {
             let mut ahead: Vec<&Claims> = self.running.iter().map(|(_, claims)| claims).collect();
             for task in &self.waiting {
-                match &task.claims {
-                    Some(claims) if ahead.iter().any(|other| claims.conflict(other)) => ahead.push(claims),
-                    Some(_) => return Next::Start(task.id),
-                    // Passing it by is safe, since it is compared with whatever is running then.
-                    None => {
-                        if let Some(left) = PATIENCE.checked_sub(task.since.elapsed()) {
-                            return Next::Wait(Some(left));
-                        }
-                    }
+                if task.looked_up && !ahead.iter().any(|other| task.claims.conflict(other)) {
+                    return Next::Start(task.id);
                 }
+                if !task.looked_up
+                    && let Some(left) = PATIENCE.checked_sub(task.since.elapsed())
+                {
+                    return Next::Wait(Some(left));
+                }
+                // Those that pass it now are apart from it by all that is known. It is compared with them again before it
+                // starts.
+                ahead.push(&task.claims);
             }
         }
         Next::Wait(None)
@@ -85,9 +88,23 @@ impl Queue {
     }
 
     /// Takes the last place. `ended_before` is [`Queue::ended`] from when the task was given.
-    pub fn enter(&self, id: TaskId, ended_before: usize) -> Turn<'_> {
-        self.lock().waiting.push(Waiting { id, claims: None, since: Instant::now() });
+    /// `named` is what the task claims until it has looked up its paths.
+    pub fn enter(&self, id: TaskId, ended_before: usize, named: Claims) -> Turn<'_> {
+        self.lock().waiting.push(Waiting { id, claims: named, looked_up: false, since: Instant::now() });
         Turn { queue: self, id, ended_before }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        let state = self.lock();
+        state.running.is_empty() && state.waiting.is_empty()
+    }
+
+    /// Whether a task that hasn't ended is in the way of these. Goes by what each has claimed so far: looking up its
+    /// paths here could hang the window on a dead network mount.
+    pub fn is_busy(&self, claims: &Claims) -> bool {
+        let state = self.lock();
+        let mut all = state.running.iter().map(|(_, claims)| claims).chain(state.waiting.iter().map(|task| &task.claims));
+        all.any(|other| other.conflict(claims))
     }
 
     /// A task that is still waiting leaves the queue, even while it is stuck looking up its paths.
@@ -110,29 +127,28 @@ impl Turn<'_> {
         self.queue.lock().ended != self.ended_before
     }
 
-    /// Returns true when it is this task's turn, and false once it has been cancelled.
+    /// Returns true when it is this task's turn, and false once it has been cancelled. Looks up its paths right away, so
+    /// that renames see what they lead to, and again after each task that ends.
     pub fn wait(&self, look_up: impl Fn() -> Claims) -> bool {
         loop {
             let mut state = self.queue.lock();
             let ended = state.ended;
             let Some(task) = state.waiting(self.id) else { return false };
-            (task.claims, task.since) = (None, Instant::now());
+            (task.looked_up, task.since) = (false, Instant::now());
             drop(state);
 
             let claims = look_up();
             let mut state = self.queue.lock();
+            let current = state.ended == ended;
             let Some(task) = state.waiting(self.id) else { return false };
-            task.claims = Some(claims);
+            (task.claims, task.looked_up) = (claims, current);
             self.queue.changed.notify_all();
-            while state.waiting(self.id).is_some() {
+            while state.ended == ended {
+                let Some(place) = state.waiting.iter().position(|task| task.id == self.id) else { return false };
                 let left = match state.next() {
                     Next::Start(id) if id == self.id => {
-                        if state.ended != ended {
-                            break;
-                        }
-                        let place = state.waiting.iter().position(|task| task.id == id);
-                        let claims = place.and_then(|place| state.waiting.remove(place).claims);
-                        state.running.extend(claims.map(|claims| (id, claims)));
+                        let task = state.waiting.remove(place);
+                        state.running.push((id, task.claims));
                         self.queue.changed.notify_all();
                         return true;
                     }
@@ -153,8 +169,14 @@ impl Drop for Turn<'_> {
         let mut state = self.queue.lock();
         let running = state.running.len();
         state.running.retain(|(id, _)| *id != self.id);
-        state.ended += running - state.running.len();
         state.waiting.retain(|task| task.id != self.id);
+        if state.running.len() < running {
+            state.ended += 1;
+            // One that is still looking keeps the time it has used up.
+            for task in state.waiting.iter_mut().filter(|task| task.looked_up) {
+                (task.looked_up, task.since) = (false, Instant::now());
+            }
+        }
         self.queue.changed.notify_all();
     }
 }
@@ -174,39 +196,83 @@ enum Key {
     File(u64, u64),
 }
 
-fn keys(path: &Path) -> impl Iterator<Item = Key> {
-    let file = Stat::at(CWD, path).ok().map(|stat| Key::File(stat.stamp.dev, stat.stamp.ino));
-    [Some(Key::Path(path.to_owned())), file].into_iter().flatten()
+/// What folders resolve to, since most entries share theirs.
+pub(super) enum Folders {
+    /// Nothing is looked up, so this never blocks.
+    NamesOnly,
+    LookedUp(HashMap<PathBuf, PathBuf>),
+}
+
+impl Folders {
+    pub fn look_up() -> Self {
+        Self::LookedUp(HashMap::new())
+    }
+
+    fn resolved(&mut self, folder: &Path) -> Option<&PathBuf> {
+        match self {
+            Self::NamesOnly => None,
+            Self::LookedUp(known) => Some(known.entry(folder.to_owned()).or_insert_with(|| resolved(folder))),
+        }
+    }
+
+    /// Without symlinks on the way to it, as far as that is looked up.
+    pub fn resolved_entry(&mut self, path: &Path) -> PathBuf {
+        let real = path.parent().zip(path.file_name()).and_then(|(folder, name)| Some(self.resolved(folder)?.join(name)));
+        real.unwrap_or_else(|| path.to_owned())
+    }
+
+    fn keys(&self, path: &Path) -> impl Iterator<Item = Key> + use<> {
+        let stat = if matches!(self, Self::NamesOnly) { None } else { Stat::at(CWD, path).ok() };
+        let file = stat.map(|stat| Key::File(stat.stamp.dev, stat.stamp.ino));
+        [Some(Key::Path(path.to_owned())), file].into_iter().flatten()
+    }
 }
 
 impl Claims {
+    /// What the paths alone say.
+    pub fn named(job: &Job) -> Self {
+        Self::with(job, &mut Folders::NamesOnly)
+    }
+
     pub fn of(job: &Job) -> Self {
+        Self::with(job, &mut Folders::look_up())
+    }
+
+    /// For a rename or a new entry: these alone, so that their folders stay free for work on the neighbors.
+    pub fn of_entries(paths: &[&Path], real: &mut Folders) -> Self {
         let mut claims = Self::default();
-        // What folders resolve to, and the trashes for them, since most entries share theirs.
-        let (mut real, mut trashes) = (HashMap::new(), HashMap::new());
+        paths.iter().for_each(|path| claims.add(path, real));
+        claims
+    }
+
+    fn with(job: &Job, real: &mut Folders) -> Self {
+        let mut claims = Self::default();
+        let names_only = matches!(real, Folders::NamesOnly);
+        let mut trashes = HashMap::new();
         // A link only names its source.
         if !matches!(job, Job::Link { .. }) {
-            job.sources().into_iter().for_each(|source| claims.add(source, &mut real));
+            job.sources().into_iter().for_each(|source| claims.add(source, real));
         }
         match job {
             Job::Copy { sources, into } | Job::Move { sources, into } | Job::Link { sources, into } => {
-                sources.iter().filter_map(|source| source.file_name()).for_each(|name| claims.add(&into.join(name), &mut real));
+                sources.iter().filter_map(|source| source.file_name()).for_each(|name| claims.add(&into.join(name), real));
             }
             Job::Trash { sources, trash } => {
                 for (folder, name) in sources.iter().filter_map(|source| source.parent().zip(source.file_name())) {
-                    let on_mount = || mount_top(folder).map(|top| trashes_at(&top)).into_iter().flatten();
+                    let top = || if names_only { None } else { mount_top(folder) };
+                    let on_mount = || top().map(|top| trashes_at(&top)).into_iter().flatten();
                     let trashes = trashes.entry(folder).or_insert_with(|| on_mount().chain([trash.clone()]).collect::<Vec<_>>());
                     for trash in trashes.iter() {
-                        claims.add(&trash.join("files").join(name), &mut real);
-                        claims.add(&trash.join("info").join(info_name(name)), &mut real);
+                        claims.add(&trash.join("files").join(name), real);
+                        claims.add(&trash.join("info").join(info_name(name)), real);
                     }
                 }
             }
             Job::Restore { moves } => {
                 for (from, to) in moves {
-                    claims.add(to, &mut real);
+                    claims.add(to, real);
                     if let Some(info) = info_place(from) {
-                        claims.add(&info, &mut real);
+                        claims.add(&info, real);
                     }
                 }
             }
@@ -215,17 +281,19 @@ impl Claims {
         claims
     }
 
-    fn add(&mut self, path: &Path, real: &mut HashMap<PathBuf, PathBuf>) {
-        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
-        let (folder, name) = path.parent().zip(path.file_name()).unwrap_or((&path, OsStr::new("")));
-        let resolved = real.entry(folder.to_owned()).or_insert_with(|| resolved(folder));
-        for folder in [folder, resolved] {
-            self.entries.extend(keys(&folder.join(name)));
+    fn add(&mut self, path: &Path, real: &mut Folders) {
+        let given = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        let cleaned = clean(&given);
+        // The kernel follows "link/.." to where the link leads, and people read it as the folder the link is in.
+        let entry = real.resolved_entry(&given);
+        for path in [Some(&cleaned), Some(&entry).filter(|entry| **entry != cleaned)].into_iter().flatten() {
+            let (folder, name) = path.parent().zip(path.file_name()).unwrap_or((path, OsStr::new("")));
+            self.entries.extend(real.keys(&folder.join(name)));
             for above in folder.ancestors() {
                 if self.above.contains(&Key::Path(above.to_owned())) {
                     break;
                 }
-                self.above.extend(keys(above));
+                self.above.extend(real.keys(above));
             }
         }
     }
@@ -315,8 +383,89 @@ mod tests {
         Claims::of(&Job::Delete { sources: vec![path.into()] })
     }
 
-    fn waiting(id: u64, claims: Option<&str>, since: Instant) -> Waiting {
-        Waiting { id: TaskId(id), claims: claims.map(deleting), since }
+    fn enter<'q>(queue: &'q Queue, id: u64, path: &str) -> Turn<'q> {
+        queue.enter(TaskId(id), queue.ended(), Claims::named(&Job::Delete { sources: vec![path.into()] }))
+    }
+
+    #[test]
+    fn a_task_claims_its_names_before_it_looks_anything_up() {
+        let tree = tempfile::Builder::new().prefix("scout-test-").tempdir().unwrap();
+        let path = |name: &str| tree.path().join(name);
+        std::fs::create_dir_all(path("real/sub")).unwrap();
+        std::fs::create_dir(path("other")).unwrap();
+        std::os::unix::fs::symlink(path("real"), path("link")).unwrap();
+        let queue = Queue::new();
+        let busy = |path: PathBuf| queue.is_busy(&Claims::of(&Job::Delete { sources: vec![path] }));
+        let job = Job::Copy { sources: vec![path("from/y")], into: path("other/../link/sub") };
+        let turn = queue.enter(TaskId(1), 0, Claims::named(&job));
+        assert!(busy(path("link/sub/y")) && busy(path("link/sub")) && busy(path("from/y")));
+        assert!(!busy(path("link/sub/z")) && !busy(path("real/sub/y")));
+        assert!(turn.wait(|| Claims::of(&job)));
+        assert!(busy(path("link/sub/y")) && busy(path("real/sub/y")) && !busy(path("real/sub/z")));
+        drop(turn);
+        assert!(!busy(path("link/sub/y")));
+
+        let (trash, x) = (path("Trash"), path("x"));
+        let trashing = Job::Trash { sources: vec![x.clone()], trash: trash.clone() };
+        let _turn = queue.enter(TaskId(2), 0, Claims::named(&trashing));
+        assert!(busy(x) && busy(trash.join("files/x")) && busy(trash.join("info/x.trashinfo")) && !busy(trash.join("files/y")));
+        let restoring = Job::Restore { moves: vec![(trash.join("files/y"), path("deep/y"))] };
+        let _turn = queue.enter(TaskId(3), 0, Claims::named(&restoring));
+        assert!(
+            busy(trash.join("files/y")) && busy(trash.join("info/y.trashinfo")) && busy(path("deep")) && busy(path("deep/y"))
+        );
+    }
+
+    /// What a waiting task works on can change whenever another one ends, so nothing passes it on what it saw before.
+    #[test]
+    fn nothing_passes_a_task_that_has_to_look_again() {
+        let queue = Queue::new();
+        std::thread::scope(|scope| {
+            let [_first, other] = [(1, "/a"), (2, "/c")].map(|(id, path)| {
+                let turn = enter(&queue, id, path);
+                assert!(turn.wait(|| deleting(path)));
+                turn
+            });
+            let (sender, events) = mpsc::channel();
+            let (look, may_look) = mpsc::channel::<()>();
+            let start = |id, path, look_up: Box<dyn Fn() -> Claims + Send>, says: [&'static str; 2]| {
+                let (turn, sender) = (enter(&queue, id, path), sender.clone());
+                scope.spawn(move || {
+                    let runs = turn.wait(|| {
+                        sender.send(says[0]).unwrap();
+                        look_up()
+                    });
+                    assert!(runs);
+                    sender.send(says[1]).unwrap();
+                });
+            };
+            let times = Cell::new(0);
+            let second = move || {
+                times.set(times.get() + 1);
+                if times.get() == 1 {
+                    return deleting("/a/x");
+                }
+                let _ = may_look.recv();
+                deleting("/b/x")
+            };
+            start(3, "/link/x", Box::new(second), ["second looks", "second runs"]);
+            assert_eq!(events.recv(), Ok("second looks"));
+            start(4, "/b/x/y", Box::new(|| deleting("/b/x/y")), ["third looks", "third runs"]);
+            assert_eq!(events.recv(), Ok("third looks"));
+            // Until both sleep. Should this be too short, the test still passes.
+            std::thread::sleep(Duration::from_millis(50));
+            drop(other);
+            let mut seen: Vec<_> = std::iter::from_fn(|| events.recv_timeout(Duration::from_millis(300)).ok()).collect();
+            seen.sort_unstable();
+            assert_eq!(seen, ["second looks", "third looks"]);
+            look.send(()).unwrap();
+            let rest = [events.recv(), events.recv(), events.recv()];
+            assert_eq!(rest, [Ok("second runs"), Ok("third looks"), Ok("third runs")]);
+        });
+    }
+
+    fn waiting(id: u64, path: &str, looked_up: bool, since: Instant) -> Waiting {
+        Waiting { id: TaskId(id), claims: deleting(path), looked_up, since }
     }
 
     #[test]
@@ -330,7 +479,7 @@ mod tests {
                 Next::Wait(left) => Err(left.is_some()),
             }
         };
-        let ready = |id, path| waiting(id, Some(path), now);
+        let ready = |id, path| waiting(id, path, true, now);
         assert_eq!(next(&[], vec![]), Err(false));
         assert_eq!(next(&[(1, "/a")], vec![ready(3, "/c"), ready(4, "/d"), ready(5, "/e")]), Ok(3));
         assert_eq!(next(&[(1, "/a"), (2, "/b")], vec![ready(3, "/c")]), Err(false));
@@ -339,15 +488,17 @@ mod tests {
         assert_eq!(next(&[(1, "/a")], vec![ready(3, "/a/x"), ready(4, "/a/x/y")]), Err(false));
         assert_eq!(next(&[(1, "/a/x")], vec![ready(3, "/a"), ready(4, "/a/y")]), Err(false));
         // One that is still looking up its paths holds up the others, though not for good.
-        assert_eq!(next(&[], vec![waiting(3, None, now), ready(4, "/d")]), Err(true));
-        assert_eq!(next(&[], vec![waiting(3, None, long_ago), ready(4, "/d")]), Ok(4));
+        assert_eq!(next(&[], vec![waiting(3, "/c", false, now), ready(4, "/d")]), Err(true));
+        assert_eq!(next(&[], vec![waiting(3, "/c", false, long_ago), ready(4, "/d")]), Ok(4));
+        // Those that are after the same names never pass it.
+        assert_eq!(next(&[], vec![waiting(3, "/c", false, long_ago), ready(4, "/c/x"), ready(5, "/d")]), Ok(5));
     }
 
     #[test]
     fn a_cancelled_task_leaves_the_queue_at_once() {
         let queue = Queue::new();
         // One that never comes back from looking up its paths, and one that hasn't begun.
-        let (_stuck, early, last) = (queue.enter(TaskId(1), 0), queue.enter(TaskId(2), 0), queue.enter(TaskId(3), 0));
+        let (_stuck, early, last) = (enter(&queue, 1, "/x"), enter(&queue, 2, "/y"), enter(&queue, 3, "/a"));
         queue.cancel(TaskId(1));
         queue.cancel(TaskId(2));
         assert!(!early.wait(|| panic!("a cancelled task looks at its files")));
@@ -357,11 +508,11 @@ mod tests {
     #[test]
     fn cancelling_wakes_a_waiting_task() {
         let queue = Queue::new();
-        let first = queue.enter(TaskId(1), 0);
+        let first = enter(&queue, 1, "/a");
         assert!(first.wait(|| deleting("/a")));
         std::thread::scope(|scope| {
             let (sender, receiver) = mpsc::channel();
-            let second = queue.enter(TaskId(2), 0);
+            let second = enter(&queue, 2, "/link/x");
             scope.spawn(move || {
                 let runs = second.wait(|| {
                     sender.send(None).unwrap();
@@ -383,11 +534,11 @@ mod tests {
     #[test]
     fn paths_are_looked_up_again_after_another_task() {
         let queue = Queue::new();
-        let first = queue.enter(TaskId(1), 0);
+        let first = enter(&queue, 1, "/a");
         assert!(first.wait(|| deleting("/a")));
         std::thread::scope(|scope| {
             let (sender, receiver) = mpsc::channel();
-            let second = queue.enter(TaskId(2), 0);
+            let second = enter(&queue, 2, "/link/x");
             scope.spawn(move || {
                 let times = Cell::new(0);
                 let runs = second.wait(|| {

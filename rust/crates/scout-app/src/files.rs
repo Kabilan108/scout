@@ -16,7 +16,9 @@ use scout_core::chooser::clean_path;
 use scout_core::clipboard::{ClipboardFiles, GNOME_COPIED, KDE_CUT, PLAIN, URI_LIST};
 use scout_core::commands::expand_home;
 use scout_core::entry::{EntryKind, FileEntry};
-use scout_core::fileops::{self, Job, Task, TaskId, TaskKind, TaskState, rename_all, rename_no_replace};
+use scout_core::fileops::{
+    self, Job, Task, TaskId, TaskKind, TaskState, busy_message, busy_rename, is_busy, rename_all, rename_no_replace,
+};
 use scout_core::undo::UndoAction;
 use scout_core::{display_name, logging, os_message};
 
@@ -493,6 +495,10 @@ impl Scout {
     /// `to` counts from the folder `from` is in, whatever shows by now.
     fn rename_to(&mut self, from: &Path, to: &Path, tx: &mut Tx) -> bool {
         let to = clean_path(&from.parent().unwrap_or(from).join(to));
+        if busy_rename(&[(from.to_owned(), to.clone())]).is_some() {
+            self.error(busy_message(&format!("rename {}", base_name(from))), tx);
+            return false;
+        }
         let renamed = if to == from { Err(ErrorKind::AlreadyExists.into()) } else { rename_no_replace(from, &to) };
         if let Err(e) = renamed {
             let taken = e.kind() == ErrorKind::AlreadyExists;
@@ -544,6 +550,9 @@ impl Scout {
         }
         let path = clean_path(&self.current.path.join(expand_home(name, &self.places.home)));
         let shown = self.tilde(&path);
+        if path.symlink_metadata().is_err() && is_busy(&path) {
+            return self.error(busy_message(&format!("create {shown}")), tx);
+        }
         match fileops::create(&path, name.ends_with('/')) {
             Ok(()) => {
                 let first = path.ancestors().find(|p| p.parent() == Some(&self.current.path)).map(Path::to_owned);

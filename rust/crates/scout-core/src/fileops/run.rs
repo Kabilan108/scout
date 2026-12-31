@@ -61,7 +61,7 @@ impl Default for Host {
 
 pub(super) struct Run<'a> {
     shared: &'a Shared,
-    host: Host,
+    pub host: Host,
     changed: &'a dyn Fn(),
     told: Cell<Option<Instant>>,
     /// Other tasks have run since this one was given.
@@ -226,9 +226,9 @@ impl Run<'_> {
     }
 
     fn trash(&self, source: &Path, home: &Path) {
-        match trash(source, home, &self.host.mount_top) {
+        match trash(source, home, self) {
             Ok(trashed) => self.update(|p| p.moved.push((source.to_owned(), trashed))),
-            Err(_) => self.error(source, "could not move to trash"),
+            Err(problem) => self.error(source, &problem),
         }
     }
 

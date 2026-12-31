@@ -2,6 +2,7 @@
 //! This is where user data can be lost: see "Invariants" in CLAUDE.md.
 
 mod across;
+mod busy;
 mod copy;
 mod metadata;
 mod queue;
@@ -27,6 +28,7 @@ use crate::undo::FileStamp;
 use crate::{Cancel, display_name};
 use run::{Host, Run};
 
+pub use busy::{IdleTask, busy_message, busy_rename, is_busy};
 pub use rename::{create, rename_all, rename_no_replace};
 pub(crate) use sys::Stat;
 pub(crate) use trash::clean;
@@ -164,6 +166,11 @@ pub struct Progress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TaskId(pub u64);
 
+fn next_id() -> TaskId {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    TaskId(NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 /// How many tasks of this process haven't ended.
 static UNENDED: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 
@@ -222,13 +229,12 @@ impl Task {
     }
 
     fn start_on(host: Host, job: Job, changed: impl Fn() + Send + Sync + 'static) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let id = TaskId(NEXT.fetch_add(1, Ordering::Relaxed));
+        let id = next_id();
         let progress = Progress { total_items: job.sources().len(), ..Progress::default() };
         // In this order, every task that ends after the first look counts.
         let ended_before = queue::QUEUE.ended();
         let stamps = job.sources().into_iter().map(FileStamp::of).collect();
-        let turn = queue::QUEUE.enter(id, ended_before);
+        let turn = queue::QUEUE.enter(id, ended_before, queue::Claims::named(&job));
         let (cancel, progress, ended) = (Cancel::default(), Mutex::new(progress), Condvar::new());
         let inner = Arc::new(Shared { id, job, stamps, cancel, progress, ended });
         let changed = Arc::new(changed);
@@ -362,10 +368,13 @@ pub fn unique_destination(folder: &Path, name: &OsStr) -> Option<PathBuf> {
     if free(&plain) {
         return Some(plain);
     }
+    (2..10_000).map(|n| folder.join(numbered_name(name, n))).find(|p| free(p))
+}
+
+/// "name (n).ext"
+fn numbered_name(name: &OsStr, n: u32) -> OsString {
     let (stem, extension) = split_extension(name.as_bytes());
-    (2..10_000)
-        .map(|i| folder.join(OsString::from_vec([stem, format!(" ({i})").as_bytes(), extension].concat())))
-        .find(|p| free(p))
+    OsString::from_vec([stem, format!(" ({n})").as_bytes(), extension].concat())
 }
 
 /// The extension starts at the last dot, or covers both parts of names like "a.tar.gz".

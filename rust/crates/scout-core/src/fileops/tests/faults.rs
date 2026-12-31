@@ -608,7 +608,8 @@ fn other_file_systems_have_their_own_trash() {
     // Without a place to go, the file stays.
     let refused = || {
         let p = trash_on(top, std::slice::from_ref(&file), &home);
-        assert_eq!(p.errors, [format!("{}: could not move to trash", file.display())]);
+        let own = own.display();
+        assert_eq!(p.errors, [format!("{}: can't trash it on this disk: {own}: Not a directory", file.display())]);
         assert_eq!(read(&file), "file");
         assert_eq!(names(&trap), [""; 0]);
     };
@@ -623,6 +624,28 @@ fn other_file_systems_have_their_own_trash() {
     symlink(&trap, &own).unwrap();
     refused();
     assert_eq!(used(&home), unused);
+}
+
+/// The same device, so only the mount's own number tells it apart, and the home trash can't take anything from it.
+#[test]
+fn a_bind_mount_has_its_own_trash() {
+    if let Some(root) = child_root() {
+        let (mnt, file) = (root.join("mnt"), root.join("mnt/inner/deep.txt"));
+        let dev = |path: &Path| path.metadata().unwrap().dev();
+        assert_eq!(dev(&mnt), dev(&root));
+        assert_eq!(trash::mount_top(&root.join("mnt/inner")), Some(mnt.clone()));
+        // The real search for the top is safe here, since the top is in the test's own folder.
+        let host = Host { mount_top: Box::new(trash::mount_top), ..host(|_, _, _| {}) };
+        let p = run_on(host, Job::Trash { sources: vec![file.clone()], trash: root.join("Trash") });
+        let own = mnt.join(format!(".Trash-{}", rustix::process::getuid().as_raw()));
+        assert_eq!((p.errors, p.moved), (vec![], vec![(file.clone(), own.join("files/deep.txt"))]));
+        assert!(!exists(root.join("Trash")));
+        return assert_eq!(trash_original_path(&own.join("files/deep.txt")), Some(file));
+    }
+    let tree = tree();
+    let base = tree.path();
+    fs::create_dir(base.join("mnt")).unwrap();
+    with_mounts("faults::a_bind_mount_has_its_own_trash", base, &[(Mount::Again(&base.join("alpha")), &base.join("mnt"))]);
 }
 
 #[test]
@@ -657,13 +680,23 @@ fn trashing_never_copies_to_another_mount() {
     let Some(other) = other_device(&tree) else { return };
     let file = other.path().join("sub/file");
     write(&file, "file");
+    let home = tree.path().join("Trash");
+    let refused = |p: Progress, why: &str| {
+        assert_eq!(p.errors, [format!("{}: can't trash it on this disk: {why}", file.display())]);
+        assert_eq!((read(&file), exists(&home), names(other.path())), ("file".into(), false, vec!["sub".into()]));
+    };
     // Nobody can make a trash at the top of this mount.
     chmod(other.path(), 0o500);
-    let p = trash_on(other.path(), std::slice::from_ref(&file), &tree.path().join("Trash"));
+    let p = trash_on(other.path(), std::slice::from_ref(&file), &home);
     chmod(other.path(), 0o700);
-    assert_eq!(p.errors, [format!("{}: could not move to trash", file.display())]);
-    assert_eq!(read(&file), "file");
-    assert!(!exists(tree.path().join("Trash")));
+    let own = other.path().join(format!(".Trash-{}", rustix::process::getuid().as_raw()));
+    refused(p, &format!("{}: Permission denied", own.display()));
+    // Or find it.
+    refused(run(Job::Trash { sources: vec![file.clone()], trash: home.clone() }), "its mount wasn't found");
+    // A top that the file isn't below can't be the right one.
+    let elsewhere = tree.path().join("alpha");
+    let p = trash_on(&elsewhere, std::slice::from_ref(&file), &home);
+    refused(p, &format!("it isn't below {}", elsewhere.display()));
 }
 
 #[test]
