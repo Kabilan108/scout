@@ -2605,6 +2605,51 @@ private slots:
         QVERIFY2(!treeNames(base).join(u' ').contains(QStringLiteral("scout-rename")), qPrintable(treeNames(base).join(u' ')));
     }
 
+    void aFailedRollbackShowsTheStartOfItsListAndLogsAllOfIt() {
+        const QString log = m_root.path() + QStringLiteral("/log-stranded/scout.log");
+        QVERIFY(logging::open(log));
+        const auto closeLog = qScopeGuard([] { logging::close(); });
+        const QString base = makeTree() + QStringLiteral("/many");
+        QList<QPair<QString, QString>> renames;
+        QStringList stranded;
+        for (int i = 1; i <= 9; ++i) {
+            const QString from = base + QStringLiteral("/f%1").arg(i), to = base + QStringLiteral("/g%1").arg(i);
+            writeFile(from);
+            renames.append({from, to});
+            stranded << QStringLiteral("recovery needed: %1 is now at %2").arg(from, to);
+        }
+        writeFile(base + QStringLiteral("/last"));
+        renames.append({base + QStringLiteral("/last"), base + QStringLiteral("/fail")});
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        // The last rename fails, and so does putting back each one before it.
+        renameFault = [](const QString &from, const QString &to) {
+            return to.endsWith(QLatin1String("/fail")) || QFileInfo(from).fileName().startsWith(u'g') ? EACCES : 0;
+        };
+        auto unhook = qScopeGuard([] { renameFault = nullptr; });
+        QVERIFY(!w.applyRenames(renames));
+        renameFault = nullptr;
+        // The card shows the start of the list, and says where all of it is.
+        FailureCard *card = w.failureCard();
+        QVERIFY(card->isVisible());
+        QCOMPARE(card->lines(), stranded.mid(0, 6));
+        QCOMPARE(card->meta(), QStringLiteral("9 files, all listed in scout.log"));
+        const QString logged = readAll(log);
+        for (const QString &line : std::as_const(stranded))
+            QVERIFY2(logged.contains(line), qPrintable(line));
+        // Two lines fit, until the card is too short for them.
+        FailureCard two;
+        two.setContent(QStringLiteral("rename failed"), QStringLiteral("2 files"), stranded.mid(0, 2).join(u'\n'),
+                       FailureCard::Keep::First, QStringLiteral("2 files, all listed in scout.log"));
+        QCOMPARE(two.lines(), stranded.mid(0, 2));
+        two.resize(two.preferredSize(520, 2000));
+        QCOMPARE(two.meta(), QStringLiteral("2 files"));
+        two.resize(two.preferredSize(520, two.height() - 1));
+        QCOMPARE(two.meta(), QStringLiteral("2 files, all listed in scout.log"));
+        two.grab();
+    }
+
     void bulkRenameRefusesUnsafeEdits() {
         const QString base = makeTree();
         writeFile(base + QStringLiteral("/src/file"), "F");
