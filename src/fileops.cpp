@@ -1,6 +1,7 @@
 #include "fileops.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -94,13 +95,8 @@ void measure(const QString &path, qint64 *bytes, int *items) {
     }
 }
 
-} // namespace
-
-QString uniqueDestination(const QString &dir, const QString &name) {
-    QString candidate = joinPath(dir, name);
-    struct stat st {};
-    if (lstat(QFile::encodeName(candidate).constData(), &st) != 0)
-        return candidate;
+// "name (n).ext", keeping double extensions like .tar.gz together.
+QString numberedName(const QString &name, int n) {
     QString stem = name;
     QString ext;
     static const QStringList doubleExts = {QStringLiteral(".tar.gz"), QStringLiteral(".tar.xz"),
@@ -119,8 +115,19 @@ QString uniqueDestination(const QString &dir, const QString &name) {
             ext = name.mid(dot);
         }
     }
+    // One arg() call, so a "%1" in the name stays as it is.
+    return QStringLiteral("%1 (%2)%3").arg(stem, QString::number(n), ext);
+}
+
+} // namespace
+
+QString uniqueDestination(const QString &dir, const QString &name) {
+    QString candidate = joinPath(dir, name);
+    struct stat st {};
+    if (lstat(QFile::encodeName(candidate).constData(), &st) != 0)
+        return candidate;
     for (int i = 2; i < 10000; ++i) {
-        candidate = joinPath(dir, QStringLiteral("%1 (%2)%3").arg(stem).arg(i).arg(ext));
+        candidate = joinPath(dir, numberedName(name, i));
         if (lstat(QFile::encodeName(candidate).constData(), &st) != 0)
             return candidate;
     }
@@ -206,6 +213,257 @@ FileStamp fileStamp(const QString &path) {
     return {makedev(sx.stx_dev_major, sx.stx_dev_minor), sx.stx_ino, qint64(t.tv_sec) * 1000000000 + t.tv_nsec};
 }
 
+// The freedesktop trash: https://specifications.freedesktop.org/trash-spec/1.0/
+
+QString homeTrash() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/Trash");
+}
+
+namespace {
+
+// Bind mounts share a device, and Btrfs subvolumes a mount.
+struct MountId {
+    quint64 dev = 0;
+    quint64 mount = 0;
+    bool known = false;
+    bool operator==(const MountId &) const = default;
+};
+
+// Follows symlinks.
+MountId mountOf(const QString &path) {
+    unsigned int mask = 0;
+#ifdef STATX_MNT_ID
+    mask |= STATX_MNT_ID;
+#endif
+    struct statx sx {};
+    if (statx(AT_FDCWD, QFile::encodeName(path).constData(), 0, mask, &sx) != 0)
+        return {};
+    MountId id{makedev(sx.stx_dev_major, sx.stx_dev_minor), 0, true};
+#ifdef STATX_MNT_ID
+    if (sx.stx_mask & STATX_MNT_ID)
+        id.mount = sx.stx_mnt_id;
+#endif
+    return id;
+}
+
+// Of the closest folder above `path` that exists, since the home trash may not exist yet.
+MountId closestMountOf(QString path) {
+    for (;;) {
+        const MountId id = mountOf(path);
+        if (id.known || path == QLatin1String("/"))
+            return id;
+        path = parentOf(path);
+    }
+}
+
+// A home trash on the folder's mount takes it; otherwise the trash at the top of the folder's mount.
+bool homeTrashTakes(const QString &home, const MountId &folder) { return folder.known && closestMountOf(home) == folder; }
+
+QString userId() { return QString::number(getuid()); }
+
+// The trash an administrator may have made at the top of a mount, and the user's own one there.
+QString sharedTrashAt(const QString &top) { return joinPath(joinPath(top, QStringLiteral(".Trash")), userId()); }
+QString ownTrashAt(const QString &top) { return joinPath(top, QStringLiteral(".Trash-") + userId()); }
+
+// Only a real folder with the sticky bit, as the specification says.
+bool sharedTrashUsable(const QString &top) {
+    struct stat st {};
+    return lstat(QFile::encodeName(joinPath(top, QStringLiteral(".Trash"))).constData(), &st) == 0 &&
+           S_ISDIR(st.st_mode) && (st.st_mode & S_ISVTX);
+}
+
+// The trash folders that trashing `source` may use, found without changing anything.
+QStringList trashesFor(const QString &source, const QString &home = homeTrash(), const std::function<QString(const QString &)> &top = mountTop) {
+    const QString parent = parentOf(QDir::cleanPath(QFileInfo(source).absoluteFilePath()));
+    if (homeTrashTakes(home, mountOf(parent)))
+        return {home};
+    const QString topDir = top(parent);
+    if (topDir.isEmpty())
+        return {};
+    return {sharedTrashAt(topDir), ownTrashAt(topDir)};
+}
+
+// Like `mkdir -p`, with folders only the user may enter, as the basedir specification asks. 0 or an errno.
+int makeFolders(const QString &path) {
+    struct stat st {};
+    if (stat(QFile::encodeName(path).constData(), &st) == 0)
+        return S_ISDIR(st.st_mode) ? 0 : ENOTDIR;
+    if (errno != ENOENT)
+        return errno;
+    if (path != QLatin1String("/"))
+        if (const int err = makeFolders(parentOf(path)))
+            return err;
+    return mkdir(QFile::encodeName(path).constData(), 0700) == 0 || errno == EEXIST ? 0 : errno;
+}
+
+enum class TrashOwner {
+    Home, // in the user's own folder, where symlinks are theirs
+    Mount, // at the top of a mount, where others can write too, so a symlink could lead anywhere
+};
+
+// A folder of a trash, made if missing. 0 or an errno.
+int trashFolder(const QString &path, TrashOwner owner, bool mustBeMine) {
+    const QByteArray p = QFile::encodeName(path);
+    struct stat st {};
+    const auto look = [&] { return owner == TrashOwner::Home ? stat(p.constData(), &st) : lstat(p.constData(), &st); };
+    if (look() != 0) {
+        if (errno != ENOENT)
+            return errno;
+        if (mkdir(p.constData(), 0700) != 0 && errno != EEXIST)
+            return errno;
+        if (look() != 0)
+            return errno;
+    }
+    if (!S_ISDIR(st.st_mode))
+        return ENOTDIR;
+    return mustBeMine && st.st_uid != getuid() ? EPERM : 0;
+}
+
+int openTrash(const QString &trash, TrashOwner owner) {
+    if (const int err = trashFolder(trash, owner, true))
+        return err;
+    for (const char *inside : {"files", "info"})
+        if (const int err = trashFolder(joinPath(trash, QLatin1String(inside)), owner, owner == TrashOwner::Mount))
+            return err;
+    return 0;
+}
+
+int writeAll(int fd, const QByteArray &data) {
+    qsizetype done = 0;
+    while (done < data.size()) {
+        const ssize_t n = write(fd, data.constData() + done, size_t(data.size() - done));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            return errno;
+        done += n;
+    }
+    return 0;
+}
+
+// Moves `source` into `trash` under its own name or the first free numbered
+// one, with an info file that says it came from `recorded`. The info file
+// claims the name first, with O_EXCL, so others trashing at the same time pick
+// another one. An entry without its info or an info without its entry, as a
+// crash leaves them, keeps its name too. 0 or an errno.
+int moveIntoTrash(const QString &trash, const QString &source, const QString &recorded, QString *inTrash) {
+    const QByteArray text = "[Trash Info]\nPath=" + QFile::encodeName(recorded).toPercentEncoding("/") + "\nDeletionDate=" +
+                            QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")).toLatin1() + '\n';
+    const QString name = baseName(source), files = joinPath(trash, QStringLiteral("files")), infos = joinPath(trash, QStringLiteral("info"));
+    for (int n = 1; n < 10000; ++n) {
+        const QString candidate = n == 1 ? name : numberedName(name, n);
+        const QString entry = joinPath(files, candidate);
+        const QByteArray info = QFile::encodeName(joinPath(infos, candidate + QStringLiteral(".trashinfo")));
+        struct stat st {};
+        if (lstat(QFile::encodeName(entry).constData(), &st) == 0 || lstat(info.constData(), &st) == 0)
+            continue;
+        const int fd = open(info.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd < 0 && errno == EEXIST)
+            continue;
+        if (fd < 0)
+            return errno;
+        struct stat made {};
+        const bool known = fstat(fd, &made) == 0;
+        int err = writeAll(fd, text);
+        if (close(fd) != 0 && err == 0)
+            err = errno;
+        if (err == 0)
+            err = renameNoReplace(source, entry);
+        if (err == 0) {
+            *inTrash = entry;
+            return 0;
+        }
+        // Only the info file made here.
+        if (known && lstat(info.constData(), &st) == 0 && st.st_dev == made.st_dev && st.st_ino == made.st_ino)
+            unlink(info.constData());
+        if (err != EEXIST)
+            return err;
+    }
+    return EEXIST;
+}
+
+QString errorText(int err) { return QString::fromLocal8Bit(strerror(err)); }
+
+} // namespace
+
+QString mountTop(const QString &folder) {
+    QString top = QFileInfo(folder).canonicalFilePath();
+    const MountId mount = mountOf(top);
+    if (top.isEmpty() || !mount.known)
+        return {};
+    while (top != QLatin1String("/")) {
+        const MountId above = mountOf(parentOf(top));
+        if (!above.known || above != mount)
+            break;
+        top = parentOf(top);
+    }
+    return top;
+}
+
+QString trashEntry(const QString &source, QString *error, const QString &home, const std::function<QString(const QString &)> &top) {
+    const auto fail = [error](const QString &why) {
+        *error = why;
+        return QString();
+    };
+    // Not QFileInfo, which removes "name/.." by name.
+    const QString absolute = source.startsWith(u'/') ? source : joinPath(QDir::currentPath(), source);
+    // "link/.." is the folder above the link's target, so such paths are recorded resolved.
+    const bool climbs = absolute.split(u'/').contains(QLatin1String(".."));
+    const QString path = climbs ? absolute : QDir::cleanPath(absolute);
+    const QString name = baseName(path), parent = parentOf(path);
+    if (name.isEmpty() || name == QLatin1String(".") || name == QLatin1String(".."))
+        return fail(errorText(EINVAL));
+    struct stat st {};
+    if (lstat(QFile::encodeName(path).constData(), &st) != 0)
+        return fail(errnoString());
+    const QString realParent = QFileInfo(parent).canonicalFilePath();
+    const QString real = realParent.isEmpty() ? QString() : joinPath(realParent, name);
+    QString inTrash;
+
+    if (homeTrashTakes(home, mountOf(parent))) {
+        if (climbs && real.isEmpty())
+            return fail(errorText(ENOENT));
+        int err = makeFolders(parentOf(home));
+        if (err == 0)
+            err = openTrash(home, TrashOwner::Home);
+        if (err != 0)
+            return fail(QStringLiteral("could not move to trash: %1: %2").arg(home, errorText(err)));
+        err = moveIntoTrash(home, path, climbs ? real : path, &inTrash);
+        if (err == 0)
+            return inTrash;
+        // A mount of the same file system, which the trash can't take it from.
+        if (err != EXDEV)
+            return fail(QStringLiteral("could not move to trash: %1").arg(errorText(err)));
+    }
+
+    // Never copied into the home trash: that could take long and fill the disk, and a
+    // trashed file is expected to stay on its disk.
+    const QString topDir = top(parent);
+    if (topDir.isEmpty() || real.isEmpty())
+        return fail(QStringLiteral("can't trash it on this disk: its mount wasn't found"));
+    if (real == topDir)
+        return fail(QStringLiteral("is a mount point"));
+    const QString inside = topDir == QLatin1String("/") ? topDir : topDir + u'/';
+    if (!real.startsWith(inside))
+        return fail(QStringLiteral("can't trash it on this disk: it isn't below %1").arg(topDir));
+    // The path from the top of the mount, which holds wherever the disk is mounted.
+    const QString recorded = topDir == QLatin1String("/") ? real : real.mid(inside.size());
+    if (sharedTrashUsable(topDir)) {
+        const QString shared = sharedTrashAt(topDir);
+        if (openTrash(shared, TrashOwner::Mount) == 0 && moveIntoTrash(shared, path, recorded, &inTrash) == 0)
+            return inTrash;
+    }
+    const QString own = ownTrashAt(topDir);
+    if (const int err = openTrash(own, TrashOwner::Mount))
+        return fail(QStringLiteral("can't trash it on this disk: %1: %2").arg(own, errorText(err)));
+    const int err = moveIntoTrash(own, path, recorded, &inTrash);
+    if (err == 0)
+        return inTrash;
+    if (err == EXDEV)
+        return fail(QStringLiteral("can't trash it on this disk: %1 is on another one").arg(own));
+    return fail(QStringLiteral("could not move to trash: %1").arg(errorText(err)));
+}
+
 Task::Task(Kind kind, QStringList sources, QString targetDir, QObject *parent)
     : QObject(parent), m_kind(kind), m_sources(std::move(sources)), m_targetDir(std::move(targetDir)) {
     m_progress.totalItems = int(m_sources.size());
@@ -280,12 +538,11 @@ public:
             for (const QString &source : sources)
                 claims.add(joinPath(task.targetDir(), baseName(source)));
             break;
-        case Task::Trash: {
-            const QString trash = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/Trash/files");
+        case Task::Trash:
             for (const QString &source : sources)
-                claims.add(joinPath(trash, baseName(source)));
+                for (const QString &trash : lookUp ? trashesFor(source) : QStringList{homeTrash()})
+                    claims.add(joinPath(trash + QStringLiteral("/files"), baseName(source)));
             break;
-        }
         case Task::Restore:
             for (const QString &destination : task.destinations())
                 claims.add(destination);
@@ -948,11 +1205,12 @@ void Task::run(bool othersRan) {
             break;
         }
         case Trash: {
-            QString inTrash;
-            if (QFile::moveToTrash(src, &inTrash))
-                update([&](Progress &p) { p.moved.append({src, inTrash}); });
+            QString problem;
+            const QString inTrash = trashEntry(src, &problem);
+            if (inTrash.isEmpty())
+                worker.error(src, problem);
             else
-                worker.error(src, QStringLiteral("could not move to trash"));
+                update([&](Progress &p) { p.moved.append({src, inTrash}); });
             break;
         }
         case Restore: {
@@ -1101,12 +1359,16 @@ QString trashOriginalPath(const QString &trashedPath) {
         if (line.startsWith('['))
             inSection = line == "[Trash Info]";
         else if (inSection && line.startsWith("Path=")) {
-            const QString path = QFile::decodeName(QByteArray::fromPercentEncoding(line.mid(5)));
-            if (path.isEmpty())
+            const QByteArray raw = QByteArray::fromPercentEncoding(line.mid(5));
+            // A NUL would end the name early, and restore to another one than the one shown.
+            if (raw.isEmpty() || raw.contains('\0'))
                 return {};
+            const QString path = QFile::decodeName(raw);
             if (path.startsWith(u'/'))
                 return QDir::cleanPath(path);
-            // Trash directories on other mounts store paths relative to the mount's top.
+            // Trash directories on other mounts store paths relative to the mount's top, and none may lead out of it.
+            if (path.split(u'/').contains(QLatin1String("..")))
+                return {};
             const QString trashDir = parentOf(parentOf(trashedPath));
             QString top = parentOf(trashDir);
             if (baseName(trashDir).startsWith(QLatin1String(".Trash-")))
