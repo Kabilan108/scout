@@ -59,11 +59,29 @@ stop_sway() {
     kill "$KEYBOARD_PID" "$SWAY_PID" 2> /dev/null
 }
 
-# launch BIN [ARGS...]: start scout in the background; its pid lands in SCOUT_PID.
+# launch BIN [ARGS...]: start scout in the background, wait for its window, and
+# give the preview time to load; its pid lands in SCOUT_PID. A loaded machine
+# can take seconds to start it, and keys sent before the window are lost.
 launch() {
     LOG_LINES=$(cat "$XDG_STATE_HOME/scout/scout.log" 2> /dev/null | wc -l)
     "$@" >> "$OUT/scout.stderr" 2>&1 &
     SCOUT_PID=$!
+    local start=${EPOCHREALTIME/[.,]/} ms
+    until swaymsg -t get_tree | grep -q "\"pid\": $SCOUT_PID,"; do
+        if ! kill -0 "$SCOUT_PID" 2> /dev/null; then
+            fail "scout exited at startup (see $XDG_STATE_HOME/scout/scout.log)"
+            return
+        fi
+        if ((${EPOCHREALTIME/[.,]/} - start >= 30000000)); then
+            fail "scout showed no window 30 s after launch"
+            kill "$SCOUT_PID"
+            wait "$SCOUT_PID" 2> /dev/null
+            return
+        fi
+        sleep 0.1
+    done
+    ms=$(((${EPOCHREALTIME/[.,]/} - start) / 1000))
+    ((ms > 1000)) && echo "note: scout took $((ms / 1000)).$((ms % 1000 / 100)) s to show its window" >&2
     sleep 2.5
     kill -0 "$SCOUT_PID" 2> /dev/null || fail "scout exited at startup (see $XDG_STATE_HOME/scout/scout.log)"
 }
