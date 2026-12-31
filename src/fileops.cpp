@@ -169,12 +169,14 @@ int readSized(QByteArray *out, const Read &read) {
 // The user's own attributes and the access control lists of an open file or
 // folder; 0 or an errno. The others belong to the system the file is on:
 // security labels, and capabilities, which a copy doesn't get for the same
-// reason that it isn't setuid.
-int readAttributes(int fd, Attributes *attributes) {
+// reason that it isn't setuid. `capabilities`, if given, learns whether it has those.
+int readAttributes(int fd, Attributes *attributes, bool *capabilities = nullptr) {
     QByteArray names;
     if (const int err = readSized(&names, [fd](char *buffer, size_t size) { return flistxattr(fd, buffer, size); }))
         return err == ENOTSUP || err == ENOSYS ? 0 : err;
     for (const QByteArray &name : names.split('\0')) {
+        if (capabilities && name == "security.capability")
+            *capabilities = true;
         if (!name.startsWith("user.") && !isAccessList(name))
             continue;
         QByteArray value;
@@ -193,6 +195,19 @@ int readAttributes(int fd, Attributes *attributes) {
     });
     return 0;
 }
+
+// fchmod(), and then whether the disk took the mode: 0, the errno, or
+// EOPNOTSUPP where it reports success and shows another. vfat makes modes up
+// from how it was mounted, and quietly ignores most changes.
+int setMode(int fd, mode_t mode) {
+    if (fchmod(fd, mode) != 0)
+        return errno;
+    struct stat st {};
+    return fstat(fd, &st) != 0 || (st.st_mode & 0777) == (mode & 0777) ? 0 : EOPNOTSUPP;
+}
+
+// What a disk that doesn't keep modes answers, unlike one that fails.
+bool modesUnsupported(int err) { return err == EPERM || err == EOPNOTSUPP || err == ENOSYS; }
 
 QString groupName(gid_t gid) {
     struct group entry {};
@@ -1013,7 +1028,7 @@ public:
 
     // Gives a finished copy of what `st` describes its group, attributes and then
     // its mode. What the copy can't take is noted in m_lost, never silently left out.
-    void finishCopy(int fd, const QString &src, const Attributes &attributes, const struct stat &st) {
+    void finishCopy(int fd, const QString &src, const Attributes &attributes, const struct stat &st, bool capabilities = false) {
         // The group bits were meant for the original's group, which the user may
         // give the copy if they are in it, as cp -p does.
         struct stat made {};
@@ -1050,6 +1065,11 @@ public:
             lost << describeAttribute(a.name);
             listLost = listLost || a.name == kAccessList;
         }
+        // Only root can give file capabilities, so a copy has none.
+        if (m_moving && capabilities) {
+            lost << QStringLiteral("its file capabilities");
+            why = why ? why : EPERM;
+        }
         // Without its list, the group bits would let in everyone the list kept out.
         if (listLost)
             mode &= ~mode_t(S_IRWXG | S_IRWXO);
@@ -1068,11 +1088,19 @@ public:
             mode &= ~mode_t(S_ISUID);
         if (!groupKept || (S_ISREG(st.st_mode) && !m_moving))
             mode &= ~mode_t(S_ISGID);
+        // A disk that doesn't keep modes, such as vfat, gives every file the access
+        // its mount options give, so the group bits mean nothing there. The mode
+        // it shows may happen to be the one asked for, so it is first asked for
+        // one that differs only in the owner's execute bit.
+        const bool modesIgnored = groupNarrowed && modesUnsupported(setMode(fd, mode ^ S_IXUSR));
         // After the list, whose write rewrites the mode. The mode agrees with the
         // list as set, so this changes the list only where the mode was narrowed
         // without a list this understands.
         // Some file systems have no modes to set; the copy is complete without one.
-        fchmod(fd, mode);
+        if (const int err = setMode(fd, mode); err != 0 && !modesUnsupported(err)) {
+            lost << QStringLiteral("its mode");
+            why = why ? why : err;
+        }
         if (m_moving && (st.st_mode & (S_ISUID | S_ISGID))) {
             const mode_t missing = st.st_mode & (S_ISUID | S_ISGID) & ~(fstat(fd, &made) == 0 ? made.st_mode : 0);
             if (missing & S_ISUID)
@@ -1088,7 +1116,7 @@ public:
                                listLost ? QStringLiteral(", so only its owner has access") : QString(),
                                QString::fromLocal8Bit(strerror(why)));
         // Looked up only now: until the mode is set, a list can still let the new group in.
-        if (groupNarrowed)
+        if (groupNarrowed && !modesIgnored)
             m_lost << QStringLiteral("%1: copied without its group %2, so %3 gets only what others get (%4)")
                           .arg(src, groupName(st.st_gid),
                                known ? QStringLiteral("group ") + groupName(newGroup) : QStringLiteral("its new group"),
@@ -1111,7 +1139,8 @@ public:
             error(src, errnoString());
             return false;
         }
-        if (const int err = readAttributes(in, &attributes)) {
+        bool capabilities = false;
+        if (const int err = readAttributes(in, &attributes, &capabilities)) {
             attributesError(src, err);
             close(in);
             return false;
@@ -1170,7 +1199,7 @@ public:
             m_update([&](Task::Progress &p) { p.doneBytes += n; });
         }
         if (ok) {
-            finishCopy(out, src, attributes, st);
+            finishCopy(out, src, attributes, st, capabilities);
             const struct timespec times[2] = {st.st_atim, st.st_mtim};
             futimens(out, times);
         }

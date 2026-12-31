@@ -91,6 +91,11 @@ std::function<int()> syncHook; // returns an errno
 std::atomic_int fileSyncs = 0; // fsync() and fdatasync() calls
 std::function<int(const char *name)> setxattrHook; // the errno for an attribute a copy can't get, or 0
 std::function<int(gid_t group)> chownHook; // the errno for a group a copy can't get, or 0
+// The errno for a mode a copy can't get, 0 to let it through, or -1 to change
+// nothing and report success, as vfat does with a mode it can't show.
+std::function<int(mode_t mode)> chmodHook;
+// Files named "capable" list file capabilities, which only root can give.
+std::atomic_bool fakeCapabilities = false;
 std::atomic_bool breakReaddir = false; // reading any folder named "broken" fails after one entry
 std::function<void(const char *to)> renameHook; // runs just before each renameat2(), as another program could
 // A nonzero errno makes that renameat2() fail. Set only while no task runs.
@@ -162,8 +167,31 @@ extern "C" int fchown(int fd, uid_t owner, gid_t group) noexcept {
     return int(syscall(SYS_fchown, fd, owner, group));
 }
 
+extern "C" int fchmod(int fd, mode_t mode) noexcept {
+    const int verdict = chmodHook ? chmodHook(mode) : 0;
+    if (verdict == -1)
+        return 0;
+    errno = verdict;
+    if (errno != 0)
+        return -1;
+    return int(syscall(SYS_fchmod, fd, mode));
+}
+
 extern "C" ssize_t flistxattr(int fd, char *list, size_t size) noexcept {
-    const ssize_t n = syscall(SYS_flistxattr, fd, list, size);
+    ssize_t n = syscall(SYS_flistxattr, fd, list, size);
+    char path[4096];
+    ssize_t length = 0;
+    if (n >= 0 && fakeCapabilities && (length = readlink(qPrintable(QStringLiteral("/proc/self/fd/%1").arg(fd)), path, sizeof path)) > 0 &&
+        QByteArray(path, length).endsWith("/capable")) {
+        static constexpr char capability[] = "security.capability";
+        if (size != 0 && size_t(n) + sizeof capability > size) {
+            errno = ERANGE;
+            return -1;
+        }
+        if (size != 0)
+            memcpy(list + n, capability, sizeof capability);
+        n += ssize_t(sizeof capability);
+    }
     if (n > 1 && list && reverseAttributeLists && ++attributeLists % 2 == 0) {
         QList<QByteArray> names = QByteArray(list, n - 1).split('\0');
         std::reverse(names.begin(), names.end());
@@ -5736,6 +5764,106 @@ private slots:
         }
         QCOMPARE(move->progress().errors, expected);
         QCOMPARE(move->progress().moved, moved);
+    }
+
+    // File capabilities belong to the system the file is on, as a setuid bit
+    // does: a copy doesn't get them, and a move that would lose them keeps the original.
+    void crossDeviceMoveKeepsTheOriginalOfAFileWithCapabilities() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString base = makeTree(), from = base + QStringLiteral("/from"), into = other.path();
+        const QString capable = from + QStringLiteral("/capable"), plain = from + QStringLiteral("/plain");
+        writeFile(capable);
+        writeFile(plain);
+        const auto reset = qScopeGuard([] { fakeCapabilities = false; });
+        fakeCapabilities = true;
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *copy = tasks.start(Task::Copy, {capable}, base + QStringLiteral("/beta"));
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(copy->progress().errors, QStringList());
+        QVERIFY(QFile::exists(base + QStringLiteral("/beta/capable")));
+        Task *move = tasks.start(Task::Move, {capable, plain}, into);
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(move->progress().errors,
+                 (QStringList{QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata").arg(capable),
+                              QStringLiteral("%1: copied without its file capabilities (%2)").arg(capable, QString::fromLocal8Bit(strerror(EPERM)))}));
+        QCOMPARE(move->progress().moved, (QList<QPair<QString, QString>>{{plain, into + QStringLiteral("/plain")}}));
+        QVERIFY(QFile::exists(capable));
+        QVERIFY(QFile::exists(into + QStringLiteral("/capable")));
+    }
+
+    // On a disk that doesn't keep modes, such as vfat, every file gets the
+    // access its mount options give, and a group's bits mean nothing. There a
+    // group that can't stay isn't lost, but any other failure to set the mode is.
+    void crossDeviceMoveCountsTheGroupOnlyWhereModesHold() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        const std::optional<gid_t> another = secondGroup();
+        if (!another)
+            QSKIP("needs a second group this user belongs to");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString base = makeTree(), from = base + QStringLiteral("/from"), into = other.path();
+        auto make = [&](const QString &name, mode_t mode) {
+            const QString path = from + u'/' + name;
+            writeFile(path);
+            setGroup(path, *another);
+            chmod(QFile::encodeName(path).constData(), mode);
+            return path;
+        };
+        // Copies are made 0600, which these narrow to, so only one more mode tells
+        // a disk that ignores them from one that takes them.
+        const QString held = make(QStringLiteral("held"), 0640), ignored = make(QStringLiteral("ignored"), 0640),
+                      shared = make(QStringLiteral("shared"), 0664), refused = make(QStringLiteral("refused"), 0640),
+                      broken = make(QStringLiteral("broken"), 0640);
+        for (const QString &path : {held, ignored, shared, refused, broken}) {
+            QCOMPARE(groupOf(path), *another);
+            QVERIFY(modeOf(path) == 0640 || modeOf(path) == 0664);
+        }
+        const auto reset = qScopeGuard([] {
+            chownHook = {};
+            chmodHook = {};
+        });
+        chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const QString kept = QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata");
+        auto narrowed = [&](const QString &source) {
+            return QStringLiteral("%1: copied without its group %2, so group %3 gets only what others get (%4)")
+                .arg(source, groupName(*another), groupName(groupOf(into + u'/' + QFileInfo(source).fileName())),
+                     QString::fromLocal8Bit(strerror(EPERM)));
+        };
+        Task *move = tasks.start(Task::Move, {held}, into);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(move->progress().errors, (QStringList{kept.arg(held), narrowed(held)}));
+        QCOMPARE(modeOf(into + QStringLiteral("/held")), mode_t(0600));
+        // vfat changes nothing for a mode it can't show and still reports success.
+        chmodHook = [](mode_t) { return -1; };
+        move = tasks.start(Task::Move, {ignored, shared}, into);
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(move->progress().errors, QStringList());
+        QVERIFY(!QFileInfo::exists(ignored) && !QFileInfo::exists(shared));
+        // And refuses setuid bits and the like.
+        chmodHook = [](mode_t) { return EPERM; };
+        move = tasks.start(Task::Move, {refused}, into);
+        QTRY_COMPARE(finished.size(), 3);
+        QCOMPARE(move->progress().errors, QStringList());
+        QVERIFY(!QFileInfo::exists(refused));
+        // A disk that fails otherwise may keep modes.
+        chmodHook = [](mode_t) { return EIO; };
+        move = tasks.start(Task::Move, {broken}, into);
+        QTRY_COMPARE(finished.size(), 4);
+        QCOMPARE(move->progress().errors,
+                 (QStringList{kept.arg(broken), QStringLiteral("%1: copied without its mode (%2)").arg(broken, QString::fromLocal8Bit(strerror(EIO))),
+                              narrowed(broken)}));
+        QCOMPARE(modeOf(broken), mode_t(0640));
     }
 
     void partlyReadFoldersFailTheCopy() {
