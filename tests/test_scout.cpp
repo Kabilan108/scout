@@ -246,23 +246,35 @@ std::optional<QByteArray> attribute(const QString &path, const char *name) {
 constexpr const char *kAccessList = "system.posix_acl_access";
 constexpr const char *kDefaultList = "system.posix_acl_default";
 
-// An access control list as the kernel stores it: the rights of the owner, of
-// one more user, of the group, the most any of these may have, and of everybody else.
-QByteArray accessList(uint user, std::array<quint16, 5> rights) {
-    constexpr quint32 none = 0xffffffff;
-    const std::array<std::pair<quint16, quint32>, 5> entries = {{{0x01, none}, {0x02, user}, {0x04, none}, {0x10, none}, {0x20, none}}};
+// An access control list as the kernel stores it, from what each entry is for,
+// its rights, and whose they are.
+QByteArray listOf(std::initializer_list<std::tuple<quint16, quint16, quint32>> entries) {
     QByteArray bytes;
     auto put = [&bytes](auto value) {
         value = qToLittleEndian(value);
         bytes.append(reinterpret_cast<const char *>(&value), sizeof value);
     };
     put(quint32(2));
-    for (size_t i = 0; i < entries.size(); ++i) {
-        put(entries[i].first);
-        put(rights[i]);
-        put(entries[i].second);
+    for (const auto &[tag, rights, id] : entries) {
+        put(tag);
+        put(rights);
+        put(id);
     }
     return bytes;
+}
+
+constexpr quint32 kNoId = 0xffffffff;
+
+// The rights of the owner, of one more user, of the group, the most any of
+// these may have, and of everybody else.
+QByteArray accessList(uint user, std::array<quint16, 5> rights) {
+    return listOf({{0x01, rights[0], kNoId}, {0x02, rights[1], user}, {0x04, rights[2], kNoId}, {0x10, rights[3], kNoId}, {0x20, rights[4], kNoId}});
+}
+
+// Without named users or groups, a list has no mask: the rights of the owner,
+// the group and everybody else. `setfacl -d -m g::rwx,o::-` gives a folder one.
+QByteArray listWithoutMask(std::array<quint16, 3> rights) {
+    return listOf({{0x01, rights[0], kNoId}, {0x04, rights[1], kNoId}, {0x20, rights[2], kNoId}});
 }
 
 // From here on this process may only create, change or remove files below
@@ -5179,6 +5191,104 @@ private slots:
         QCOMPARE(modeOf(into + QStringLiteral("/stays.txt")), mode_t(0640));
         QCOMPARE(groupOf(into + QStringLiteral("/stays-tools")), *another);
         QCOMPARE(modeOf(into + QStringLiteral("/stays-tools")), mode_t(02755));
+    }
+
+    // A list's group entry is meant for the original's group, and so is the one
+    // in a setgid folder's default list, for what is made there later. Where the
+    // group can't stay, only that entry is narrowed: named users keep their rights.
+    void listsGiveACopysNewGroupNoMoreThanOthers() {
+        const std::optional<gid_t> another = secondGroup();
+        if (!another)
+            QSKIP("needs a second group this user belongs to");
+        const QString base = makeTree(), src = base + QStringLiteral("/src"), beta = base + QStringLiteral("/beta");
+        // The rights of the owner, of nobody, of the group, the most of these, and of others.
+        const QByteArray groupWrites = accessList(65534, {6, 6, 6, 6, 0}), groupNarrowed = accessList(65534, {6, 6, 0, 6, 0});
+        const QByteArray masked = accessList(65534, {6, 4, 6, 4, 4});
+        const QByteArray later = accessList(65534, {7, 5, 7, 7, 0}), laterNarrowed = accessList(65534, {7, 5, 0, 5, 0});
+        struct Item {
+            QString name;
+            mode_t mode;
+            const char *list;
+            QByteArray had, copied;
+            bool narrowed;
+        };
+        const QList<Item> items = {
+            {QStringLiteral("named.txt"), 0660, kAccessList, groupWrites, groupNarrowed, true},
+            {QStringLiteral("nothing.txt"), 0660, kAccessList, groupNarrowed, groupNarrowed, false},
+            // The mask takes from the group what others don't get.
+            {QStringLiteral("masked.txt"), 0644, kAccessList, masked, masked, false},
+            {QStringLiteral("team"), 02755, kDefaultList, later, laterNarrowed, true},
+            {QStringLiteral("bare"), 02755, kDefaultList, listWithoutMask({7, 7, 0}), listWithoutMask({7, 0, 0}), true},
+            {QStringLiteral("plain"), 0755, kDefaultList, later, later, false},
+        };
+        QStringList sources;
+        for (const Item &item : items) {
+            sources << src + u'/' + item.name;
+            if (item.list == kAccessList)
+                writeFile(sources.last());
+            else
+                QDir().mkpath(sources.last());
+            QVERIFY(setGroup(sources.last(), *another));
+            QCOMPARE(chmod(QFile::encodeName(sources.last()).constData(), item.mode), 0);
+            if (const int error = setAttribute(sources.last(), item.list, item.had))
+                QSKIP(qPrintable(QStringLiteral("no access control lists here: ") + QString::fromLocal8Bit(strerror(error))));
+            QCOMPARE(modeOf(sources.last()), item.mode);
+        }
+        const auto reset = qScopeGuard([] { chownHook = {}; });
+        chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
+        const QString line = QStringLiteral("%1: copied without its group %2, so group %3 gets only what others get (%4)");
+        const QString refused = QString::fromLocal8Bit(strerror(EPERM));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *copy = tasks.start(Task::Copy, sources, beta);
+        QTRY_COMPARE(finished.size(), 1);
+        QStringList expected;
+        for (const Item &item : items) {
+            const QString copied = beta + u'/' + item.name;
+            if (item.narrowed)
+                expected << line.arg(src + u'/' + item.name, groupName(*another), groupName(groupOf(copied)), refused);
+            QCOMPARE(attribute(copied, item.list), std::optional(item.copied));
+            QCOMPARE(modeOf(copied), item.mode & ~mode_t(S_ISGID));
+        }
+        QCOMPARE(copy->progress().errors, expected);
+        // Without a setgid bit, what this user makes there gets their own group,
+        // in the original as in the copy, so the list means the same in both.
+        const QString plain = src + QStringLiteral("/plain");
+        for (const QString &folder : {plain, beta + QStringLiteral("/plain")})
+            writeFile(folder + QStringLiteral("/made.txt"));
+        QCOMPARE(groupOf(beta + QStringLiteral("/plain/made.txt")), groupOf(plain + QStringLiteral("/made.txt")));
+        QCOMPARE(modeOf(beta + QStringLiteral("/plain/made.txt")), modeOf(plain + QStringLiteral("/made.txt")));
+        QCOMPARE(attribute(beta + QStringLiteral("/plain/made.txt"), kAccessList), attribute(plain + QStringLiteral("/made.txt"), kAccessList));
+        QVERIFY(QFile::remove(plain + QStringLiteral("/made.txt")));
+
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("copies checked; moves need /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString into = other.path();
+        Task *move = tasks.start(Task::Move, sources, into);
+        QTRY_COMPARE(finished.size(), 2);
+        expected.clear();
+        QList<QPair<QString, QString>> moved;
+        for (const Item &item : items) {
+            const QString source = src + u'/' + item.name, copied = into + u'/' + item.name;
+            QCOMPARE(attribute(copied, item.list), std::optional(item.copied));
+            if (!item.narrowed) {
+                moved.append({source, copied});
+                QVERIFY(!QFileInfo::exists(source));
+                continue;
+            }
+            expected << QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata").arg(source);
+            if (item.mode & S_ISGID)
+                expected << QStringLiteral("%1: copied without its setgid bit (%2)").arg(source, refused);
+            expected << line.arg(source, groupName(*another), groupName(groupOf(copied)), refused);
+            QCOMPARE(attribute(source, item.list), std::optional(item.had));
+            QCOMPARE(modeOf(source), item.mode);
+        }
+        QCOMPARE(move->progress().errors, expected);
+        QCOMPARE(move->progress().moved, moved);
     }
 
     void partlyReadFoldersFailTheCopy() {
