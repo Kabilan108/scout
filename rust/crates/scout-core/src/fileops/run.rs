@@ -5,7 +5,7 @@ use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rustix::fs::{CWD, XattrFlags, fgetxattr, fsetxattr, symlinkat, syncfs};
+use rustix::fs::{CWD, Gid, XattrFlags, fchown, fgetxattr, fsetxattr, symlinkat, syncfs};
 use rustix::io::{Errno, Result};
 
 use super::across::{Move, Waiting};
@@ -52,6 +52,8 @@ pub(super) type SetAttribute = dyn Fn(BorrowedFd<'_>, &[u8], &[u8]) -> Result<()
 
 /// Reads an extended attribute by its name, or its size into an empty buffer.
 pub(super) type GetAttribute = dyn Fn(BorrowedFd<'_>, &[u8], &mut [u8]) -> Result<usize> + Send;
+/// Gives an open file or folder to a group.
+pub(super) type SetGroup = dyn Fn(BorrowedFd<'_>, u32) -> Result<()> + Send;
 pub(super) type LookUp = dyn Fn(&Job) -> Claims + Send;
 
 /// What a job needs from around it.
@@ -62,6 +64,7 @@ pub(super) struct Host {
     pub sync: Box<Sync>,
     pub set_attribute: Box<SetAttribute>,
     pub get_attribute: Box<GetAttribute>,
+    pub set_group: Box<SetGroup>,
     /// What a job is going to work on. Can hang on a dead network mount.
     pub look_up: Box<LookUp>,
 }
@@ -74,6 +77,7 @@ impl Default for Host {
             sync: Box::new(|file| syncfs(file)),
             set_attribute: Box::new(|file, name, value| fsetxattr(file, name, value, XattrFlags::empty())),
             get_attribute: Box::new(|file, name, buffer| fgetxattr(file, name, buffer)),
+            set_group: Box::new(|file, group| fchown(file, None, Some(Gid::from_raw(group)))),
             look_up: Box::new(Claims::of),
         }
     }

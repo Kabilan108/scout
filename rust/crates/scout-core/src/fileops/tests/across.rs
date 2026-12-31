@@ -462,32 +462,270 @@ fn cross_device_move_keeps_setuid_only_where_the_owner_stays() {
             return;
         }
     }
-    // The copy gets the user's own group, so another one can't stay.
-    let own = rustix::process::getegid();
-    let foreign = from.join("foreign");
-    let group = rustix::process::getgroups().unwrap().into_iter().find(|group| *group != own);
-    if let Some(group) = group {
-        write(&foreign, "x");
-        std::os::unix::fs::chown(&foreign, None, Some(group.as_raw())).unwrap();
-        assert!(chmod_special(&foreign, 0o2755));
-        sources.push(foreign.clone());
-    } else {
-        skipped!("no second group for a bit that can't stay");
+    // The copy gets the user's own group first, and then the original's if the user is in it.
+    let Some(group) = second_group() else { return };
+    let (stays, foreign) = (from.join("stays"), from.join("foreign"));
+    for path in [&stays, &foreign] {
+        write(path, "x");
+        give_to(path, group);
+        assert!(chmod_special(path, 0o2755));
     }
+    sources.push(stays);
     let p = run(move_to(&sources, into.to_owned()));
-    assert_eq!([mode(into.join("suid")), mode(into.join("sgid"))], [0o4755, 0o2755]);
-    assert!(!exists(&sources[0]) && !exists(&sources[1]));
-    if group.is_some() {
-        let foreign = foreign.display();
-        let expected = [
-            format!("{foreign}: copied, but the original was kept: the copy lacks some of its metadata"),
-            format!("{foreign}: copied without its setgid bit (Operation not permitted)"),
-        ];
-        assert_eq!(p.errors, expected);
-        assert_eq!((mode(from.join("foreign")), mode(into.join("foreign"))), (0o2755, 0o755));
-    } else {
-        assert_eq!(p.errors, [""; 0]);
+    assert_eq!(p.errors, [""; 0]);
+    assert_eq!(["suid", "sgid", "stays"].map(|name| mode(into.join(name))), [0o4755, 0o2755, 0o2755]);
+    assert_eq!(group_of(into.join("stays")), group);
+    assert!(sources.iter().all(|source| !exists(source)));
+
+    let p = run_on(without_group(group), move_to(std::slice::from_ref(&foreign), into.to_owned()));
+    let shown = foreign.display();
+    let expected = [
+        format!("{shown}: copied, but the original was kept: the copy lacks some of its metadata"),
+        format!("{shown}: copied without its setgid bit (Operation not permitted)"),
+    ];
+    assert_eq!(p.errors, expected);
+    assert_eq!((mode(&foreign), mode(into.join("foreign"))), (0o2755, 0o755));
+}
+
+/// A group that the user is in besides their own, which files can be given to.
+fn second_group() -> Option<u32> {
+    let own = rustix::process::getegid();
+    let group = rustix::process::getgroups().unwrap().into_iter().find(|group| *group != own);
+    if group.is_none() {
+        skipped!("needs a second group that this user is in");
     }
+    group.map(|group| group.as_raw())
+}
+
+fn give_to(path: &Path, group: u32) {
+    std::os::unix::fs::chown(path, None, Some(group)).unwrap();
+}
+
+fn group_of(path: impl AsRef<Path>) -> u32 {
+    path.as_ref().symlink_metadata().unwrap().gid()
+}
+
+fn group_name(group: u32) -> String {
+    crate::entry::owner_group(0, group).1
+}
+
+/// As if the user weren't in this group, like the one of a system file.
+fn without_group(group: u32) -> Host {
+    let real = Host::default().set_group;
+    let set = move |file: BorrowedFd<'_>, wanted: u32| if wanted == group { Err(Errno::PERM) } else { real(file, wanted) };
+    Host { set_group: Box::new(set), ..host(|_, _, _| {}) }
+}
+
+fn without_its_group(source: &Path, copy: &Path, group: u32) -> String {
+    let (was, is) = (group_name(group), group_name(group_of(copy)));
+    let why = "Operation not permitted";
+    format!("{}: copied without its group {was}, so group {is} gets only what others get ({why})", source.display())
+}
+
+/// Files with these names and modes, or folders where the name ends with a slash, that belong to `group`.
+fn fill(folder: &Path, group: u32, modes: &[(&str, u32)]) {
+    for (name, mode) in modes {
+        let path = folder.join(name.trim_end_matches('/'));
+        if !name.ends_with('/') {
+            write(&path, name);
+        }
+        give_to(&path, group);
+        chmod_special(&path, *mode);
+    }
+}
+
+#[test]
+fn copies_keep_their_group_where_the_user_is_in_it() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let (src, beta, team) = (tree.path().join("src"), tree.path().join("beta"), tree.path().join("team"));
+    let modes = [("secret", 0o640), ("shared", 0o664), ("pkg/inner", 0o640), ("pkg/", 0o770)];
+    fill(&src, group, &modes);
+    let p = run(copy(&["secret", "shared", "pkg"].map(|name| src.join(name)), beta.clone()));
+    assert_eq!((p.state, p.errors), (TaskState::Done, vec![]));
+    for (name, expected) in modes {
+        assert_eq!((group_of(beta.join(name)), mode(beta.join(name))), (group, expected), "{name}");
+    }
+    // A folder's setgid bit would give the copy its own group instead.
+    fs::create_dir(&team).unwrap();
+    give_to(&team, group);
+    chmod_special(&team, 0o2775);
+    let mine = src.join("mine");
+    write(&mine, "x");
+    chmod(&mine, 0o640);
+    assert_eq!(run(copy(std::slice::from_ref(&mine), team.clone())).errors, [""; 0]);
+    assert_eq!((group_of(team.join("mine")), mode(team.join("mine"))), (group_of(&mine), 0o640));
+}
+
+#[test]
+fn copies_without_their_group_give_their_new_group_no_more_than_others() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let (src, beta) = (tree.path().join("src"), tree.path().join("beta"));
+    // The last one's setgid bit would hand the new group on.
+    let modes = [
+        ("secret", 0o640),
+        ("shared", 0o664),
+        ("public", 0o644),
+        ("shunned", 0o604),
+        ("pkg/inner", 0o644),
+        ("pkg/", 0o770),
+        ("tools/inner", 0o644),
+        ("tools/", 0o2755),
+    ];
+    fill(&src, group, &modes);
+    write(src.join("mine"), "x");
+    chmod(src.join("mine"), 0o640);
+    let sources = ["secret", "shared", "public", "shunned", "pkg", "tools", "mine"].map(|name| src.join(name));
+    let p = run_on(without_group(group), copy(&sources, beta.clone()));
+    let lost = ["secret", "shared", "pkg"].map(|name| without_its_group(&src.join(name), &beta.join(name), group));
+    assert_eq!((p.state, p.errors, p.created.len()), (TaskState::Failed, lost.to_vec(), 7));
+    let copied = [0o600, 0o644, 0o644, 0o604, 0o644, 0o700, 0o644, 0o755];
+    for ((name, _), expected) in modes.into_iter().zip(copied) {
+        assert_ne!(group_of(beta.join(name)), group);
+        assert_eq!(mode(beta.join(name)), expected, "{name}");
+    }
+    assert_eq!((group_of(beta.join("mine")), mode(beta.join("mine"))), (group_of(src.join("mine")), 0o640));
+}
+
+#[test]
+fn cross_device_move_keeps_the_original_where_its_group_cannot_stay() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let (from, into) = (tree.path().join("from"), other.path());
+    fill(&from, group, &[("secret", 0o640), ("public", 0o644), ("pkg/inner", 0o644), ("pkg/", 0o770)]);
+    let sources = ["secret", "public", "pkg"].map(|name| from.join(name));
+    let p = run_on(without_group(group), move_to(&sources, into.to_owned()));
+    let kept = "copied, but the original was kept: the copy lacks some of its metadata";
+    let expected = ["secret", "pkg"].map(|name| {
+        let (source, copy) = (from.join(name), into.join(name));
+        [format!("{}: {kept}", source.display()), without_its_group(&source, &copy, group)]
+    });
+    assert_eq!(p.errors, expected.concat());
+    assert_eq!(p.moved, [(from.join("public"), into.join("public"))]);
+    assert_eq!((mode(from.join("secret")), group_of(from.join("secret"))), (0o640, group));
+    assert_eq!([mode(into.join("secret")), mode(into.join("public")), mode(into.join("pkg"))], [0o600, 0o644, 0o700]);
+    assert!(exists(from.join("pkg/inner")) && !exists(from.join("public")));
+
+    // A group that the user is in stays, so nothing is lost. The bit goes with it, for the folder too.
+    let stays = tree.path().join("stays");
+    fill(&stays, group, &[("file", 0o640), ("tools/inner", 0o644)]);
+    give_to(&stays.join("tools"), group);
+    let special = chmod_special(stays.join("tools"), 0o2755);
+    let sources = ["file", "tools"].map(|name| stays.join(name));
+    let p = run(move_to(&sources, into.to_owned()));
+    assert_eq!((&p.errors, names(&stays)), (&vec![], vec![]));
+    assert_eq!((group_of(into.join("file")), mode(into.join("file"))), (group, 0o640));
+    assert_eq!((group_of(into.join("tools")), mode(into.join("tools"))), (group, if special { 0o2755 } else { 0o755 }));
+
+    // Undo knows both again, though they changed hands on the way.
+    let stamps = p.moved.iter().map(|(_, to)| crate::undo::FileStamp::of(to).unwrap()).collect();
+    let moves = p.moved.into_iter().map(|(from, to)| (to, from)).collect();
+    let back = Task::start_recorded(host(|_, _, _| {}), Job::Restore { moves }, Some(stamps), || {}).wait(LIMIT).unwrap();
+    assert_eq!((back.errors, group_of(stays.join("file"))), (vec![], group));
+}
+
+/// Where a folder's setgid bit can't stay, neither may the folder that has it.
+#[test]
+fn cross_device_move_keeps_a_setgid_folder_whose_group_cannot_stay() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let tools = tree.path().join("from/tools");
+    fill(&tree.path().join("from"), group, &[("tools/inner", 0o644)]);
+    give_to(&tools, group);
+    if !chmod_special(&tools, 0o2755) {
+        return;
+    }
+    let p = run_on(without_group(group), move_to(std::slice::from_ref(&tools), other.path().to_owned()));
+    let kept = "copied, but the original was kept: the copy lacks some of its metadata";
+    let lost = "copied without its setgid bit (Operation not permitted)";
+    assert_eq!(p.errors, [kept, lost].map(|why| format!("{}: {why}", tools.display())));
+    assert_eq!((mode(&tools), mode(other.path().join("tools"))), (0o2755, 0o755));
+    assert!(exists(tools.join("inner")));
+}
+
+/// What the group and the users named in the list may really do.
+fn list_rights(list: &[u8]) -> [u16; 5] {
+    let at = |i: usize| u16::from_le_bytes([list[4 + 8 * i + 2], list[4 + 8 * i + 3]]);
+    std::array::from_fn(at)
+}
+
+/// The list's mask shows as the group's bits, and the list is there before the final mode is.
+#[test]
+fn a_list_never_lets_the_new_group_in() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let (src, beta) = (tree.path().join("src"), tree.path().join("beta"));
+    let me = rustix::process::getuid().as_raw();
+    write(src.join("listed"), "x");
+    write(src.join("folder/inner"), "x");
+    for (name, rights) in [("listed", [6, 6, 4, 6, 0]), ("folder", [7, 7, 5, 7, 1])] {
+        give_to(&src.join(name), group);
+        if !give(&src.join(name), ACCESS, &access_list(me, rights)) {
+            return;
+        }
+    }
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let set = {
+        let (real, seen) = (Host::default().set_attribute, Arc::clone(&seen));
+        move |file: BorrowedFd<'_>, name: &[u8], value: &[u8]| {
+            real(file, name, value)?;
+            seen.lock().unwrap().push(Stat::of(file)?.mode.bits() & 0o777);
+            Ok(())
+        }
+    };
+    let host = Host { set_attribute: Box::new(set), ..without_group(group) };
+    let sources = ["listed", "folder"].map(|name| src.join(name));
+    let p = run_on(host, copy(&sources, beta.clone()));
+    let lost = ["listed", "folder"].map(|name| without_its_group(&src.join(name), &beta.join(name), group));
+    assert_eq!(p.errors, lost);
+    // Not for a moment more than others get.
+    assert_eq!(*seen.lock().unwrap(), [0o600, 0o711]);
+    assert_eq!([mode(beta.join("listed")), mode(beta.join("folder"))], [0o600, 0o711]);
+    // As changing the mode does: the mask is what is left, and the entries below it stay.
+    let list = |name: &str| list_rights(&attribute(&beta.join(name), ACCESS).unwrap());
+    assert_eq!([list("listed"), list("folder")], [[6, 6, 4, 0, 0], [7, 7, 5, 1, 1]]);
+
+    // To the byte what setting the whole list and then the mode gives, as the Qt build does it.
+    for (name, narrow) in [("listed", 0o600), ("folder", 0o711)] {
+        chmod(src.join(name), narrow);
+        assert_eq!(attribute(&beta.join(name), ACCESS), attribute(&src.join(name), ACCESS), "{name}");
+    }
+    chmod(src.join("listed"), 0o660);
+    chmod(src.join("folder"), 0o771);
+
+    // With its group, a copy keeps the list as it is.
+    let kept = tree.path().join("kept");
+    fs::create_dir(&kept).unwrap();
+    assert_eq!(run(copy(&sources, kept.clone())).errors, [""; 0]);
+    assert_eq!(attribute(&kept.join("listed"), ACCESS), attribute(&src.join("listed"), ACCESS));
+    assert_eq!((mode(kept.join("listed")), group_of(kept.join("listed"))), (0o660, group));
+}
+
+/// Without any stand-in: in a process that has only the user's own group, the kernel says no.
+#[test]
+fn a_group_that_is_really_out_of_reach() {
+    if let Some(root) = child_root() {
+        let p = run(copy(&[root.join("secret")], root.join("beta")));
+        let copy = root.join("beta/secret");
+        assert_eq!(p.errors.len(), 1);
+        assert!(
+            p.errors[0].contains(": copied without its group ") && p.errors[0].contains(" gets only what others get ("),
+            "{:?}",
+            p.errors
+        );
+        return assert_eq!(mode(copy), 0o600);
+    }
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let (secret, bare) = (tree.path().join("secret"), tree.path().join("bare"));
+    write(&secret, "x");
+    give_to(&secret, group);
+    chmod(&secret, 0o640);
+    fs::create_dir(&bare).unwrap();
+    with_mounts("across::a_group_that_is_really_out_of_reach", tree.path(), &[(Mount::Bare, &bare)]);
 }
 
 #[test]

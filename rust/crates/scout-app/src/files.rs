@@ -613,13 +613,15 @@ impl Scout {
             self.undo_stack.record_renames(done);
         }
         if let Some(first) = problems.first() {
-            // These stay on screen until dismissed. The card has room for the last few, and the log for all.
+            // These stay on screen until dismissed. The card has room for the first few, and the log for all.
             let stranded: Vec<&str> =
                 problems[1..].iter().map(String::as_str).filter(|problem| problem.starts_with(RECOVERY_NEEDED)).collect();
             if !stranded.is_empty() {
                 stranded.iter().for_each(|problem| logging::error(problem));
                 let meta = count(stranded.len(), "file");
-                self.show_failure(&format!("rename failed: {first}"), &meta, stranded.join("\n").as_bytes(), tx);
+                let all = if stranded.len() == 1 { "" } else { "all " };
+                let cut = logging::path().map(|_| format!("{meta}, {all}listed in scout.log"));
+                self.show_failed(&format!("rename failed: {first}"), &meta, cut, &stranded, tx);
             }
             let more = if problems.len() > 1 { format!(" (+{} more)", problems.len() - 1) } else { String::new() };
             self.error(format!("{first}{more}"), tx);

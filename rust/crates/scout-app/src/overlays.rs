@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::{ScrollPos, Tx, WakeKey};
 use scout_core::fileops::{Task, TaskId, TaskState};
 use scout_core::keymap::{self, SheetGroup};
-use scout_core::launcher::readable_tail;
+use scout_core::launcher::{readable_start, readable_tail};
 
 use crate::prompt::Act;
 use crate::ui::{card, keysheet};
@@ -109,6 +109,15 @@ pub struct Failure {
     pub title: String,
     pub meta: String,
     pub lines: Vec<String>,
+    /// For a list, which is read from its start. The end of a program's output says what went wrong.
+    pub list: Option<List>,
+}
+
+pub struct List {
+    /// Shown instead of the card's `meta` while some of the list doesn't show, if there is anything to say.
+    pub meta_if_cut: Option<String>,
+    /// Some of it is left out or shortened, however large the card is.
+    pub cut: bool,
 }
 
 /// The key map sheet's contents, as the bindings were when it opened.
@@ -213,7 +222,16 @@ impl Scout {
     /// program printed; its last lines are shown.
     pub fn show_failure(&mut self, title: &str, meta: &str, output: &[u8], tx: &mut Tx) {
         tx.instant();
-        self.overlays.failure = Some(Failure { title: title.into(), meta: meta.into(), lines: readable_tail(output) });
+        self.overlays.failure =
+            Some(Failure { title: title.into(), meta: meta.into(), lines: readable_tail(output), list: None });
+    }
+
+    /// The same for a list, whose first lines are shown. While some of it isn't, `meta_if_cut` takes the place of `meta`.
+    pub fn show_failed(&mut self, title: &str, meta: &str, meta_if_cut: Option<String>, list: &[&str], tx: &mut Tx) {
+        tx.instant();
+        let (lines, cut) = readable_start(list);
+        let list = Some(List { meta_if_cut, cut });
+        self.overlays.failure = Some(Failure { title: title.into(), meta: meta.into(), lines, list });
     }
 
     /// Call when a task started, got further or ended, as often as you like. False: this redraws by itself.
