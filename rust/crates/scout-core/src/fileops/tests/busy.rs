@@ -1,7 +1,23 @@
 //! Renames and new entries beside tasks, which they must keep away from.
 
 use super::other_jobs::{Setup, during, hidden_copy};
+use super::queue::Claims;
 use super::*;
+
+/// A host whose tasks can't look up their paths until the gate opens. Tells when one tries.
+fn stalled(gate: &Gate) -> (Host, std::sync::mpsc::Receiver<()>) {
+    let (wait, (sender, looking)) = (gate.wait(), std::sync::mpsc::channel());
+    let look_up = move |job: &Job| {
+        let _ = sender.send(());
+        wait();
+        Claims::of(job)
+    };
+    (Host { look_up: Box::new(look_up), ..host(|_, _, _| {}) }, looking)
+}
+
+fn is_in_the_way(path: &Path) -> bool {
+    busy_with(path) == Some(Busy::InUse)
+}
 
 fn renames(from: &Path, to: &Path) -> bool {
     busy_rename(&[(from.to_owned(), to.to_owned())]).is_some()
@@ -42,20 +58,20 @@ fn what_a_task_works_on_is_busy_until_it_ends() {
     let (gate, [first, second]) = fill_the_queue(base);
     // The file, the folder it goes to, and the name it is going to have.
     for name in ["file2.txt", "beta", "beta/file2.txt", "beta/file2.txt/x", ""] {
-        assert!(is_busy(&path(name)), "{name}");
+        assert!(is_in_the_way(&path(name)), "{name}");
     }
     assert!(renames(&path("beta"), &path("b")) && renames(&path("notes.md"), &path("beta/file2.txt")));
     // Their neighbors are free.
     for name in ["notes.md", "beta/other", "file2.txt2", "alpha"] {
-        assert!(!is_busy(&path(name)), "{name}");
+        assert!(!is_in_the_way(&path(name)), "{name}");
     }
     let pairs = [("notes.md", "n"), ("alpha", "a"), ("file10.txt", "ten"), ("beta", "b")].map(|(a, b)| (path(a), path(b)));
-    assert_eq!(busy_rename(&pairs), Some(&pairs[2]));
+    assert_eq!(busy_rename(&pairs), Some((pairs[2].0.as_path(), Busy::InUse)));
     assert_eq!(busy_rename(&pairs[..2]), None);
     gate.open();
     // Whoever hears of the end finds it out of the way.
     assert_eq!(first.wait(LIMIT).unwrap().state, TaskState::Done);
-    assert!(!is_busy(&path("file2.txt")));
+    assert!(!is_in_the_way(&path("file2.txt")));
     assert_eq!(second.wait(LIMIT).unwrap().state, TaskState::Done);
     assert_eq!(busy_rename(&pairs), None);
 }
@@ -68,21 +84,21 @@ fn renames_see_through_symlinks_of_waiting_tasks() {
     symlink(base.join("alpha"), base.join("link")).unwrap();
     let (gate, tasks) = fill_the_queue(base);
     let remove = Task::start_on(host(|_, _, _| {}), Job::Delete { sources: vec![base.join("link/inner")] }, || {});
-    // By the name it was given, right away.
-    assert!(is_busy(&base.join("link/inner")));
-    soon("it looks up what the link leads to", || is_busy(&base.join("alpha/inner/new.txt")));
-    assert!(is_busy(&base.join("alpha/inner")));
-    assert!(!is_busy(&base.join("alpha/one.md")));
+    // Even before it has looked up where the link leads.
+    assert!(busy_with(&base.join("alpha/inner/new.txt")).is_some());
+    assert!(busy_with(&base.join("alpha/inner")).is_some() && is_in_the_way(&base.join("link/inner")));
+    soon("it has looked", || busy_with(&base.join("alpha/one.md")).is_none());
+    assert!(is_in_the_way(&base.join("alpha/inner")));
     // Cancelled while it waits, it is out of the way at once.
     remove.cancel();
-    assert!(!is_busy(&base.join("alpha/inner")));
+    assert!(!is_in_the_way(&base.join("alpha/inner")));
     assert_eq!(remove.wait(LIMIT).unwrap().state, TaskState::Cancelled);
 
     // The other way around: the rename goes through the link.
     let remove = Task::start_on(host(|_, _, _| {}), Job::Delete { sources: vec![base.join("alpha/inner")] }, || {});
     assert!(renames(&base.join("link/inner"), &base.join("link/other")));
     assert!(renames(&base.join("link/one.md"), &base.join("link/inner/one.md")));
-    assert!(!renames(&base.join("link/one.md"), &base.join("link/two.md")));
+    soon("it has looked", || !renames(&base.join("link/one.md"), &base.join("link/two.md")));
     remove.cancel();
     gate.open();
     tasks.iter().for_each(|task| assert_eq!(task.wait(LIMIT).unwrap().state, TaskState::Done));
@@ -100,12 +116,146 @@ fn an_unfinished_copy_is_busy_under_its_hidden_name() {
         during(Step::Copy, s.y(), 6, move || {
             let hidden = hidden_copy(&sub);
             let by_link = link.join(hidden.file_name().unwrap());
-            let busy = [&hidden, &hidden.join("new"), &by_link, &sub.join("Y"), &sub].map(|path| is_busy(path));
-            let free = [sub.join("Z"), sub.join(".Z.scout-partial-0123abcd")].map(|path| !is_busy(&path));
+            let busy = [&hidden, &hidden.join("new"), &by_link, &sub.join("Y"), &sub].map(|path| is_in_the_way(path));
+            let free = [sub.join("Z"), sub.join(".Z.scout-partial-0123abcd")].map(|path| !is_in_the_way(&path));
             seen.lock().unwrap().extend([&busy[..], &free[..]].concat());
         })
     };
     let p = run_with(s.job(), step);
     assert_eq!(*seen.lock().unwrap(), [true; 7]);
     s.assert_moved(&p);
+}
+
+#[test]
+fn renames_wait_for_tasks_to_look_up_their_paths() {
+    let _alone = hold_up_the_queue();
+    let tree = tree();
+    let base = tree.path();
+    let path = |name: &str| base.join(name);
+    symlink(path("alpha"), path("link")).unwrap();
+    let gate = Gate::closed();
+    let (host, looking) = stalled(&gate);
+    // It hasn't seen that the link leads to alpha.
+    let copying = Task::start_on(host, copy(&[path("file2.txt")], path("link/inner")), || {});
+    looking.recv_timeout(LIMIT).unwrap();
+    let start = std::time::Instant::now();
+    // Where the copy goes, and anywhere else, as the paths could lead anywhere.
+    for name in ["alpha/inner", "beta/new.txt"] {
+        assert_eq!(busy_with(&path(name)), Some(Busy::Starting), "{name}");
+    }
+    // Many at once cost no more than one.
+    let many: Vec<_> = (0..500).map(|i| (path(&format!("beta/{i}")), path(&format!("beta/new{i}")))).collect();
+    assert_eq!(busy_rename(&many), Some((many[0].0.as_path(), Busy::Starting)));
+    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    gate.open();
+    assert_eq!(copying.wait(LIMIT).unwrap().state, TaskState::Done);
+    assert_eq!((read(path("alpha/inner/file2.txt")), busy_with(&path("alpha/inner"))), ("two\n".into(), None));
+
+    // One that is cancelled before it ran never will, even if it is stuck.
+    let gate = Gate::closed();
+    let (host, looking) = stalled(&gate);
+    let stuck = Task::start_on(host, Job::Delete { sources: vec![path("notes.md")] }, || {});
+    looking.recv_timeout(LIMIT).unwrap();
+    assert_eq!(busy_with(&path("beta/new.txt")), Some(Busy::Starting));
+    stuck.cancel();
+    assert_eq!((busy_with(&path("beta/new.txt")), busy_with(&path("notes.md"))), (None, None));
+    gate.open();
+    assert_eq!(stuck.wait(LIMIT).unwrap().state, TaskState::Cancelled);
+    assert!(exists(path("notes.md")));
+}
+
+#[test]
+fn busy_checks_look_again_when_a_task_ends() {
+    let _alone = hold_up_the_queue();
+    let tree = tree();
+    let base = tree.path();
+    let beta = base.join("beta");
+    write(beta.join("keep.txt"), "keep");
+    let (deleting, linking) = (Gate::closed(), Gate::closed());
+    let (sender, started) = std::sync::mpsc::channel();
+    let step = {
+        let wait = deleting.wait();
+        move |step: Step, _: &Path, _: &Cancel| {
+            if step == Step::Remove {
+                let _ = sender.send(());
+                wait();
+            }
+        }
+    };
+    let delete = Task::start_on(host(step), Job::Delete { sources: vec![beta.clone()] }, || {});
+    started.recv_timeout(LIMIT).unwrap();
+    // Makes alpha/inner/beta, a symlink to the folder being deleted. It hasn't seen that this is where the link leads.
+    symlink(base.join("alpha"), base.join("link")).unwrap();
+    let (host, looking) = stalled(&linking);
+    let link = Task::start_on(host, Job::Link { sources: vec![beta.clone()], into: base.join("link/inner") }, || {});
+    looking.recv_timeout(LIMIT).unwrap();
+    let through = base.join("alpha/inner/beta/new.txt");
+    let busy = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(50));
+            linking.open();
+        });
+        busy_with(&through)
+    });
+    assert!(busy.is_some());
+    assert_eq!(link.wait(LIMIT).unwrap().state, TaskState::Done);
+    assert_eq!(busy_with(&through), Some(Busy::InUse));
+    deleting.open();
+    assert_eq!(delete.wait(LIMIT).unwrap().state, TaskState::Done);
+    assert!(!exists(&beta));
+}
+
+/// It has a name that its task didn't claim, and its original isn't gone yet.
+#[test]
+fn a_numbered_copy_is_busy_until_its_original_is_gone() {
+    let Some(s) = Setup::new() else { return };
+    let sub = s.a().join("sub");
+    write(sub.join("Y"), "taken");
+    let seen = Arc::new(Mutex::new(None));
+    let step = {
+        let (sub, seen) = (sub.clone(), Arc::clone(&seen));
+        during(Step::Remove, s.y(), 1, move || {
+            let paths = ["Y (2)", "Y (2)/new", "Y (3)"].map(|name| busy_with(&sub.join(name)));
+            *seen.lock().unwrap() = Some(paths);
+        })
+    };
+    let p = run_with(s.job(), step);
+    assert_eq!((p.state, p.created), (TaskState::Done, vec![sub.join("Y (2)")]));
+    assert_eq!(*seen.lock().unwrap(), Some([Some(Busy::InUse), Some(Busy::InUse), None]));
+    assert_eq!(busy_with(&sub.join("Y (2)")), None);
+}
+
+/// Swapping one would send the rest of the task's files elsewhere.
+#[test]
+fn every_link_on_the_way_is_busy() {
+    let _alone = hold_up_the_queue();
+    let tree = tree();
+    let path = |name: &str| tree.path().join(name);
+    fs::create_dir_all(path("real/target")).unwrap();
+    symlink("./middle", path("first")).unwrap();
+    symlink(path("a/b"), path("middle")).unwrap();
+    symlink("real", path("a")).unwrap();
+    symlink("target", path("real/b")).unwrap();
+    symlink("real", path("beside")).unwrap();
+    let gate = Gate::closed();
+    let (sender, copying) = std::sync::mpsc::channel();
+    let wait = gate.wait();
+    let step = move |step: Step, _: &Path, _: &Cancel| {
+        if step == Step::Copy {
+            let _ = sender.send(());
+            wait();
+        }
+    };
+    let sources = ["file2.txt", "file10.txt"].map(path);
+    let task = Task::start_on(host(step), copy(&sources, path("first")), || {});
+    copying.recv_timeout(LIMIT).unwrap();
+    for name in ["first", "middle", "a", "real", "real/b", "a/b", "real/target"] {
+        assert_eq!(busy_with(&path(name)), Some(Busy::InUse), "{name}");
+    }
+    for name in ["beside", "real/target/other", "real/other", "alpha", "notes.md"] {
+        assert_eq!(busy_with(&path(name)), None, "{name}");
+    }
+    gate.open();
+    assert_eq!(task.wait(LIMIT).unwrap().state, TaskState::Done);
+    assert_eq!(names(path("real/target")), ["file10.txt", "file2.txt"]);
 }

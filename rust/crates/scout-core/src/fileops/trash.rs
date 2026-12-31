@@ -238,6 +238,10 @@ impl Trash {
 
     /// The info file comes first, and claims the name.
     fn try_name(&self, run: &Run<'_>, place: &Place, name: &OsStr, text: &str) -> Result<PathBuf> {
+        // Or a crash right here would leave an info file for somebody else's entry.
+        if Stat::at(&self.files, name).is_ok() {
+            return Err(Errno::EXIST);
+        }
         let info = info_name(name);
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
         let file = openat(&self.info, &info, flags, Mode::RUSR | Mode::WUSR)?;

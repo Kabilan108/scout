@@ -92,7 +92,8 @@ impl Visitor for Remover<'_> {
         }
         let mut id = 0;
         if let Which::Copied(copied) = self.which {
-            let Some(found) = copied.unchanged(self.levels.last().copied().unwrap_or(0), name, &stat) else {
+            let above = self.levels.last().copied().unwrap_or(0);
+            let Some(found) = copied.unchanged(self.run, parent, above, name, &stat) else {
                 self.run.error(path, "changed during the move, so it was left in place");
                 return Visit::Done(Outcome::Failed);
             };

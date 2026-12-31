@@ -13,6 +13,7 @@ mod faults;
 mod other_jobs;
 mod random;
 mod trashing;
+mod undoing;
 
 use std::fs;
 use std::os::fd::{AsFd, OwnedFd};
@@ -124,7 +125,15 @@ fn run_on(host: Host, job: Job) -> Progress {
 /// Runs a job here and now, whatever others are running. `changed` gets the progress at each change.
 fn run_unqueued(host: Host, job: Job, changed: impl Fn(&Progress)) -> Progress {
     let (cancel, progress) = (Cancel::default(), Mutex::new(Progress::default()));
-    let shared = Shared { id: TaskId(0), stamps: vec![None; job.sources().len()], job, cancel, progress, ended: Condvar::new() };
+    let shared = Shared {
+        id: TaskId(0),
+        stamps: vec![None; job.sources().len()],
+        recorded: None,
+        job,
+        cancel,
+        progress,
+        ended: Condvar::new(),
+    };
     Run::new(&shared, host, &|| changed(&shared.progress().clone())).job(&shared.job);
     shared.end(None);
     shared.progress().clone()
@@ -534,20 +543,50 @@ fn links_point_at_the_source() {
     assert_eq!(fs::read_link(base.join("beta/notes (2).md")).unwrap(), base.join("notes.md"));
     let nameless = run(Job::Link { sources: vec!["/".into()], into: base.join("beta") });
     assert_eq!((nameless.created, nameless.errors), (vec![], vec!["/: Invalid argument".to_owned()]));
-    let failed = run(Job::Link { sources: vec![base.join("notes.md")], into: base.join("missing") });
-    assert_eq!(failed.errors, [format!("{}: No such file or directory", base.join("notes.md").display())]);
+}
+
+/// The sources are there. It is the folder that isn't.
+#[test]
+fn a_missing_destination_is_named() {
+    let tree = tree();
+    let base = tree.path();
+    let before = names(base);
+    symlink("nowhere", base.join("dangling")).unwrap();
+    for into in ["missing", "missing/", "notes.md", "dangling"].map(|name| base.join(name)) {
+        let sources = vec![base.join("file2.txt"), base.join("gone")];
+        let shown = into.components().collect::<PathBuf>();
+        let expected = sources.iter().map(|source| format!("{}: no such folder: {}", source.display(), shown.display()));
+        let expected: Vec<_> = expected.collect();
+        for job in [copy(&sources, into.clone()), move_to(&sources, into.clone()), Job::Link { sources: sources.clone(), into }] {
+            let p = run(job);
+            assert_eq!((p.errors, p.created), (expected.clone(), vec![]));
+        }
+    }
+    fs::remove_file(base.join("dangling")).unwrap();
+    assert_eq!(names(base), before);
 }
 
 /// The hidden name a copy has until it is done would mean nothing to anybody.
 #[test]
 fn errors_name_files_as_the_user_knows_them() {
     let root = tempfile::tempdir().unwrap();
-    let (source, gone) = (root.path().join("a.txt"), root.path().join("gone"));
+    let (source, target) = (root.path().join("a.txt"), root.path().join("target"));
     fs::write(&source, "a").unwrap();
     symlink("a.txt", root.path().join("link")).unwrap();
     for name in ["a.txt", "link"] {
-        let failed = run(Job::Copy { sources: vec![root.path().join(name)], into: gone.clone() });
-        assert_eq!(failed.errors, [format!("{}: No such file or directory", gone.join(name).display())]);
+        fs::create_dir(&target).unwrap();
+        // It goes away when the copy is about to be made.
+        let step = {
+            let target = target.clone();
+            move |step: Step, _: &Path, _: &Cancel| {
+                if step == Step::Copy {
+                    fs::remove_dir(&target).unwrap();
+                }
+            }
+        };
+        let error = "No such file or directory";
+        let failed = run_with(Job::Copy { sources: vec![root.path().join(name)], into: target.clone() }, step);
+        assert_eq!(failed.errors, [format!("{}: {error}", target.join(name).display())]);
     }
     let staged = |name: &str| staging::final_path(Path::new(name)).display().to_string();
     assert_eq!(staged("/x/.a.tar.gz.scout-partial-0123abcd/in/b"), "/x/a.tar.gz/in/b");
@@ -783,6 +822,50 @@ fn renames_are_checked_before_anything_changes() {
     refused(&[(notes.clone(), base.join("x/"))], &format!("{}/ is not a usable path", base.join("x").display()));
     let colon = [pair("notes.md", ":bar")];
     assert_eq!(rename_all(&colon), (colon.to_vec(), vec![]));
+}
+
+#[test]
+fn a_way_has_one_spelling() {
+    let tree = tree();
+    let base = tree.path().canonicalize().unwrap();
+    symlink("./alpha/./inner/../inner", base.join("link")).unwrap();
+    let way = sys::way_to(&base.join("./link"));
+    // As text: paths with and without a "." are equal.
+    assert_eq!(way.real.as_os_str(), base.join("alpha/inner").as_os_str());
+    let passed: Vec<_> =
+        way.passed.iter().map(|(path, _)| path.as_os_str()).filter(|path| path.len() > base.as_os_str().len()).collect();
+    assert_eq!(passed, [base.join("link"), base.join("alpha"), base.join("alpha/inner"), base.join("alpha/inner")]);
+}
+
+/// There a rename changes the only time that tells one file from the next.
+#[test]
+fn renames_in_a_circle_work_without_birth_times() {
+    if let Some(root) = faults::child_root() {
+        let bare = root.join("bare");
+        let names = ["a", "b", "c"].map(|name| bare.join(name));
+        names.iter().for_each(|path| write(path, &base_name(path)));
+        assert!(names[0].metadata().unwrap().created().is_err(), "it has birth times");
+        let circle: Vec<_> = (0..3).map(|i| (names[i].clone(), names[(i + 1) % 3].clone())).collect();
+        let stamps = check_renames(&circle).unwrap();
+        // Slowly enough for the clock to go on between two of them.
+        let mut slowly = faulty(|_, _| {
+            random::let_a_tick_pass();
+            None
+        });
+        assert_eq!(rename_with(&mut slowly, &circle, Some(&stamps)), (circle.clone(), vec![]));
+        assert_eq!(names.each_ref().map(read), ["c", "a", "b"].map(String::from));
+        // And back again after a failure.
+        let mut failing = faulty(|from, _| {
+            random::let_a_tick_pass();
+            (is_hidden(from) && read(from) == "c").then_some(Errno::ACCESS)
+        });
+        let done = rename_with(&mut failing, &circle, None).0;
+        return assert_eq!(done.len(), 1, "only the hidden one is stuck");
+    }
+    let tree = tree();
+    let bare = tree.path().join("bare");
+    fs::create_dir(&bare).unwrap();
+    faults::with_mounts("renames_in_a_circle_work_without_birth_times", tree.path(), &[(faults::Mount::Bare, &bare)]);
 }
 
 /// By the path alone, `mnt` has nothing to do with alpha.

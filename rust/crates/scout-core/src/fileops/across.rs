@@ -12,7 +12,7 @@ use rustix::io::Result;
 use super::copy::{Staged, measure, stage};
 use super::remove::{Which, remove};
 use super::rename::remove_empty;
-use super::run::Run;
+use super::run::{LEFT_ALONE, Run};
 use super::sys::Place;
 use crate::os_message;
 
@@ -77,6 +77,12 @@ impl Run<'_> {
         self.update(|p| p.total_bytes += bytes);
         let name = next.exact.as_ref().unwrap_or(&next.from.name);
         let Some(staged) = stage(self, &next.from, &next.into, name, true) else { return remove_empty(&next.parents) };
+        // Swapped between the last look at it and now. Then this is a copy of something else.
+        if self.recorded.get().is_some_and(|recorded| staged.copied.top_stamp(&next.from) != Some(recorded)) {
+            self.error(&next.source, LEFT_ALONE);
+            staged.discard(self);
+            return remove_empty(&next.parents);
+        }
         let mut waiting = self.waiting.borrow_mut();
         waiting.since.get_or_insert_with(Instant::now);
         waiting.moves.push((next, staged));
@@ -118,20 +124,23 @@ impl Run<'_> {
         // From here on, cancelling would only leave some files in both places.
         let written = self.sync_all(placed.iter().map(|(_, staged, _)| staged));
         for (m, staged, to) in placed {
-            if let Err(error) = written {
-                self.update(|p| p.created.push(to));
-                let reason = format!("the copy could not be written to the disk: {}", os_message(&error.into()));
-                self.failed(&m, &format!("copied, but the original was kept: {reason}"));
-                continue;
-            }
-            if !staged.is_at(&to) {
-                self.failed(&m, "copied, but the original was kept: the copy was moved or deleted meanwhile");
-                continue;
-            }
+            let kept = if let Err(error) = written {
+                Some(format!("the copy could not be written to the disk: {}", os_message(&error.into())))
+            } else if !staged.is_at(&to) {
+                Some("the copy was moved or deleted meanwhile".into())
+            } else if !staged.copied.top_unchanged(self, &m.from) {
+                Some("it changed during the move".into())
             // Removing the original would lose for good what the copy couldn't keep.
-            if !staged.lost.is_empty() {
-                self.update(|p| p.created.push(to));
-                self.failed(&m, "copied, but the original was kept: the copy lacks some of its metadata");
+            } else if !staged.lost.is_empty() {
+                Some("the copy lacks some of its metadata".into())
+            } else {
+                None
+            };
+            if let Some(why) = kept {
+                if staged.is_at(&to) {
+                    self.update(|p| p.created.push(to));
+                }
+                self.failed(&m, &format!("copied, but the original was kept: {why}"));
                 self.report_lost(&staged);
                 continue;
             }

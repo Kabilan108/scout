@@ -4,11 +4,15 @@
 #include "fileops.h"
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QThread>
 
+#include <algorithm>
 #include <thread>
+#include <unistd.h>
 
 namespace {
 
@@ -49,6 +53,14 @@ QJsonObject runTask(Task &task, const QJsonValue &cancelAt) {
             {"moved", json(p.moved)}};
 }
 
+// The folders above `path` that don't exist, the deepest first.
+QStringList missingFolders(const QString &path) {
+    QStringList missing;
+    for (QString folder = QFileInfo(path).path(); !QFileInfo(folder).exists() && !QFileInfo(folder).isSymLink(); folder = QFileInfo(folder).path())
+        missing << folder;
+    return missing;
+}
+
 QJsonObject apply(const QJsonObject &operation) {
     static const QHash<QString, Task::Kind> kinds = {{"copy", Task::Copy},   {"move", Task::Move},     {"link", Task::Link},
                                                      {"trash", Task::Trash}, {"delete", Task::Delete}, {"restore", Task::Restore}};
@@ -66,14 +78,24 @@ QJsonObject apply(const QJsonObject &operation) {
         std::exit(2);
     }
     if (op == QLatin1String("restore")) {
-        QStringList from, to;
+        QStringList from, to, missing;
         for (const auto &[a, b] : pairs(operation["moves"])) {
             from << a;
             to << b;
+            missing << missingFolders(b);
         }
         Task task(Task::Restore, from, {});
         task.setDestinations(to);
-        return runTask(task, QJsonValue::Undefined);
+        const QJsonObject outcome = runTask(task, QJsonValue::Undefined);
+        // Scout leaves the folders it made for what it then couldn't restore, and the Rust version doesn't; see
+        // rust/differences.md. Left alone, the operations after this one would find different files. rmdir only takes
+        // empty ones.
+        std::sort(missing.begin(), missing.end(), [](const QString &a, const QString &b) { return a.size() > b.size(); });
+        const QStringList restored = strings(outcome["created"]);
+        for (const QString &folder : std::as_const(missing))
+            if (!restored.contains(folder))
+                rmdir(QFile::encodeName(folder).constData());
+        return outcome;
     }
     Task task(kinds[op], strings(operation["sources"]), operation["into"].toString());
     return runTask(task, operation["cancel_at_bytes"]);

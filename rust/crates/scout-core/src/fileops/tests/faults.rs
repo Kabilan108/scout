@@ -98,9 +98,25 @@ fn a_file_edited_while_it_is_copied_stays() {
         })
     };
     let p = run_with(move_to(std::slice::from_ref(&log), tree.path().join("beta")), step);
-    assert_eq!(p.errors[0], format!("{}: {LEFT}", log.display()));
+    assert_eq!(p.errors, [format!("{}: copied, but the original was kept: it changed during the move", log.display())]);
     assert_eq!(read(&log), "one\ntwo\n");
     assert_eq!(read(tree.path().join("beta/log")), "one\ntwo\n");
+}
+
+/// Nothing is made for it, not even for a moment.
+#[test]
+fn an_unreadable_folder_leaves_the_destination_untouched() {
+    if is_root() {
+        return;
+    }
+    let tree = tree();
+    let (alpha, beta) = (tree.path().join("alpha"), tree.path().join("beta"));
+    let before = times(&beta);
+    chmod(&alpha, 0);
+    let p = run(copy(std::slice::from_ref(&alpha), beta.clone()));
+    chmod(&alpha, 0o755);
+    assert_eq!(p.errors, [format!("{}: Permission denied", alpha.display())]);
+    assert_eq!(times(&beta)[1], before[1]);
 }
 
 #[test]

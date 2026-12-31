@@ -583,3 +583,145 @@ fn below_a_mount(base: &Path) {
     assert_eq!(read(two.join("deep/mnt/folder/keep")), "keep");
     assert_eq!(names(two.join("deep")), ["mnt"]);
 }
+
+const CHANGED: &str = "copied, but the original was kept: it changed during the move";
+
+/// Runs `change` once the copy is made, and before the original goes.
+fn changing(change: impl Fn() + Send + 'static) -> Host {
+    with_disk(move |call| {
+        if call == 1 {
+            change();
+        }
+        Ok(())
+    })
+}
+
+/// The copy doesn't have what was changed, so it can't replace the original.
+#[test]
+fn an_original_whose_metadata_changed_is_kept() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let from = tree.path().join("from");
+    type Change = fn(&Path) -> bool;
+    let changes: [(&str, Change); 3] = [
+        ("mode", |path| {
+            chmod(path, 0o700);
+            true
+        }),
+        ("attribute", |path| give(path, "user.scout.test", b"late")),
+        ("list", |path| give(path, ACCESS, &access_list(rustix::process::getuid().as_raw(), [7, 5, 0, 5, 0]))),
+    ];
+    for (name, change) in changes {
+        for folder in [false, true] {
+            let (source, into) = (from.join(name), other.path().join(format!("{name} {folder}")));
+            fs::create_dir(&into).unwrap();
+            let inside = if folder { source.join("x") } else { source.clone() };
+            write(&inside, "x");
+            chmod(&source, 0o755);
+            let changed = Arc::new(AtomicBool::new(false));
+            let host = {
+                let (source, changed) = (source.clone(), Arc::clone(&changed));
+                changing(move || changed.store(change(&source), Ordering::Relaxed))
+            };
+            let p = run_on(host, move_to(std::slice::from_ref(&source), into.clone()));
+            if changed.load(Ordering::Relaxed) {
+                assert_eq!(p.errors, [format!("{}: {CHANGED}", source.display())], "{name} {folder}");
+                assert_eq!((p.moved, p.created), (vec![], vec![into.join(name)]));
+                assert_eq!((read(&inside), exists(into.join(name))), ("x".into(), true));
+            }
+            fs::remove_dir_all(&from).unwrap();
+        }
+    }
+}
+
+/// Inside a folder, only what changed stays.
+#[test]
+fn an_entry_whose_mode_changed_is_left_in_place() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let pkg = tree.path().join("pkg");
+    ["one", "two"].iter().for_each(|name| write(pkg.join(name), name));
+    let host = {
+        let one = pkg.join("one");
+        changing(move || chmod(&one, 0o600))
+    };
+    let p = run_on(host, move_to(std::slice::from_ref(&pkg), other.path().to_owned()));
+    assert_eq!(p.errors[0], format!("{}: changed during the move, so it was left in place", pkg.join("one").display()));
+    assert_eq!((names(&pkg), mode(pkg.join("one"))), (vec!["one".into()], 0o600));
+}
+
+/// Removing one name changes the time of the others, and nothing else about them.
+#[test]
+fn two_names_of_one_file_are_moved_together() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let pkg = tree.path().join("pkg");
+    write(pkg.join("one"), "x");
+    let tagged = give(&pkg.join("one"), "user.scout.test", b"keep");
+    fs::hard_link(pkg.join("one"), pkg.join("two")).unwrap();
+    fs::hard_link(pkg.join("one"), tree.path().join("beside")).unwrap();
+    let sources = [pkg.clone(), tree.path().join("beside")];
+    let p = run(move_to(&sources, other.path().to_owned()));
+    assert_eq!((p.errors, p.moved.len()), (vec![], 2));
+    assert!(!exists(&pkg) && !exists(&sources[1]));
+    if tagged {
+        assert_eq!(attribute(&other.path().join("pkg/two"), "user.scout.test").unwrap(), b"keep");
+    }
+}
+
+/// Everything that kept the original is said, not only the first thing.
+#[test]
+fn a_failing_disk_does_not_hide_lost_metadata() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let source = tree.path().join("tagged");
+    write(&source, "x");
+    if !give(&source, "user.scout.test", b"keep") {
+        return;
+    }
+    let calls = AtomicUsize::new(0);
+    let failing =
+        Box::new(move |_: BorrowedFd<'_>| if calls.fetch_add(1, Ordering::Relaxed) == 1 { Err(Errno::IO) } else { Ok(()) });
+    let p = run_on(Host { sync: failing, ..refusing(b"user.") }, move_to(std::slice::from_ref(&source), other.path().to_owned()));
+    let source = source.display();
+    let disk = "copied, but the original was kept: the copy could not be written to the disk: Input/output error";
+    let lost = "copied without user.scout.test (Operation not supported)";
+    assert_eq!(p.errors, [format!("{source}: {disk}"), format!("{source}: {lost}")]);
+}
+
+#[test]
+fn a_partly_restored_item_stays_listed() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let pkg = other.path().join("pkg");
+    write(pkg.join("one"), "one");
+    let trashed = run(Job::Trash { sources: vec![pkg], trash: other.path().join("Trash") }).moved[0].1.clone();
+    let host = {
+        let late = trashed.join("late");
+        changing(move || write(&late, "late"))
+    };
+    let p = run_on(host, Job::Restore { moves: vec![(trashed.clone(), tree.path().join("back"))] });
+    assert_eq!((p.state, names(&trashed)), (TaskState::Failed, vec!["late".into()]));
+    assert!(trash_info_path(&trashed).is_some());
+    assert_eq!(read(tree.path().join("back/one")), "one");
+}
+
+/// Copying on without them would lose them silently.
+#[test]
+fn unreadable_attributes_stop_the_copy() {
+    let tree = tree();
+    let beta = tree.path().join("beta");
+    let sources = ["notes.md", "alpha"].map(|name| tree.path().join(name));
+    if !sources.iter().all(|source| give(source, "user.scout.test", b"keep")) {
+        return;
+    }
+    let get = |_: BorrowedFd<'_>, _: &[u8], _: &mut [u8]| Err(Errno::IO);
+    let p = run_on(Host { get_attribute: Box::new(get), ..host(|_, _, _| {}) }, copy(&sources, beta.clone()));
+    let error = "its extended attributes could not be copied: Input/output error";
+    assert_eq!(p.errors, sources.each_ref().map(|source| format!("{}: {error}", source.display())));
+    assert_eq!(names(beta), [""; 0]);
+    // One that was removed meanwhile is no reason to stop.
+    let get = |_: BorrowedFd<'_>, _: &[u8], _: &mut [u8]| Err(Errno::NODATA);
+    let p = run_on(Host { get_attribute: Box::new(get), ..host(|_, _, _| {}) }, copy(&sources[..1], tree.path().join("beta")));
+    assert_eq!(p.errors, [""; 0]);
+}
