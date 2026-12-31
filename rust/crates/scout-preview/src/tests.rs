@@ -855,14 +855,51 @@ fn rows_shrink_as_a_whole_picture_does() {
     for side in [1, 7, 150, 151, 300, 301, 900] {
         let mut shrinker = shrink::Shrinker::new(width, height, side).expect("it has pixels");
         rgba.chunks_exact(width as usize * 4).for_each(|row| shrinker.push(row));
-        let (w, h, small) = shrinker.finish().expect("every row");
+        let small = shrinker.finish().expect("every row");
         let whole = images::shrink(width, height, &rgba, side).expect("Rune shrinks it");
-        let (mean, most) = difference(&images::frame(w, h, small), &whole);
+        let (mean, most) = difference(&small, &whole);
         assert!(mean < 0.6 && most <= 3, "{side}: {mean:.2}, {most}");
     }
     let mut short = shrink::Shrinker::new(4, 4, 2).expect("it has pixels");
     short.push(&[9; 16]);
     assert!(short.finish().is_none());
+}
+
+#[test]
+fn opaque_rows_shrink_as_rows_with_alpha_do() {
+    let (width, height) = (301u32, 187u32);
+    let rgb: Vec<u8> = (0..width * height).flat_map(|i| [i, i / 5, i / width * 3].map(|c| c as u8)).collect();
+    for side in [1, 7, 150, 300, 301, 900] {
+        let mut shrinkers = [(); 2].map(|()| shrink::Shrinker::new(width, height, side).expect("it has pixels"));
+        for row in rgb.chunks_exact(width as usize * 3) {
+            let mut rgba = vec![0; width as usize * 4];
+            images::fill_opaque(&mut rgba, row);
+            shrinkers[0].push(&rgba);
+            shrinkers[1].push_opaque(row);
+        }
+        // One row too many.
+        shrinkers[0].push(&vec![0; width as usize * 4]);
+        shrinkers[1].push_opaque(&vec![0; width as usize * 3]);
+        let [with_alpha, opaque] = shrinkers.map(|shrinker| shrinker.finish().expect("every row"));
+        assert_eq!(difference(&with_alpha, &opaque), (0.0, 0), "{side}");
+    }
+}
+
+#[test]
+fn turning_a_picture_moves_every_pixel() {
+    use ::image::metadata::Orientation;
+    for (width, height) in [(1u32, 1u32), (5, 1), (1, 70), (100, 67), (64, 64)] {
+        let rgba: Vec<u8> = (0..width * height).flat_map(u32::to_le_bytes).collect();
+        for orientation in (1..=8).filter_map(Orientation::from_exif) {
+            let mut wanted = ::image::DynamicImage::ImageRgba8(
+                ::image::RgbaImage::from_raw(width, height, rgba.clone()).expect("enough pixels"),
+            );
+            wanted.apply_orientation(orientation);
+            let turned = images::upright(images::frame(width, height, rgba.clone()), orientation);
+            assert_eq!((turned.width, turned.height), (wanted.width(), wanted.height()), "{orientation:?}");
+            assert!(turned.rgba[..] == wanted.as_bytes()[..], "{width}×{height}, {orientation:?}");
+        }
+    }
 }
 
 #[test]

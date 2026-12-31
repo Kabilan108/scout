@@ -29,22 +29,27 @@ pub fn png(bytes: &[u8], side: u32, size: Option<(u32, u32)>, cancel: &Cancel) -
     let row_limits = rune_codecs::DecodeLimits::new(MOST_SIDE, MOST_SIDE, MOST_PIXELS, MOST_ROW);
     let mut reader = PngStreamReader::new(bytes, row_limits).ok()?;
     let mut shrinker = Shrinker::new(width, height, side)?;
-    let mut row = vec![0; width as usize * 4];
-    let mut y = 0;
-    while reader.next_row_rgba8(AlphaMode::Straight, &mut row).ok()? {
+    let opaque = reader.info().is_opaque();
+    let mut row = vec![0; width as usize * if opaque { 3 } else { 4 }];
+    for y in 0.. {
         if y % ROWS == 0 && cancel.is_cancelled() {
             return None;
         }
-        y += 1;
-        shrinker.push(&row);
+        if opaque && reader.next_row_rgb8(&mut row).ok()? {
+            shrinker.push_opaque(&row);
+        } else if !opaque && reader.next_row_rgba8(AlphaMode::Straight, &mut row).ok()? {
+            shrinker.push(&row);
+        } else {
+            break;
+        }
     }
     let info = reader.info();
     let mut small = shrinker.finish()?;
     if info.icc_profile().is_some() || info.cicp.is_some() {
-        recolor(small.0, &mut small.2, info.icc_profile(), info.cicp, cancel);
+        recolor(small.width, Arc::get_mut(&mut small.rgba)?, info.icc_profile(), info.cicp, cancel);
     }
     let orientation = info.exif.as_deref().and_then(Orientation::from_exif_chunk).unwrap_or(Orientation::NoTransforms);
-    Some(Loaded::still(upright(small, orientation)?, size))
+    Some(Loaded::still(upright(small, orientation), size))
 }
 
 /// Interlaced PNGs can't be read in rows.
@@ -183,7 +188,7 @@ pub fn other(bytes: &Arc<[u8]>, format: ImageFormat, side: u32, cancel: &Cancel)
         shrinker.push(&row);
     }
     drop(pixels);
-    Some(Loaded::still(upright(shrinker.finish()?, orientation)?, Some((width, height))))
+    Some(Loaded::still(upright(shrinker.finish()?, orientation), Some((width, height))))
 }
 
 /// Samples are in this machine's byte order.
@@ -246,7 +251,7 @@ fn palette_tiff(bytes: &Arc<[u8]>, side: u32, cancel: &Cancel) -> Option<Loaded>
         shrinker.push(&rgba);
     }
     let orientation = turned.and_then(|value| Orientation::from_exif(u8::try_from(value).ok()?));
-    Some(Loaded::still(upright(shrinker.finish()?, orientation.unwrap_or(Orientation::NoTransforms))?, Some((width, height))))
+    Some(Loaded::still(upright(shrinker.finish()?, orientation.unwrap_or(Orientation::NoTransforms)), Some((width, height))))
 }
 
 /// Where the first picture says how its samples are meant, and what to read there instead. `None` when it has no palette.
@@ -372,12 +377,12 @@ pub fn jxl_in_bands(bytes: &[u8], side: u32, band: u32, cancel: &Cancel) -> Opti
         }
     }
     drop(image);
-    let (width, height, mut rgba) = shrinker.finish()?;
+    let mut small = shrinker.finish()?;
     // The inks were mixed without their profile, which says nothing about the result.
     if profile.is_some() && !inks {
-        recolor(width, &mut rgba, profile.as_deref(), None, cancel);
+        recolor(small.width, Arc::get_mut(&mut small.rgba)?, profile.as_deref(), None, cancel);
     }
-    Some(Loaded::still(frame(width, height, rgba), original))
+    Some(Loaded::still(small, original))
 }
 
 /// One pixel's samples: grey or color, then black when there are `inks`, then alpha.

@@ -3,8 +3,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use image::ImageFormat;
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageFormat};
 use rune::image::native_svg::svg_rgba_with_size_and_limits;
 use rune::{
     ImageLimits, RasterFormat, SvgRasterOptions, downsample_rgba, probe_raster_with_format, raster_rgba_contain,
@@ -254,15 +254,13 @@ pub fn decode_page(ppm: &[u8], side: u32, cancel: &Cancel) -> Option<Option<Fram
     let Some((width, height, rgb)) = read_ppm(ppm).filter(|&(width, height, _)| width.max(height) <= side + 1) else {
         return Some(None);
     };
-    let mut rgba: Arc<[u8]> = std::iter::repeat_n(0, rgb.len() / 3 * 4).collect();
+    let mut rgba = blank(width, height);
     let rows = Arc::get_mut(&mut rgba)?.chunks_exact_mut(width as usize * 4);
     for (y, (row, rgb)) in rows.zip(rgb.chunks_exact(width as usize * 3)).enumerate() {
         if y % raster::ROWS == 0 && cancel.is_cancelled() {
             return None;
         }
-        for (to, &[r, g, b]) in row.as_chunks_mut::<4>().0.iter_mut().zip(rgb.as_chunks::<3>().0) {
-            *to = [r, g, b, 255];
-        }
+        fill_opaque(row, rgb);
     }
     Some(Some(Frame { rgba, width, height, delay_ms: 0 }))
 }
@@ -306,6 +304,18 @@ impl Fit {
 
 pub fn limits() -> ImageLimits {
     ImageLimits::new().with_max_source_side(MOST_SIDE).with_max_source_pixels(MOST_PIXELS).with_max_source_alloc(MOST_DECODED)
+}
+
+/// Room for a picture's pixels, to be written in place.
+pub fn blank(width: u32, height: u32) -> Arc<[u8]> {
+    std::iter::repeat_n(0, width as usize * height as usize * 4).collect()
+}
+
+/// Writes RGB as RGBA.
+pub fn fill_opaque(rgba: &mut [u8], rgb: &[u8]) {
+    for (to, &[r, g, b]) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(rgb.as_chunks::<3>().0) {
+        *to = [r, g, b, 255];
+    }
 }
 
 pub fn frame(width: u32, height: u32, rgba: Vec<u8>) -> Frame {
@@ -452,13 +462,42 @@ fn decode_svg(bytes: &[u8], fit: Fit, font: Option<Arc<[u8]>>) -> Option<Loaded>
     Some(Loaded::still(frame(w, h, rgba), Some((width as u32, height as u32))))
 }
 
-pub fn upright((width, height, rgba): (u32, u32, Vec<u8>), orientation: Orientation) -> Option<Frame> {
-    if orientation == Orientation::NoTransforms {
-        return Some(frame(width, height, rgba));
+/// Turned and mirrored as a photo's metadata asks for.
+pub fn upright(picture: Frame, orientation: Orientation) -> Frame {
+    // Pixels near each other in both pictures are moved together, for the processor's cache.
+    const TILE: usize = 32;
+    let (width, height) = (picture.width as usize, picture.height as usize);
+    let (right, bottom) = (width.saturating_sub(1), height.saturating_sub(1));
+    // Where the result's pixel at `x`, `y` comes from.
+    let from: fn(usize, usize, usize, usize) -> (usize, usize) = match orientation {
+        Orientation::NoTransforms => return picture,
+        Orientation::FlipHorizontal => |x, y, right, _| (right - x, y),
+        Orientation::Rotate180 => |x, y, right, bottom| (right - x, bottom - y),
+        Orientation::FlipVertical => |x, y, _, bottom| (x, bottom - y),
+        Orientation::Rotate90FlipH => |x, y, _, _| (y, x),
+        Orientation::Rotate90 => |x, y, _, bottom| (y, bottom - x),
+        Orientation::Rotate270FlipH => |x, y, right, bottom| (right - y, bottom - x),
+        Orientation::Rotate270 => |x, y, right, _| (right - y, x),
+    };
+    let sideways = from(1, 0, 1, 1).0 == from(0, 0, 1, 1).0;
+    let (across, down) = if sideways { (picture.height, picture.width) } else { (picture.width, picture.height) };
+    let mut rgba = blank(across, down);
+    let source = picture.rgba.as_chunks::<4>().0;
+    let across_pixels = across as usize;
+    if let Some(turned) = Arc::get_mut(&mut rgba) {
+        for (band, rows) in turned.as_chunks_mut::<4>().0.chunks_mut(across_pixels * TILE).enumerate() {
+            for left in (0..across_pixels).step_by(TILE) {
+                for (row, to) in rows.chunks_exact_mut(across_pixels).enumerate() {
+                    let tile = &mut to[left..across_pixels.min(left + TILE)];
+                    for (i, to) in tile.iter_mut().enumerate() {
+                        let (x, y) = from(left + i, band * TILE + row, right, bottom);
+                        *to = source[y * width + x];
+                    }
+                }
+            }
+        }
     }
-    let mut image = DynamicImage::ImageRgba8(image::RgbaImage::from_raw(width, height, rgba)?);
-    image.apply_orientation(orientation);
-    Some(frame(image.width(), image.height(), image.into_rgba8().into_raw()))
+    Frame { rgba, width: across, height: down, delay_ms: picture.delay_ms }
 }
 
 /// The size `width × height` takes within a square, without growing.
@@ -473,8 +512,10 @@ pub fn contained(width: u32, height: u32, side: u32) -> (u32, u32) {
 
 pub fn shrink(width: u32, height: u32, rgba: &[u8], side: u32) -> Option<Frame> {
     let (w, h) = contained(width, height, side);
-    let rgba = if (w, h) == (width, height) { rgba.to_vec() } else { downsample_rgba(width, height, rgba, w, h).ok()? };
-    Some(frame(w, h, rgba))
+    if (w, h) == (width, height) {
+        return Some(Frame { rgba: rgba.into(), width, height, delay_ms: 0 });
+    }
+    Some(frame(w, h, downsample_rgba(width, height, rgba, w, h).ok()?))
 }
 
 pub fn icon(path: &Path, size: u32, ink: [u8; 3]) -> Option<Frame> {

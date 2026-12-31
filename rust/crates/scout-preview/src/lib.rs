@@ -329,7 +329,9 @@ const ARCHIVE_TYPES: [&str; 16] = [
 ];
 
 fn image(frames: Vec<Frame>, repeat: Option<u32>, caption: String) -> ImagePreview {
-    let has_alpha = frames.iter().any(|frame| frame.rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 255));
+    // A run of pixels at once, which the compiler can do many at a time.
+    let clear = |pixels: &[u8]| pixels.as_chunks::<4>().0.iter().fold(255, |all, pixel| all & pixel[3]) != 255;
+    let has_alpha = frames.iter().any(|frame| frame.rgba.chunks(4096).any(clear));
     ImagePreview { frames, repeat, has_alpha, caption }
 }
 

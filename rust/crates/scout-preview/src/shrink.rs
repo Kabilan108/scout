@@ -1,8 +1,9 @@
 //! Scales pictures down as their rows arrive.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
-use crate::images::contained;
+use crate::Frame;
+use crate::images::{blank, contained, fill_opaque};
 
 /// Averages rows into a picture that fits a square, in linear light and weighted by alpha. Holds the result and
 /// two of its rows, never the source.
@@ -14,7 +15,11 @@ pub struct Shrinker {
     columns: Vec<(u32, f32)>,
     line: Vec<[f32; 4]>,
     current: Vec<[f32; 4]>,
-    rgba: Vec<u8>,
+    /// Handed over as it is, so that the picture never exists twice.
+    rgba: Arc<[u8]>,
+    written: usize,
+    /// No row had an alpha channel.
+    opaque: bool,
 }
 
 static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
@@ -23,6 +28,8 @@ static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
         if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
     })
 });
+/// [`LINEAR`] weighted by a full alpha.
+static LINEAR_OPAQUE: LazyLock<[f32; 256]> = LazyLock::new(|| LINEAR.map(|c| c * 255.0));
 static ENCODED: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
     (0..=65_535).map(|i| (encode(i as f32 / 65_535.0) * 255.0).round() as u8).collect()
@@ -48,25 +55,45 @@ impl Shrinker {
         let columns = (0..width).map(|x| place(x, width, to.0)).map(|(column, share, _)| (column, share)).collect();
         // One more column takes what rounding leaves of the last.
         let row = vec![[0.0; 4]; to.0 as usize + 1];
-        let rgba = Vec::with_capacity(to.0 as usize * to.1 as usize * 4);
-        Some(Self { from: (width, height), to, taken: 0, columns, line: row.clone(), current: row, rgba })
+        let (line, current) = (row.clone(), row);
+        let rgba = blank(to.0, to.1);
+        Some(Self { from: (width, height), to, taken: 0, columns, line, current, rgba, written: 0, opaque: true })
     }
 
     /// Takes the next row, as RGBA. Rows past the last are ignored.
     pub fn push(&mut self, row: &[u8]) {
-        if self.taken == self.from.1 {
-            return;
-        }
+        self.opaque = false;
         if self.from == self.to {
-            self.taken += 1;
-            self.rgba.extend_from_slice(row);
+            self.write_row(|to| to.copy_from_slice(row));
             return;
         }
         let linear = &*LINEAR;
-        self.line.fill([0.0; 4]);
-        for (&[r, g, b, a], &(column, share)) in row.as_chunks::<4>().0.iter().zip(&self.columns) {
+        self.average(row.as_chunks::<4>().0, |&[r, g, b, a]| {
             let alpha = f32::from(a);
-            let color = [linear[usize::from(r)] * alpha, linear[usize::from(g)] * alpha, linear[usize::from(b)] * alpha, alpha];
+            [linear[usize::from(r)] * alpha, linear[usize::from(g)] * alpha, linear[usize::from(b)] * alpha, alpha]
+        });
+    }
+
+    /// As [`Self::push`], for a row of RGB.
+    pub fn push_opaque(&mut self, row: &[u8]) {
+        if self.from == self.to {
+            self.write_row(|to| fill_opaque(to, row));
+            return;
+        }
+        let linear = &*LINEAR_OPAQUE;
+        self.average(row.as_chunks::<3>().0, |&[r, g, b]| {
+            [linear[usize::from(r)], linear[usize::from(g)], linear[usize::from(b)], 255.0]
+        });
+    }
+
+    #[inline(always)]
+    fn average<P>(&mut self, row: &[P], weighted: impl Fn(&P) -> [f32; 4]) {
+        if self.taken == self.from.1 {
+            return;
+        }
+        self.line.fill([0.0; 4]);
+        for (pixel, &(column, share)) in row.iter().zip(&self.columns) {
+            let color = weighted(pixel);
             let column = column as usize;
             add(&mut self.line[column], color, share);
             if share < 1.0 {
@@ -74,33 +101,62 @@ impl Shrinker {
             }
         }
         let (_, share, ends) = place(self.taken, self.from.1, self.to.1);
-        self.taken += 1;
         for (sum, &color) in self.current.iter_mut().zip(&self.line) {
             add(sum, color, share);
         }
-        if ends {
-            self.write_row();
-            for (sum, &color) in self.current.iter_mut().zip(&self.line) {
-                *sum = color.map(|c| c * (1.0 - share));
-            }
+        if !ends {
+            self.taken += 1;
+            return;
+        }
+        let current = std::mem::take(&mut self.current);
+        let (whole, opaque) = (self.whole(), self.opaque);
+        self.write_row(|to| encode(to, &current, whole, opaque));
+        self.current = current;
+        for (sum, &color) in self.current.iter_mut().zip(&self.line) {
+            *sum = color.map(|c| c * (1.0 - share));
         }
     }
 
-    fn write_row(&mut self) {
-        let encoded = &*ENCODED;
-        let whole = f64::from(self.from.0) / f64::from(self.to.0) * f64::from(self.from.1) / f64::from(self.to.1);
-        for &[r, g, b, alpha] in &self.current[..self.to.0 as usize] {
-            let shown = (f64::from(alpha) / whole).round() as u8;
-            let color = |c: f32| if shown > 0 { encoded[((c / alpha).min(1.0) * 65_535.0) as usize] } else { 0 };
-            self.rgba.extend([color(r), color(g), color(b), shown]);
+    /// The source pixels in one of the result's.
+    fn whole(&self) -> f64 {
+        f64::from(self.from.0) / f64::from(self.to.0) * f64::from(self.from.1) / f64::from(self.to.1)
+    }
+
+    /// Counts a row taken, and has the result's next one written.
+    fn write_row(&mut self, write: impl FnOnce(&mut [u8])) {
+        if self.taken == self.from.1 {
+            return;
+        }
+        self.taken += 1;
+        let start = self.written * self.to.0 as usize * 4;
+        // Nothing else has the pixels before they are finished.
+        if let Some(row) = Arc::get_mut(&mut self.rgba).and_then(|rgba| rgba.get_mut(start..start + self.to.0 as usize * 4)) {
+            write(row);
+            self.written += 1;
         }
     }
 
-    /// The width, height and RGBA pixels. `None` when rows are missing.
-    pub fn finish(self) -> Option<(u32, u32, Vec<u8>)> {
+    /// The picture. `None` when rows are missing.
+    pub fn finish(self) -> Option<Frame> {
         let (width, height) = self.to;
-        (self.taken == self.from.1 && self.rgba.len() == width as usize * height as usize * 4)
-            .then_some((width, height, self.rgba))
+        (self.taken == self.from.1 && self.written == height as usize).then_some(Frame {
+            rgba: self.rgba,
+            width,
+            height,
+            delay_ms: 0,
+        })
+    }
+}
+
+/// Averaged sums as pixels.
+fn encode(row: &mut [u8], sums: &[[f32; 4]], whole: f64, opaque: bool) {
+    let encoded = &*ENCODED;
+    for (to, sum) in row.as_chunks_mut::<4>().0.iter_mut().zip(sums) {
+        let alpha = sum[3];
+        let shown = if opaque { 255 } else { (f64::from(alpha) / whole + 0.5) as u8 };
+        let [r, g, b, _] = sum.map(|c| (c / alpha).min(1.0) * 65_535.0);
+        let color = |c: f32| if shown > 0 { encoded[usize::from(c as u16)] } else { 0 };
+        *to = [color(r), color(g), color(b), shown];
     }
 }
 
