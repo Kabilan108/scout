@@ -18,6 +18,12 @@ use crate::window::Scout;
 /// The width of a scroll bar.
 pub const BAR: f32 = 8.0;
 
+/// How much of a list stays built above and below the screen, in screens. Every row of it is built and laid out again
+/// with each move of the cursor.
+const OVERSCAN: f32 = 0.25;
+/// The list builds further rows when it is scrolled this close to the last one it has.
+const EDGE: f32 = 0.1;
+
 /// A thin thumb, there whenever the content overflows.
 pub fn scroll_bar(p: &Palette) -> ScrollBarStyle {
     ScrollBarStyle::native(color(p.overlay), color(p.overlay))
@@ -97,6 +103,7 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
                             },
                         )
                         .virtual_rows_version(version)
+                        .virtual_overscan(OVERSCAN, EDGE)
                         .virtual_row_heights(move |_: &Scout, _| height)
                         .virtual_row_heights_version(height.to_bits()),
                 );

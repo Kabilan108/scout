@@ -333,3 +333,115 @@ fn visual_mode_stays_as_it_is_at_an_edge() {
     assert!(w.shows("status", "2 marked"), "the range grows on the other side of its anchor");
     assert_eq!(w.under_cursor(), "497");
 }
+
+/// The rows drawn in the middle list: their numbers, tops and heights, from the top.
+fn drawn_rows(elements: &[rune::ElementInfo]) -> Vec<(usize, f32, f32)> {
+    let row = |e: &rune::ElementInfo| {
+        let (parent, key) = e.path.rsplit_once('/')?;
+        let number = key.parse().ok()?;
+        (parent.ends_with("/rows") && parent.contains("/current/")).then_some((number, e.rect[1], e.rect[3]))
+    };
+    let mut rows: Vec<_> = elements.iter().filter_map(row).collect();
+    rows.sort_by_key(|(number, ..)| *number);
+    rows
+}
+
+/// Fails if any part of the middle list that should show a row is blank, or a row shows another file.
+fn assert_filled(w: &Window, when: &str) {
+    // Every use of `elements` costs as much as a frame.
+    let elements = w.rt.elements();
+    let [_, top, _, height] = elements.iter().find(|e| e.key.as_deref() == Some("current")).unwrap().rect;
+    let rows = drawn_rows(&elements);
+    let (first, last) = (rows.first().expect(when), rows.last().expect(when));
+    assert!(first.0 == 0 || first.1 <= top + 0.5, "{when}: blank above row {}", first.0);
+    let ends = last.0 + 1 == w.rt.state.current.len();
+    assert!(ends || last.1 + last.2 >= top + height - 0.5, "{when}: blank below row {}", last.0);
+    for pair in rows.windows(2) {
+        assert!(pair[0].0 + 1 == pair[1].0 && (pair[0].1 + pair[0].2 - pair[1].1).abs() < 0.5, "{when}: a gap at {pair:?}");
+    }
+    let inside = elements.iter().filter(|e| e.path.contains("/current/"));
+    let named: Vec<&str> = inside.filter_map(|e| e.text.as_deref()).filter(|t| t.len() == 3 && *t != "0 B").collect();
+    let wanted: Vec<String> = rows.iter().map(|(number, ..)| format!("{number:03}")).collect();
+    assert!(named.windows(wanted.len()).any(|names| names == wanted), "{when}: {named:?} for {wanted:?}");
+}
+
+#[test]
+fn only_rows_near_the_screen_are_built() {
+    let mut w = long_folder();
+    w.keys(&"j".repeat(200));
+    w.wait(0.5);
+    let on_screen = w.rt.state.current.visible_rows(w.rt.state.look.row_height());
+    let built = drawn_rows(&w.rt.elements()).len();
+    assert!(built <= on_screen * 8 / 5, "{built} rows for {on_screen} on screen");
+}
+
+#[test]
+fn no_row_is_blank_in_any_frame() {
+    let mut w = long_folder();
+    let [x, y, width, height] = w.rect("current").unwrap();
+    let (x, y) = (x + width / 2.0, y + height / 2.0);
+    let frames = |w: &mut Window, n: usize, when: &str| {
+        for i in 0..n {
+            w.frame();
+            assert_filled(w, &format!("{when}, frame {i}"));
+        }
+    };
+    for (delta, times) in [(40.0, 30), (-25.0, 20), (900.0, 6), (-1500.0, 8), (20_000.0, 1), (-20_000.0, 1)] {
+        for _ in 0..times {
+            w.rt.wheel(x, y, delta);
+            frames(&mut w, 1, &format!("wheel {delta}"));
+        }
+        frames(&mut w, 30, &format!("after wheel {delta}"));
+    }
+    for keys in ["G", "gg", "250G", "30k", "90j", "gg"] {
+        for (key, mods) in keys.chars().map(plain) {
+            w.rt.key(KeyEvent { key, mods });
+        }
+        frames(&mut w, 20, keys);
+    }
+    for key in [(Key::Command('d'), CTRL), (Key::PageDown, Mods::NONE), (Key::Command('u'), CTRL)] {
+        for _ in 0..5 {
+            w.rt.key(KeyEvent { key: key.0.clone(), mods: key.1 });
+            frames(&mut w, 2, &format!("{key:?}"));
+        }
+    }
+    for (key, mods) in "/47".chars().map(plain) {
+        w.rt.key(KeyEvent { key, mods });
+        frames(&mut w, 5, "a search");
+    }
+    w.press(Key::Enter, Mods::NONE);
+    for (key, mods) in "nnnN".chars().map(plain) {
+        w.rt.key(KeyEvent { key, mods });
+        frames(&mut w, 5, "the next match");
+    }
+    for line in ["zoom-in", "zoom-in", "zoom-in", "zoom-out", "zoom-out", "zoom-out", "zoom-out", "zoom-reset"] {
+        w.run_now(line);
+        frames(&mut w, 10, line);
+    }
+    for size in [(1200.0, 1600.0), (1200.0, 320.0), (700.0, 1100.0), (1200.0, 720.0)] {
+        w.rt.set_viewport(size, 1.0);
+        frames(&mut w, 10, &format!("{size:?}"));
+    }
+}
+
+#[test]
+fn a_click_right_after_a_jump_hits_the_row_that_shows() {
+    let mut w = long_folder();
+    let [x, top, width, height] = w.rect("current").unwrap();
+    for jump in ["G", "gg", "250G", "90k", "G"] {
+        for (key, mods) in jump.chars().map(plain) {
+            w.rt.key(KeyEvent { key, mods });
+        }
+        w.frame();
+        for y in [top + 2.0, top + height / 2.0, top + height - 2.0] {
+            let rows = drawn_rows(&w.rt.elements());
+            let (row, ..) = rows.iter().find(|(_, at, high)| (*at..*at + *high).contains(&y)).expect(jump);
+            let name = format!("{row:03}");
+            w.rt.pointer_move(x + width / 2.0, y);
+            w.rt.pointer_down(x + width / 2.0, y);
+            w.rt.pointer_up(x + width / 2.0, y);
+            w.frame();
+            assert_eq!(w.under_cursor(), name, "a click after {jump}");
+        }
+    }
+}
