@@ -1212,7 +1212,11 @@ fn a_move_says_that_file_capabilities_are_lost() {
         let list = move |file: BorrowedFd<'_>, buffer: &mut [u8]| {
             const NAME: &[u8] = b"security.capability\0";
             let of_folder = Stat::of(file)?.is_folder();
-            let own = real(file, buffer)?;
+            let own = match real(file, buffer) {
+                // As in the Nix sandbox.
+                Err(Errno::OPNOTSUPP) => 0,
+                other => other?,
+            };
             if of_folder {
                 return Ok(own);
             }
