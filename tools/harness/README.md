@@ -46,9 +46,9 @@ each run its own `SCOUT_HARNESS_DIR` and any number can go side by side.
 
    Exit 0 means scout started, never crashed, exited with 0 every time, printed
    no error that its log lacks, and reacted on screen to every key. It says nothing about how things look. Add
-   `dark` or `light` to run one theme.
-3. Read every screenshot of the surfaces you changed, in both `dark-*` and
-   `light-*`. Done when each changed surface appears in a shot and reads
+   theme names to run only those. The Rust version has no `layered`: give it `dark light`.
+3. Read every screenshot of the surfaces you changed, in `dark-*`,
+   `light-*` and `layered-*`. Done when each changed surface appears in a shot and reads
    correctly. If a shot doesn't show the surface (a popup that never opened),
    fix the flow and run again.
 4. For dialog changes, run `portal-e2e.sh` the same way. It checks its own

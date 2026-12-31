@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::CWD;
 
-use crate::fileops::{Job, Progress, Stat, TaskId, TaskKind, base_name, home_trash};
+use crate::fileops::{Job, Progress, Stat, TaskId, TaskKind, base_name, busy_message, busy_rename, home_trash};
 
 const KEPT_STEPS: usize = 100;
 
@@ -55,8 +55,8 @@ pub struct UndoStep {
 pub enum UndoAction {
     /// Start this task. An undone copy goes to the trash.
     Run(Job),
-    /// Apply with `rename_all`.
-    Rename(Vec<(PathBuf, PathBuf)>),
+    /// Apply with `rename_unchanged`. The stamps tell what was looked at here.
+    Rename(Vec<(PathBuf, PathBuf)>, Vec<FileStamp>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,11 +71,16 @@ pub struct Undone {
     pub action: Option<UndoAction>,
     /// Items left alone.
     pub skipped: Vec<(PathBuf, SkipReason)>,
+    /// A task is using something that would be renamed back, so nothing was done and the step is still there.
+    pub busy: bool,
 }
 
 impl Undone {
     /// "can't undo moved 2 items: a.txt (gone), b.txt (replaced) changed since"
     pub fn problem(&self) -> Option<String> {
+        if self.busy {
+            return Some(busy_message(&format!("undo {}", self.description)));
+        }
         let skipped: Vec<String> = self
             .skipped
             .iter()
@@ -92,7 +97,7 @@ impl Undone {
         self.action.as_ref().map(|action| match action {
             UndoAction::Run(Job::Trash { .. }) => format!("undoing {} (moving to the trash)…", self.description),
             UndoAction::Run(_) => format!("undoing {}…", self.description),
-            UndoAction::Rename(_) => format!("undid {}", self.description),
+            UndoAction::Rename(..) => format!("undid {}", self.description),
         })
     }
 }
@@ -159,27 +164,38 @@ impl UndoStack {
         self.len() == 0
     }
 
-    /// Takes the last step off the stack. `None` when there is nothing to undo.
+    /// Takes the last step off the stack, unless a task is in the way. `None` when there is nothing to undo.
     pub fn undo(&mut self) -> Option<Undone> {
-        let UndoStep { kind, description, items } = self.steps.pop()?;
+        let step = self.steps.pop()?;
         let mut back = Vec::new();
+        let mut stamps = Vec::new();
         let mut skipped = Vec::new();
-        for item in items {
-            match FileStamp::of(&item.current) {
-                None => skipped.push((item.current, SkipReason::Gone)),
-                Some(now) if Some(now) != item.stamp => skipped.push((item.current, SkipReason::Replaced)),
-                Some(_) => back.push((item.current, item.original)),
+        for UndoItem { original, current, stamp } in &step.items {
+            match FileStamp::of(current) {
+                None => skipped.push((current.clone(), SkipReason::Gone)),
+                Some(now) if Some(now) != *stamp => skipped.push((current.clone(), SkipReason::Replaced)),
+                Some(now) => {
+                    back.push((current.clone(), original.clone()));
+                    stamps.push(now);
+                }
             }
         }
+        // The others wait in the queue, as tasks.
+        if step.kind == UndoKind::Renames && busy_rename(&back).is_some() {
+            let description = step.description.clone();
+            self.steps.push(step);
+            return Some(Undone { description, action: None, skipped: Vec::new(), busy: true });
+        }
+        let UndoStep { kind, description, .. } = step;
         let action = (!back.is_empty()).then(|| match kind {
             UndoKind::Moves => UndoAction::Run(Job::Restore { moves: back }),
-            UndoKind::Renames => UndoAction::Rename(back),
+            UndoKind::Renames => UndoAction::Rename(back, stamps),
             UndoKind::Restored => UndoAction::Run(Job::Trash {
                 sources: back.into_iter().map(|(current, _)| current).collect(),
                 trash: self.trash.clone().unwrap_or_else(home_trash),
             }),
         });
-        Some(Undone { description, action, skipped })
+        Some(Undone { description, action, skipped, busy: false })
     }
 }
 
@@ -191,7 +207,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::fileops::{Task, TaskState, rename_all};
+    use crate::fileops::{Task, TaskState, rename_all, rename_unchanged};
 
     struct Setup {
         tree: TempDir,
@@ -243,8 +259,8 @@ mod tests {
             let undone = self.stack.undo().expect("there is something to undo");
             let progress = match undone.action.clone() {
                 None => None,
-                Some(UndoAction::Rename(renames)) => {
-                    assert_eq!(rename_all(&renames).1, [""; 0]);
+                Some(UndoAction::Rename(renames, stamps)) => {
+                    assert_eq!(rename_unchanged(&renames, &stamps).1, [""; 0]);
                     None
                 }
                 Some(UndoAction::Run(job)) => {

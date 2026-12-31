@@ -102,7 +102,7 @@ impl Workspace {
     }
 
     pub fn prepare(&self) -> Result<()> {
-        // Qt can't create a trash in a data folder that doesn't exist, and every real home has one.
+        // Every real home has a data folder.
         for folder in [self.home().join(".local/share"), self.temporary()].into_iter().chain(self.other()) {
             fs::create_dir_all(folder)?;
         }

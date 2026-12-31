@@ -200,9 +200,7 @@ fn compare_entries(path: &Path, (a, one): (&Side, &Entry), (b, two): (&Side, &En
         (x, y) if x != y => return differs("type", one.describe().into(), two.describe().into()),
         _ => {}
     }
-    // Where trashed files came from is nobody else's business, so Rust hides it. In rust/differences.md.
-    let private_info = one.at.extension().is_some_and(|e| e == "trashinfo") && (one.mode, two.mode) == (0o644, 0o600);
-    if one.mode != two.mode && !private_info {
+    if one.mode != two.mode {
         differs("mode", format!("{:04o}", one.mode), format!("{:04o}", two.mode));
     }
     let during = |side: &Side, entry: &Entry| side.during.is_some_and(|span| span.contains(entry.modified));

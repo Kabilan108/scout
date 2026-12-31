@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(scout VERSION 0.4.0 LANGUAGES CXX)
+project(scout VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,7 +28,7 @@ if(NOT SCOUT_COMMIT)
   endif()
 endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets DBus Concurrent Test)
+find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets DBus Concurrent Test)
 find_package(KF6SyntaxHighlighting REQUIRED)
 find_package(LibArchive REQUIRED)
 
@@ -57,6 +57,10 @@ add_library(scoutcore STATIC
   src/startup.cpp
   src/config.cpp
   src/report.cpp
+)
+qt_add_resources(scoutcore scout_syntax PREFIX /scout BASE data FILES
+  data/syntax/themes/layered-dark.theme
+  data/syntax/themes/layered-light.theme
 )
 set_source_files_properties(src/buildinfo.cpp PROPERTIES COMPILE_DEFINITIONS "SCOUT_COMMIT=\"${SCOUT_COMMIT}\"")
 target_include_directories(scoutcore PUBLIC src)

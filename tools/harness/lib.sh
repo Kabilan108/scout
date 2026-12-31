@@ -98,6 +98,7 @@ CONF
     answered || refuse "$ANSWER"
     export XDG_CONFIG_HOME=$HARNESS/xdg/config XDG_STATE_HOME=$HARNESS/xdg/state
     export XDG_DATA_HOME=$HARNESS/xdg/data XDG_CACHE_HOME=$HARNESS/xdg/cache
+    [ -n "${SCOUT_FONTS:-}" ] && export FONTCONFIG_FILE=$SCOUT_FONTS
     rm -rf "${HARNESS:?}/xdg"
     mkdir -p "$XDG_CONFIG_HOME/scout" "$XDG_STATE_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
 }

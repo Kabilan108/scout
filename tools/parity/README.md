@@ -78,10 +78,9 @@ every millisecond.
 `state` is `done`, `failed` or `cancelled`; the rest are the fields of
 `Progress`. For `rename_all`, `moved` holds the applied pairs, `created` is empty,
 and `state` is `failed` if there are errors. `errors` is compared without regard
-to order, since folders list their entries in none. Two things that are random in
-Qt are ignored: the digits in `.scout-partial-…`, and the inode number Qt adds to
-a name that is taken in the trash (`note.txt-82462217`). Files left under such
-names are matched by where they came from and what they hold.
+to order, since folders list their entries in none. The random digits in
+`.scout-partial-…` and `.scout-rename-…` are ignored. Files left under such names
+are matched by what they hold.
 
 An operation with `cancel_at_bytes` has to end as `cancelled` in both. If one
 finished first, the whole list is tried again, and after three tries it counts as
@@ -204,5 +203,4 @@ other. It doesn't compare owners, extended attributes, access, change and birth
 times, or sparseness: a file with holes equals one full of zeros. With
 `--since-a SECONDS --since-b SECONDS`, times between then and now count as
 "during the run" and equal each other. So do the dates in trash info files, read
-as UTC, and any other date there is a difference even if both sides have it. Info
-files may be 0644 in A and 0600 in B.
+as UTC, and any other date there is a difference even if both sides have it.
