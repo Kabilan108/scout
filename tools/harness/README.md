@@ -24,7 +24,7 @@ each run its own `SCOUT_HARNESS_DIR` and any number can go side by side.
 | Anything the user sees: keys, prompts, popups, previews, colors, layout | `ui-tour.sh` |
 | File chooser dialogs, "Show in folder", `src/service.cpp`, startup | `portal-e2e.sh` |
 | A build about to go to the user | both, against the dotfiles binary |
-| `lib.sh` or `input/` | `selftest.sh` with `SCOUT_INSTALLED` set to an installed scout, then both |
+| `lib.sh` or `input/` | `selftest.sh` with `SCOUT_INSTALLED` set to an installed scout, then both, then `../bench` with `--parts validate --repeats 1` |
 
 ## Steps
 
