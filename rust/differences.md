@@ -21,7 +21,8 @@ Tony decides on the first section before the switch. The others are for referenc
 8. **A previewed file that changes is shown again** at once. The Qt build shows the old contents until the cursor leaves.
 9. **While a preview loads, the last one stays** for 0.15 seconds at most. Then the caption or "reading archive…" shows.
    `J` and `K` do nothing until the new preview is there.
-   While `j` or `k` is held down, the preview waits until the key is let go. The Qt build tries to show every file it passes.
+   While `j` or `k` is held down, photos show as fast as they load, a little behind the cursor. The Qt build only shows files
+   that load before the next key.
 10. **Going back to a tab shows its files at once**, then lists the folder again.
 11. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
     about 210 MB and the Qt build 65; with 100,000 files 260 and 100. Holding `j` at 120 keys a second takes about half of one

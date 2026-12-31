@@ -94,7 +94,7 @@ mod threads {
     /// Threads with nothing to do, and how to give them something.
     static IDLE: Mutex<Vec<(u64, Sender<Work>)>> = Mutex::new(Vec::new());
     /// How many of those are kept, and for how long.
-    const KEPT: usize = 2;
+    const KEPT: usize = 3;
     const REST: Duration = Duration::from_secs(10);
 
     fn idle() -> MutexGuard<'static, Vec<(u64, Sender<Work>)>> {

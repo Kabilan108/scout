@@ -331,104 +331,118 @@ fn moving_on_drops_the_old_load_and_keeps_the_old_preview() {
     assert_eq!(words(&w)[1], "number 59");
 }
 
-/// Forty files that say their number, with the cursor on the first.
-fn numbered() -> Window {
+/// A color for each number under 64, far from every other.
+fn color_of(number: usize) -> [u8; 3] {
+    [number % 4, number / 4 % 4, number / 16].map(|part| 40 + 60 * part as u8)
+}
+
+/// Pictures of one color each, large enough to take a while.
+fn pictures(root: &tempfile::TempDir, count: usize) {
+    const SIDE: u32 = 500;
+    for number in 0..count {
+        let [r, g, b] = color_of(number);
+        let png = rune::image::encode_png_rgba8(SIDE, SIDE, &[r, g, b, 255].repeat((SIDE * SIDE) as usize)).unwrap();
+        fs::write(root.path().join(format!("home/{number:02}.png")), png).unwrap();
+    }
+}
+
+/// The number of the picture in the pane, once everything about it says the same.
+fn picture_shown(w: &Window) -> Option<usize> {
+    let pixels = image(w)?;
+    let (width, height, rgba) = pixels.to_rgba().unwrap();
+    let at = ((height / 2 * width + width / 2) * 4) as usize;
+    let name = w.rt.state.preview.entry.name.to_str().unwrap().to_owned();
+    let number: usize = name.strip_suffix(".png").unwrap().parse().unwrap();
+    assert_eq!(rgba[at..at + 3], color_of(number), "the pixels of another picture than {name}");
+    let Shown::Image(shown) = &w.rt.state.preview.shown else { panic!("an image") };
+    assert!(shown.caption.starts_with(&name), "{name} is called {}", shown.caption);
+    Some(number)
+}
+
+/// Holds a key for `moves` rows at 30 a second. A third of the time a picture takes to load passes for each, however fast
+/// this machine is. Gives the pictures that showed on the way.
+fn held(w: &mut Window, key: &str, moves: usize, takes: Duration) -> Vec<usize> {
+    let mut seen: Vec<usize> = picture_shown(w).into_iter().collect();
+    for _ in 0..moves {
+        type_keys(w, key);
+        for _ in 0..4 {
+            w.rt.frame(1.0 / 120.0);
+            std::thread::sleep(takes / 12);
+            let shown = picture_shown(w);
+            if shown != seen.last().copied() {
+                seen.extend(shown);
+            }
+        }
+    }
+    seen
+}
+
+/// How long the picture under the cursor takes after a jump to it.
+fn time_to_show(w: &mut Window, below: &str) -> Duration {
+    let started = Instant::now();
+    w.go(below);
+    started.elapsed()
+}
+
+#[test]
+fn pictures_show_while_a_key_is_held() {
     let root = root();
-    for i in 0..40 {
-        fs::write(root.path().join(format!("home/{i:02}.txt")), format!("number {i}")).unwrap();
-    }
+    pictures(&root, 31);
     let mut w = Window::open(root, "home");
-    w.wait(1.0);
-    w
-}
+    let takes = time_to_show(&mut w, "home/15.png");
+    w.keys("gg");
+    assert_eq!(picture_shown(&w), Some(0));
 
-fn number_shown(w: &Window) -> usize {
-    words(w)[1].strip_prefix("number ").unwrap().parse().unwrap()
-}
+    let down = held(&mut w, "j", 30, takes);
+    assert!(down.len() >= 5, "only {down:?} showed");
+    assert!(down.is_sorted_by(|a, b| a < b), "an older one replaced a newer one: {down:?}");
+    w.settle();
+    assert_eq!((w.under_cursor().as_str(), picture_shown(&w)), ("30.png", Some(30)));
 
-fn let_go(w: &mut Window) {
-    w.rt.key_up(KeyEvent { key: rune::Key::Text("j".into()), mods: Mods::NONE });
-}
-
-/// What shows `seconds` later, with the clock standing still until what has begun to load is there.
-fn number_after(w: &mut Window, seconds: f64) -> usize {
-    w.rt.frame(seconds);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !w.rt.state.is_idle() {
-        assert!(Instant::now() < deadline, "nothing loads");
-        std::thread::sleep(Duration::from_millis(1));
-        w.rt.frame(0.0);
-    }
-    number_shown(w)
-}
-
-/// As [`number_after`], where nothing should have begun to load.
-fn number_still_there_after(w: &mut Window, seconds: f64) -> usize {
-    w.rt.frame(seconds);
-    for _ in 0..5 {
-        std::thread::sleep(Duration::from_millis(2));
-        w.rt.frame(0.0);
-    }
-    assert!(!w.rt.state.is_idle(), "the pane should still wait");
-    number_shown(w)
+    let up = held(&mut w, "k", 30, takes);
+    assert!(up.len() >= 5, "only {up:?} showed");
+    assert!(up.is_sorted_by(|a, b| a > b), "an older one replaced a newer one: {up:?}");
+    w.settle();
+    assert_eq!((w.under_cursor().as_str(), picture_shown(&w)), ("00.png", Some(0)));
 }
 
 #[test]
-fn a_single_press_is_followed_at_once() {
-    let mut w = numbered();
+fn a_file_passed_never_replaces_the_one_come_back_to() {
+    let root = root();
+    pictures(&root, 4);
+    let mut w = Window::open(root, "home");
+    let takes = time_to_show(&mut w, "home/01.png");
+    // 02 has begun to load when the cursor goes back.
     type_keys(&mut w, "j");
-    w.rt.frame(0.0);
-    assert_eq!(number_still_there_after(&mut w, 0.011), 0);
-    assert_eq!(number_after(&mut w, 0.002), 1);
-    let_go(&mut w);
-    // As fast as anyone presses it, each is a press of its own.
-    for row in 2..20 {
-        type_keys(&mut w, "j");
-        w.rt.frame(0.0);
-        let_go(&mut w);
-        w.rt.frame(0.0);
-        assert_eq!(number_still_there_after(&mut w, 0.011), row - 1);
-        assert_eq!(number_after(&mut w, 0.002), row);
-        w.rt.frame(0.017);
+    w.wait(0.03);
+    type_keys(&mut w, "k");
+    for _ in 0..30 {
+        w.frame();
+        std::thread::sleep(takes / 10);
+        assert_eq!(picture_shown(&w), Some(1));
     }
+    assert!(w.rt.state.is_idle());
 }
 
 #[test]
-fn files_a_held_key_passes_are_not_loaded() {
-    let mut w = numbered();
-    let hold = |w: &mut Window, rows: usize| {
-        // The first press can't be told from a single one.
-        type_keys(w, "j");
-        w.rt.frame(0.0);
-        assert_eq!(number_after(w, 0.033), 1);
-        for _ in 1..rows {
-            type_keys(w, "j");
-            w.rt.frame(0.0);
-            assert_eq!(number_still_there_after(w, 0.033), 1, "loaded on the way");
-        }
-    };
-    hold(&mut w, 20);
-    let_go(&mut w);
-    assert_eq!(number_after(&mut w, 0.0), 20, "it waits for nothing once the key is let go");
-
-    // The key goes up right after the last row, or even in the same frame.
-    for same_frame in [false, true] {
-        let mut w = numbered();
-        hold(&mut w, 10);
-        type_keys(&mut w, "j");
-        if !same_frame {
-            w.rt.frame(0.0);
-        }
-        let_go(&mut w);
-        w.rt.frame(0.0);
-        assert_eq!(number_still_there_after(&mut w, 0.011), 1);
-        assert_eq!(number_after(&mut w, 0.002), 11);
+fn keys_for_the_preview_wait_for_the_file_under_the_cursor() {
+    if !has("pdftoppm") || !has("pdfinfo") {
+        return;
     }
-
-    // Another window has the focus when it goes up, or the last row is reached.
-    let mut w = numbered();
-    hold(&mut w, 10);
-    assert_eq!(number_after(&mut w, 0.08), 10);
+    let root = root();
+    pictures(&root, 1);
+    pdf(&root.path().join("home/book.pdf"), &[RED, GREEN, BLUE]);
+    fs::rename(root.path().join("home/00.png"), root.path().join("home/later.png")).unwrap();
+    let mut w = Window::open(root, "home/book.pdf");
+    assert!(center_is(&w, RED));
+    // The page still shows, but the cursor has left it.
+    type_keys(&mut w, "jJJ");
+    w.frame();
+    assert_eq!(w.rt.state.preview.pdf().map(|pdf| pdf.page), Some(1));
+    w.settle();
+    assert_eq!(w.under_cursor(), "later.png");
+    w.keys("k");
+    assert!(center_is(&w, RED) && caption(&w).ends_with(" · page 1 of 3"), "{}", caption(&w));
 }
 
 #[test]

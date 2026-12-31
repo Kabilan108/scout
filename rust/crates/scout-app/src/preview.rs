@@ -5,6 +5,7 @@
 
 mod animation;
 mod load;
+mod loads;
 mod text;
 mod watch;
 
@@ -12,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rune::{Pixels, Tx, WakeKey};
+use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry, human_size};
-use scout_core::{Cancel, display_name};
 use scout_preview::{ImagePreview, Preview, PreviewOptions, format_time};
 
 use crate::latest::Latest;
@@ -23,14 +24,14 @@ use crate::window::Scout;
 
 use animation::Player;
 use load::{Loaded, Stamp};
+use loads::{Arrived, Loads};
 pub use text::{KEY, LONG, MARGIN, PIECE, STRIDE, Text};
 use watch::FileWatch;
 
 /// How long the cursor rests before the pane follows it.
 const DELAY: f64 = 0.012;
-/// Moves closer together than this come from a key held down. The pane then waits this long, or until the key is let
-/// go, since loading what the cursor only passes would be for nothing. Slow keyboards repeat 20 times a second.
-const HELD: f64 = 0.08;
+/// While it doesn't rest, files begin to load this far apart: as often as most keyboards repeat a key.
+const SKIM: f64 = 1.0 / 30.0;
 /// A load that takes longer shows whose preview is coming instead of the old one.
 const SLOW: f64 = 0.15;
 /// How long after a change to the file, or to the pane's size, it is loaded again.
@@ -117,27 +118,18 @@ pub struct Pdf {
     pub pages: Option<u32>,
 }
 
-struct Loading {
-    id: u64,
-    path: PathBuf,
-    cancel: Cancel,
-}
-
 pub struct Pane {
     pub shown: Shown,
     /// What `shown` is of. Its path is empty when that is nothing.
     pub entry: FileEntry,
     stamp: Option<Stamp>,
-    loading: Option<Loading>,
-    last_id: u64,
+    loads: Loads,
+    /// When the last one was started.
+    started: f64,
     /// In points, and the display's scale.
     pub size: [f32; 2],
     scale: f32,
     follow: Alarm,
-    /// When the cursor last moved.
-    moved: f64,
-    /// The last moves came from a key held down.
-    held: bool,
     slow: Alarm,
     recheck: Alarm,
     resized: Alarm,
@@ -148,7 +140,6 @@ pub struct Pane {
     watch: FileWatch,
     /// The folder shown, once it is watched, and whether the report that this began is still to come.
     inside_watched: Option<(PathBuf, bool)>,
-    loader: Latest<(u64, load::Job)>,
 }
 
 impl Pane {
@@ -157,26 +148,26 @@ impl Pane {
             shown: Shown::Nothing,
             entry: FileEntry::default(),
             stamp: None,
-            loading: None,
-            last_id: 0,
+            loads: Loads::new(|| {
+                let handle = handle.clone();
+                Latest::new("load-preview", move |(id, job): (u64, load::Job)| {
+                    job.run(&mut |loaded, last| {
+                        handle.update_if(move |s, tx| s.preview_loaded(id, loaded, last, tx));
+                    });
+                })
+            }),
+            started: f64::NEG_INFINITY,
             size: [0.0; 2],
             scale: 1.0,
             follow: Alarm::new(30),
-            moved: f64::NEG_INFINITY,
-            held: false,
             slow: Alarm::new(31),
             recheck: Alarm::new(32),
             resized: Alarm::new(33),
             next_frame: Alarm::new(34),
             begun: Alarm::new(35),
             rested: Alarm::new(36),
-            watch: FileWatch::new(handle.clone()),
+            watch: FileWatch::new(handle),
             inside_watched: None,
-            loader: Latest::new("load-preview", move |(id, job): (u64, load::Job)| {
-                job.run(&mut |loaded, last| {
-                    handle.update_if(move |s, tx| s.preview_loaded(id, loaded, last, tx));
-                });
-            }),
         }
     }
 
@@ -195,23 +186,9 @@ impl Pane {
         }
     }
 
-    /// Whether to listen for a key going up. Each one heard costs a frame, so only while something waits for it.
-    pub fn waits_for_key(&self) -> bool {
-        self.held && self.follow.is_set()
-    }
-
     /// The pane follows the cursor and has loaded what is there.
     pub(crate) fn is_idle(&self) -> bool {
-        !self.follow.is_set() && self.loading.is_none()
-    }
-
-    fn cancel(&mut self) {
-        if let Some(loading) = self.loading.take() {
-            loading.cancel.cancel();
-            self.loader.clear();
-        }
-        self.slow.clear();
-        self.begun.clear();
+        !self.follow.is_set() && self.loads.are_done()
     }
 
     /// The window is about to have the folder in the preview watched, if there is one.
@@ -221,9 +198,11 @@ impl Pane {
         }
     }
 
-    /// Forgets a load and a planned one. What is shown stays.
+    /// Forgets all loads, also a planned one. What is shown stays.
     pub(crate) fn stop(&mut self) {
-        self.cancel();
+        self.loads.stop();
+        self.slow.clear();
+        self.begun.clear();
         self.follow.clear();
     }
 
@@ -286,38 +265,25 @@ impl Scout {
         self.show_preview && self.current.at_cursor().is_some_and(|e| self.is_shown(e))
     }
 
-    /// The cursor moved: what was loading isn't wanted any more, and the pane follows shortly.
+    /// The cursor moved. The pane follows shortly, also while the cursor keeps moving.
     pub(crate) fn preview_follows(&mut self, tx: &mut Tx) {
-        let under = self.current.at_cursor().map(|e| e.path.as_path());
-        if self.preview.loading.as_ref().is_some_and(|l| Some(l.path.as_path()) != under) {
-            self.preview.cancel();
+        let now = tx.clock();
+        let under = self.current.at_cursor();
+        let is_shown = under.is_some_and(|e| self.is_shown(e));
+        let pane = &mut self.preview;
+        if !under.is_some_and(|e| pane.loads.is_wanted(&e.path)) {
+            pane.slow.clear();
+            pane.begun.clear();
+            if pane.loads.cursor_moved(under.map(|e| e.path.as_path()), is_shown, now) {
+                pane.slow.set(now + SLOW, tx);
+            }
         }
+        let rested = now + DELAY;
+        let planned = pane.follow.at.map_or(rested, |at| rested.min(at.max(pane.started + SKIM)));
+        pane.follow.set(planned, tx);
         if self.shelf.follows_cursor() && !self.shelf_is_current() {
             self.shelf.stop();
         }
-        let now = tx.clock();
-        self.preview.held = now - self.preview.moved < HELD;
-        self.preview.moved = now;
-        self.preview.follow.set(now + if self.preview.held { HELD } else { DELAY }, tx);
-    }
-
-    /// Whatever key it was, the cursor may rest now.
-    pub(crate) fn key_released(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = self.settle(tx);
-        let at = self.preview.moved + DELAY;
-        if self.preview.follow.is_set() {
-            if tx.clock() < at {
-                self.preview.follow.set(at, tx);
-            } else {
-                // Now, since an alarm would only ring in the next frame.
-                self.preview.follow.clear();
-                changed |= self.update_preview(false, tx);
-            }
-        }
-        if !changed {
-            tx.live_only();
-        }
-        changed
     }
 
     /// `Ctrl-r`: looks at what is shown again, also where the listing of the current folder stays the same.
@@ -348,7 +314,7 @@ impl Scout {
         let Some((_, began @ true)) = &mut self.preview.inside_watched else { return false };
         *began = false;
         // Anything that loads now replaces the folder.
-        if matches!(self.preview.shown, Shown::Folder) && self.preview.loading.is_none() {
+        if matches!(self.preview.shown, Shown::Folder) && self.preview.loads.are_done() {
             let entry = self.preview.entry.clone();
             self.load_again(Some(entry), tx);
         }
@@ -368,8 +334,7 @@ impl Scout {
         if self.preview.follow.rings(now, tx) {
             changed |= self.update_preview(false, tx);
         }
-        // The cursor may be passing a file that isn't wanted.
-        if !self.preview.follow.is_set() && self.preview.recheck.rings(now, tx) {
+        if self.preview.recheck.rings(now, tx) {
             self.shelf.forget();
             changed |= self.update_preview(true, tx);
         }
@@ -377,7 +342,7 @@ impl Scout {
             self.load_again(None, tx);
         }
         if self.preview.begun.rings(now, tx)
-            && let Err(e) = self.preview.loader.hurry()
+            && let Err(e) = self.preview.loads.hurry()
         {
             scout_core::logging::error(&format!("can't start loading a preview: {e}"));
         }
@@ -409,7 +374,7 @@ impl Scout {
             self.replace_shown(Shown::Nothing, FileEntry::default(), None);
             return true;
         };
-        if self.preview.loading.as_ref().is_some_and(|l| l.path == entry.path) {
+        if self.preview.loads.is_wanted(&entry.path) {
             if again {
                 self.preview.recheck.set(tx.clock() + CHANGED, tx);
             }
@@ -439,23 +404,13 @@ impl Scout {
 
     /// `known` is what the file was when last loaded: if it still is, nothing happens.
     fn load(&mut self, entry: FileEntry, page: u32, pages: Option<u32>, known: Option<(FileEntry, Option<Stamp>)>, tx: &mut Tx) {
-        self.preview.cancel();
-        self.preview.last_id += 1;
-        let (id, cancel) = (self.preview.last_id, Cancel::default());
-        self.preview.loading = Some(Loading { id, path: entry.path.clone(), cancel: cancel.clone() });
-        let job = load::Job {
-            entry,
-            page,
-            pages,
-            known,
-            options: self.preview.options(),
-            sorting: self.options,
-            family: self.look.family,
-            cancel,
-        };
-        self.preview.begun.set(tx.clock() + SLOW, tx);
-        if let Err(e) = self.preview.loader.send((id, job)) {
-            self.preview.loading = None;
+        let (options, sorting, family) = (self.preview.options(), self.options, self.look.family);
+        let (path, now) = (entry.path.clone(), tx.clock());
+        let job = |cancel| load::Job { entry, page, pages, known, options, sorting, family, cancel };
+        self.preview.slow.clear();
+        self.preview.started = now;
+        self.preview.begun.set(now + SLOW, tx);
+        if let Err(e) = self.preview.loads.start(path, now, job) {
             scout_core::logging::error(&format!("can't start loading a preview: {e}"));
         }
     }
@@ -463,13 +418,10 @@ impl Scout {
     fn preview_loaded(&mut self, id: u64, loaded: Loaded, last: bool, tx: &mut Tx) -> bool {
         // Moves that wait to be applied may leave the file.
         let moved = self.settle(tx);
-        if self.preview.loading.as_ref().is_none_or(|l| l.id != id) {
-            return moved;
-        }
-        self.preview.slow.clear();
-        self.preview.begun.clear();
-        if last {
-            self.preview.loading = None;
+        let Some(arrived) = self.preview.loads.arrived(id, last) else { return moved };
+        if arrived == Arrived::Wanted {
+            self.preview.slow.clear();
+            self.preview.begun.clear();
         }
         tx.instant();
         match loaded {
@@ -498,7 +450,9 @@ impl Scout {
                 let shown = self.shown(preview, old);
                 self.replace_shown(shown, entry, stamp);
                 self.text_starts(tx);
-                self.turn_back(tx);
+                if arrived == Arrived::Wanted {
+                    self.turn_back(tx);
+                }
             }
         }
         true
@@ -542,8 +496,10 @@ impl Scout {
 
     /// Whose preview is on its way, once the old one has stood there for too long.
     fn show_waiting(&mut self) -> bool {
-        let Some(loading) = &self.preview.loading else { return false };
-        let Some(entry) = self.current.at_cursor().filter(|e| e.path == loading.path).cloned() else { return false };
+        let Some(wanted) = self.preview.loads.wanted() else { return false };
+        let Some(entry) = self.current.at_cursor().filter(|e| e.path == wanted).cloned() else { return false };
+        // The cursor rests, so nobody looks for the files it passed.
+        self.preview.loads.stop_passed();
         if entry.is_dir {
             self.replace_shown(Shown::Nothing, FileEntry::default(), None);
             return true;

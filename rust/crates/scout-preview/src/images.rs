@@ -13,7 +13,7 @@ use rune::{
 use scout_core::Cancel;
 
 use crate::raster::contain;
-use crate::{Frame, animation, jpeg, raster, read_file, worker};
+use crate::{Frame, animation, jpeg, raster, read_file, webp, worker};
 
 pub const UNSUPPORTED: &str = "Unsupported image format";
 pub const UNREADABLE: &str = "Unable to read image data";
@@ -369,6 +369,7 @@ pub fn decode_here(
             let bytes = first.as_deref().unwrap_or(bytes);
             contain(bytes, side, stated_size(bytes), icon_limits())
         }
+        Format::Webp if !animation::is_animated_webp(bytes) => webp::decode(bytes, side, cancel),
         Format::Gif | Format::Webp => match animation::load(bytes, side, cancel, early) {
             Some(animated) => animated,
             None => contain(bytes, side, size, limits()),
@@ -419,6 +420,7 @@ fn decoding_bytes(bytes: &[u8], format: Format, size: Option<(u32, u32)>, side: 
         Format::Jpeg => jpeg::decoding_bytes(bytes, side),
         Format::Png if raster::is_interlaced(bytes) => whole(8),
         Format::Png => Some(result_bytes(size?, side)),
+        Format::Webp if !animation::is_animated_webp(bytes) => whole(webp::bytes_per_pixel(bytes)),
         Format::Gif | Format::Webp => Some(animation::decoding_bytes(size?).max(whole(9)?)),
         Format::Bmp | Format::Heif => whole(9),
         Format::Avif => whole(12),
