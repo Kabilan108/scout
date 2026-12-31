@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::{ScrollPos, Tx, WakeKey};
 use scout_core::fileops::{Task, TaskId, TaskState};
 use scout_core::keymap::{self, SheetGroup};
-use scout_core::launcher::{readable_start, readable_tail};
+use scout_core::launcher::{readable_start, readable_tail, readable_whole};
 
 use crate::prompt::Act;
 use crate::ui::{card, keysheet};
@@ -114,8 +114,9 @@ pub struct Failure {
 }
 
 pub struct List {
-    /// Shown instead of the card's `meta` while some of the list doesn't show, if there is anything to say.
-    pub meta_if_cut: Option<String>,
+    /// Shown instead of the card's `meta` while some of the list doesn't show.
+    pub meta_if_cut: String,
+    pub scrolls: bool,
     /// Some of it is left out or shortened, however large the card is.
     pub cut: bool,
 }
@@ -226,11 +227,18 @@ impl Scout {
             Some(Failure { title: title.into(), meta: meta.into(), lines: readable_tail(output), list: None });
     }
 
-    /// The same for a list, whose first lines are shown. While some of it isn't, `meta_if_cut` takes the place of `meta`.
-    pub fn show_failed(&mut self, title: &str, meta: &str, meta_if_cut: Option<String>, list: &[&str], tx: &mut Tx) {
+    /// The same for a list. If all of it is somewhere else too, `elsewhere` says so in place of `meta` while the card shows
+    /// only its start. Otherwise the card has all of it, and scrolls.
+    pub fn show_failed(&mut self, title: &str, meta: &str, elsewhere: Option<String>, list: &[&str], tx: &mut Tx) {
         tx.instant();
-        let (lines, cut) = readable_start(list);
-        let list = Some(List { meta_if_cut, cut });
+        let (lines, list) = match elsewhere {
+            Some(meta_if_cut) => {
+                let (lines, cut) = readable_start(list);
+                (lines, List { meta_if_cut, scrolls: false, cut })
+            }
+            None => (readable_whole(list), List { meta_if_cut: format!("{meta}, scroll to see all"), scrolls: true, cut: false }),
+        };
+        let list = Some(list);
         self.overlays.failure = Some(Failure { title: title.into(), meta: meta.into(), lines, list });
     }
 

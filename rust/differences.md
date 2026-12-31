@@ -38,6 +38,11 @@ Tony decides on the first section before the switch. The others are for referenc
 - Nothing touches a copy that is still being made: "is still being copied". This also holds for a second scout.
 - A copied access list never gives the copy's new group more than others get. In the Qt build it can for the instant before the
   mode is set.
+  The same goes for a folder's default list, which is for what is made there later. A move that had to take rights from it keeps
+  the original. The Qt build copies that list as it is and says nothing.
+- A move to another disk that would lose a program's file capabilities keeps the original and says so. The Qt build drops them.
+- When a failed bulk rename leaves files under other names and scout.log can't take the list, the card has all of it and scrolls.
+  The Qt build says that they are listed in the log.
 - Undoing the move of two names of one file works on a disk without creation times too. The Qt build leaves the second one alone
   there, since moving the first changes the only time it has to go by.
 - While a copy or a move runs, renames and new files also keep away from a copy that had to be called "name (2)".
@@ -58,7 +63,8 @@ Tony decides on the first section before the switch. The others are for referenc
 - Very deep trees, and names of up to 255 bytes, can be copied and deleted.
 - Failed copies and restores leave nothing behind: no hidden copy, no empty folders. The Qt build leaves the folders it made for
   something it then couldn't restore.
-- Errors name the file as it will be called, not the hidden name it has while it is copied.
+- Errors name the file as it will be called, not the hidden name it has while it is copied. Only "partial copy left behind" gives
+  the hidden name, which is where to look for it.
 - Creating something where a dangling symlink is says "already exists".
 - A symlink given with a trailing slash is copied as the symlink. A file that claims to be empty but isn't is copied whole.
 - Copying "/" is refused as copying a folder into itself.
@@ -146,6 +152,14 @@ Tony decides on the first section before the switch. The others are for referenc
 - On overlayfs, a folder moved to another disk can stay behind empty, with an error: it gets a new creation time when what is in
   it goes.
 - Undo can't tell a file from one that replaced it within the same few milliseconds.
+- Without creation times, undoing a second bulk rename of the same files can be refused, as undoing the first changed the only time
+  there is to go by.
+- If a folder's default access list names a user, that user can read a copy made there of a file they couldn't read. `cp -p` does
+  the same.
+- A file can shut out its group and let in everybody else, as mode 0604 does. In a copy that gets another group, members of the old
+  one count as everybody else.
+- On a disk where every file has the same group (vfat, some network disks), a move of a file from another group keeps the original
+  if that group may do more than others, as with mode 0640 or 0664.
 - A new file can get the number of one that a running task has just deleted. Until that task ends, it can't be renamed: "a task is
   using it".
 - Names longer than 245 bytes can't be trashed.

@@ -1128,3 +1128,112 @@ fn a_missing_source_is_called_that_across_disks() {
         assert_eq!(names(other.path()), [""; 0]);
     }
 }
+
+/// What is made in the folder later would give the new group the old one's rights.
+#[test]
+fn a_default_list_gives_the_new_group_no_more_than_others() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let me = rustix::process::getuid().as_raw();
+    let from = tree.path().join("from");
+    // The group's and everybody else's own rights are the same, so the mode says nothing about it.
+    for (name, rights) in [("wide", [7, 7, 7, 7, 0]), ("same", [7, 5, 5, 5, 5])] {
+        fs::create_dir_all(from.join(name)).unwrap();
+        give_to(&from.join(name), group);
+        chmod(from.join(name), 0o755);
+        if !give(&from.join(name), DEFAULT, &access_list(me, rights)) {
+            return;
+        }
+    }
+    let sources = ["wide", "same"].map(|name| from.join(name));
+    let p = run_on(without_group(group), move_to(&sources, other.path().to_owned()));
+    let kept = "copied, but the original was kept: the copy lacks some of its metadata";
+    let wide = other.path().join("wide");
+    assert_eq!(p.errors, [format!("{}: {kept}", sources[0].display()), without_its_group(&sources[0], &wide, group)]);
+    assert_eq!(p.moved, [(sources[1].clone(), other.path().join("same"))]);
+    assert!(exists(&sources[0]) && !exists(&sources[1]));
+    // Nothing else about it changed.
+    assert_eq!((list_rights(&attribute(&wide, DEFAULT).unwrap()), mode(&wide)), ([7, 7, 7, 0, 0], 0o755));
+    write(wide.join("later"), "x");
+    assert_eq!(mode(wide.join("later")) & 0o077, 0);
+    assert_eq!(attribute(&other.path().join("same"), DEFAULT), Some(access_list(me, [7, 5, 5, 5, 5])));
+
+    // With its group, it keeps the list.
+    let p = run(move_to(&sources[..1], tree.path().join("beta")));
+    assert_eq!(p.errors, [""; 0]);
+    let p = run(move_to(&[tree.path().join("beta/wide")], other.path().to_owned()));
+    assert_eq!((p.errors, list_rights(&attribute(&other.path().join("wide (2)"), DEFAULT).unwrap())), (vec![], [7, 7, 7, 7, 0]));
+}
+
+/// Some network disks say yes and do nothing.
+#[test]
+fn a_group_that_only_seems_to_change_did_not() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let (secret, beta) = (tree.path().join("secret"), tree.path().join("beta"));
+    write(&secret, "x");
+    give_to(&secret, group);
+    chmod(&secret, 0o640);
+    let p = run_on(
+        Host { set_group: Box::new(|_, _| Ok(())), ..host(|_, _, _| {}) },
+        copy(std::slice::from_ref(&secret), beta.clone()),
+    );
+    assert_eq!(p.errors, [without_its_group(&secret, &beta.join("secret"), group)]);
+    assert_eq!(mode(beta.join("secret")), 0o600);
+}
+
+/// Another program can swap a file between the look at it and opening it.
+#[test]
+fn attributes_belong_to_the_file_that_was_looked_at() {
+    let tree = tree();
+    let place = sys::Place::find(&tree.path().join("notes.md")).unwrap();
+    let stat = |name: &str| Stat::at(&place.folder, name).unwrap();
+    let progress = Mutex::new(Progress::default());
+    let job = Job::Delete { sources: Vec::new() };
+    let (cancel, ended) = (Cancel::default(), Condvar::new());
+    let shared = Shared { id: TaskId(0), job, stamps: Vec::new(), recorded: None, cancel, progress, ended };
+    let run = Run::new(&shared, host(|_, _, _| {}), &|| {});
+    let of =
+        |now: Stat, name: &str| crate::fileops::copy::attributes_of(&run, place.folder.as_fd(), name.as_ref(), &now).map(|_| ());
+    assert_eq!(of(stat("notes.md"), "notes.md"), Ok(()));
+    assert_eq!(of(stat("notes.md"), "file2.txt"), Err(Errno::STALE));
+    assert_eq!(of(stat("alpha"), "beta"), Err(Errno::STALE));
+}
+
+/// They are never copied, as they lend rights, so a move would lose them for good.
+#[test]
+fn a_move_says_that_file_capabilities_are_lost() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let source = tree.path().join("notes.md");
+    let host = || {
+        let real = Host::default().list_attributes;
+        let list = move |file: BorrowedFd<'_>, buffer: &mut [u8]| {
+            const NAME: &[u8] = b"security.capability\0";
+            let of_folder = Stat::of(file)?.is_folder();
+            let own = match real(file, buffer) {
+                // As in the Nix sandbox.
+                Err(Errno::OPNOTSUPP) => 0,
+                other => other?,
+            };
+            if of_folder {
+                return Ok(own);
+            }
+            if !buffer.is_empty() {
+                buffer[own..own + NAME.len()].copy_from_slice(NAME);
+            }
+            Ok(own + NAME.len())
+        };
+        Host { list_attributes: Box::new(list), ..host(|_, _, _| {}) }
+    };
+    // A copy never had them.
+    assert_eq!(run_on(host(), copy(std::slice::from_ref(&source), tree.path().join("beta"))).errors, [""; 0]);
+    let p = run_on(host(), move_to(std::slice::from_ref(&source), other.path().to_owned()));
+    let shown = source.display();
+    let expected = [
+        format!("{shown}: copied, but the original was kept: the copy lacks some of its metadata"),
+        format!("{shown}: copied without its file capabilities (Operation not permitted)"),
+    ];
+    assert_eq!((p.errors, exists(&source)), (expected.to_vec(), true));
+}

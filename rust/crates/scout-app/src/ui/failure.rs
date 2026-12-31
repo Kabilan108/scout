@@ -1,9 +1,10 @@
 //! Why an action or a bulk rename failed. Qt source: FailureCard in overlays.cpp.
 
 use rune::text::{RichLayoutOptions, measure_lines_with};
-use rune::{El, col, row};
+use rune::{El, ScrollSpec, col, row};
 
 use super::card::{self, Room};
+use super::columns;
 use crate::look::Look;
 use crate::overlays::Failure;
 
@@ -30,8 +31,12 @@ pub fn card(look: &Look, failure: &Failure, room: Room) -> El {
     let mut meta = &failure.meta;
     // A short card drops what matters least.
     if let Some(list) = &failure.list {
-        meta = list.meta_if_cut.as_ref().filter(|_| list.cut || lines.len() > fitting).unwrap_or(meta);
-        lines.truncate(fitting);
+        if list.cut || lines.len() > fitting {
+            meta = &list.meta_if_cut;
+        }
+        if !list.scrolls {
+            lines.truncate(fitting);
+        }
     } else {
         lines.drain(..lines.len().saturating_sub(fitting));
     }
@@ -42,13 +47,20 @@ pub fn card(look: &Look, failure: &Failure, room: Room) -> El {
         header = header.child(card::words(look, meta.as_str(), p.subtext).pl(16.0));
     }
     let output = lines.into_iter().map(|words| row().h(line).center_y().child(card::words(look, words, p.text)));
+    let output = col().px(card::PADDING).children(output);
+    let output = if failure.list.as_ref().is_some_and(|list| list.scrolls) {
+        let list = col().key("failure-list").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(output.w_full());
+        columns::scroll_bar(p).fill_viewport(list).w_full().grow(1.0).min_h(0.0)
+    } else {
+        output.grow(1.0).min_h(0.0)
+    };
     let footer = row().h(card::footer_height(look)).px(card::PADDING).center_y().child(card::hint(look, "Esc close"));
     let card = card::frame(look)
         .key("failure")
         .absolute(room.width - card::SHADOW_SIDE - width, room.bottom - card::SHADOW_BOTTOM - height)
         .size(width, height)
         .child(header)
-        .child(col().px(card::PADDING).grow(1.0).min_h(0.0).children(output))
+        .child(output)
         .child(footer);
     card::on_any_button(card, |s, tx| {
         tx.instant();

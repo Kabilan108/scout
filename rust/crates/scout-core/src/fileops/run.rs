@@ -6,7 +6,7 @@ use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rustix::fs::{CWD, Gid, XattrFlags, fchown, fgetxattr, fsetxattr, symlinkat, syncfs};
+use rustix::fs::{CWD, Gid, XattrFlags, fchown, fgetxattr, flistxattr, fsetxattr, symlinkat, syncfs};
 use rustix::io::{Errno, Result};
 
 use super::across::{Move, Waiting};
@@ -53,6 +53,8 @@ pub(super) type Sync = dyn Fn(BorrowedFd<'_>) -> Result<()> + Send;
 /// Gives an open file or folder an extended attribute: its name, then its value.
 pub(super) type SetAttribute = dyn Fn(BorrowedFd<'_>, &[u8], &[u8]) -> Result<()> + Send;
 
+/// Reads the names of the extended attributes, each with a NUL after it, or their size into an empty buffer.
+pub(super) type ListAttributes = dyn Fn(BorrowedFd<'_>, &mut [u8]) -> Result<usize> + Send;
 /// Reads an extended attribute by its name, or its size into an empty buffer.
 pub(super) type GetAttribute = dyn Fn(BorrowedFd<'_>, &[u8], &mut [u8]) -> Result<usize> + Send;
 /// Gives an open file or folder to a group.
@@ -66,6 +68,7 @@ pub(super) struct Host {
     pub step: Box<OnStep>,
     pub sync: Box<Sync>,
     pub set_attribute: Box<SetAttribute>,
+    pub list_attributes: Box<ListAttributes>,
     pub get_attribute: Box<GetAttribute>,
     pub set_group: Box<SetGroup>,
     /// What a job is going to work on. Can hang on a dead network mount.
@@ -79,6 +82,7 @@ impl Default for Host {
             step: Box::new(|_, _, _| {}),
             sync: Box::new(|file| syncfs(file)),
             set_attribute: Box::new(|file, name, value| fsetxattr(file, name, value, XattrFlags::empty())),
+            list_attributes: Box::new(|file, buffer| flistxattr(file, buffer)),
             get_attribute: Box::new(|file, name, buffer| fgetxattr(file, name, buffer)),
             set_group: Box::new(|file, group| fchown(file, None, Some(Gid::from_raw(group)))),
             look_up: Box::new(Claims::of),
@@ -142,7 +146,11 @@ impl Run<'_> {
         self.update(|p| p.current = path.display().to_string());
     }
     pub fn error(&self, path: &Path, message: &str) {
-        self.update(|p| p.errors.push(format!("{}: {message}", staging::final_path(path).display())));
+        self.error_at(&staging::final_path(path), message);
+    }
+    /// With the path as it is, even if that is a hidden name.
+    pub fn error_at(&self, path: &Path, message: &str) {
+        self.update(|p| p.errors.push(format!("{}: {message}", path.display())));
     }
     pub fn os_error(&self, path: &Path, error: Errno) {
         self.error(path, &os_message(&error.into()));

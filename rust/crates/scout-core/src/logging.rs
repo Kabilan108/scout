@@ -105,10 +105,11 @@ pub fn path() -> Option<PathBuf> {
     lock().as_ref().filter(|l| l.file.is_some()).map(|l| l.path.clone())
 }
 
-pub fn write(level: Level, text: &str) {
+/// Whether all of it is in the file now.
+pub fn write(level: Level, text: &str) -> bool {
     let body = text.replace('\n', "\n    ");
     let mut log = lock();
-    let Some(log) = log.as_mut() else { return };
+    let Some(log) = log.as_mut() else { return false };
     let line = format!("{} [{}] {} {body}\n", stamp::now(crash::local_offset), std::process::id(), level.letter());
     write_all(rustix::stdio::stderr(), line.as_bytes());
     // Before writing: an idle process's descriptor may point at a rotated, even deleted, file.
@@ -118,9 +119,7 @@ pub fn write(level: Level, text: &str) {
         log.file = open_file(&log.c_path).ok();
         log.publish();
     }
-    if let Some(file) = &log.file {
-        write_all(file.as_fd(), line.as_bytes());
-    }
+    log.file.as_ref().is_some_and(|file| write_all(file.as_fd(), line.as_bytes()))
 }
 pub fn info(text: &str) {
     write(Level::Info, text);
@@ -206,15 +205,16 @@ fn is_stale(file: BorrowedFd, path: &std::ffi::CStr) -> bool {
     }
 }
 
-/// Logging has nowhere to report its own failures, so what can't be written is dropped.
-fn write_all(to: BorrowedFd, mut data: &[u8]) {
+/// What can't be written is dropped. False if that is any of it.
+fn write_all(to: BorrowedFd, mut data: &[u8]) -> bool {
     while !data.is_empty() {
         match rustix::io::write(to, data) {
             Ok(n) if n > 0 => data = &data[n..],
             Err(rustix::io::Errno::INTR) => {}
-            _ => return,
+            _ => return false,
         }
     }
+    true
 }
 
 #[cfg(test)]

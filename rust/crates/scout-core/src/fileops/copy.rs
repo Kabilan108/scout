@@ -76,7 +76,7 @@ impl Copied {
     }
 }
 
-fn attributes_of(run: &Run<'_>, folder: BorrowedFd<'_>, name: &OsStr, now: &Stat) -> rustix::io::Result<Attributes> {
+pub(super) fn attributes_of(run: &Run<'_>, folder: BorrowedFd<'_>, name: &OsStr, now: &Stat) -> rustix::io::Result<Attributes> {
     let file = match now.kind {
         FileType::RegularFile => open_file(folder, name)?,
         FileType::Directory => sys::open_folder(folder, name)?,
@@ -86,7 +86,7 @@ fn attributes_of(run: &Run<'_>, folder: BorrowedFd<'_>, name: &OsStr, now: &Stat
     if !Stat::of(&file)?.same_file(now) {
         return Err(Errno::STALE);
     }
-    Attributes::read(&*run.host.get_attribute, &file)
+    Attributes::read(&run.host, &file)
 }
 
 /// A complete copy that still has its hidden name.
@@ -169,7 +169,8 @@ impl Staged {
 
     pub fn discard(&self, run: &Run<'_>) {
         if !remove(run, &self.place, Which::Staged(&self.made)) {
-            run.error(&self.place.path, "partial copy left behind");
+            // By the name it has, or nobody could find it.
+            run.error_at(&self.place.path, "partial copy left behind");
         }
     }
 
@@ -355,7 +356,7 @@ impl Copier<'_> {
             self.run.error(path, INSIDE_ITSELF);
             return Err(());
         }
-        let attributes = Attributes::read(&*self.run.host.get_attribute, &source).map_err(|e| self.attributes_error(path, e))?;
+        let attributes = Attributes::read(&self.run.host, &source).map_err(|e| self.attributes_error(path, e))?;
 
         // Nobody else gets in before the access list is there, and the owner's rights let entries be added.
         let (folder, copy) = self.target(name);
@@ -378,7 +379,7 @@ impl Copier<'_> {
             self.run.error(path, UNSUPPORTED);
             return Err(());
         }
-        let attributes = Attributes::read(&*self.run.host.get_attribute, &input).map_err(|e| self.attributes_error(path, e))?;
+        let attributes = Attributes::read(&self.run.host, &input).map_err(|e| self.attributes_error(path, e))?;
         let (folder, copy) = self.target(name);
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
         let output = openat(folder, copy, flags, Mode::RUSR | Mode::WUSR).map_err(self.target_error(path))?;

@@ -19,15 +19,46 @@ fn fail(w: &mut Window, stranded: &[String]) {
     w.settle();
 }
 
+/// In a window that is too low for the list.
+fn shows_all_by_scrolling(w: &mut Window) {
+    let height = w.rt.viewport().1;
+    w.resize(1280.0, 220.0);
+    assert_eq!(card(w)[1], "9 files, scroll to see all");
+    let [_, top, _, card_height] = w.rect("failure").unwrap();
+    let seen = |w: &Window, words: &str| {
+        let texts = w.texts_in("failure");
+        let (_, [_, y, _, h]) = texts.iter().find(|(text, _)| text.contains(words)).unwrap();
+        *y >= top && y + h <= top + card_height
+    };
+    assert!(seen(w, "/m/f1 ") && !seen(w, "/m/f9 "));
+    let [x, y, width, _] = w.rect("failure-list").unwrap();
+    w.rt.pointer_move(x + width / 2.0, y + 5.0);
+    w.rt.wheel(x + width / 2.0, y + 5.0, -2000.0);
+    w.wait(0.5);
+    assert!(seen(w, "/m/f9 ") && !seen(w, "/m/f1 "));
+    assert!(w.rect("failure").is_some(), "the wheel doesn't close it");
+    w.resize(1280.0, height);
+}
+
 #[test]
 fn a_failed_rollback_shows_the_start_of_its_list_and_logs_all_of_it() {
     let mut w = Window::open(root(), "home");
     // Short enough for one row each.
     let stranded: Vec<String> = (1..=9).map(|i| format!("recovery needed: /m/f{i} is now at /m/g{i}")).collect();
-    // Without a log, the card can't point to it.
+    // Without a log, the card is the only place, so it has them all.
     fail(&mut w, &stranded);
     assert_eq!(card(&w)[..2], ["rename failed: last → fail: Permission denied", "9 files"]);
-    assert_eq!(card(&w)[2..8], stranded[..6]);
+    assert_eq!(card(&w)[2..11], stranded);
+    shows_all_by_scrolling(&mut w);
+
+    // The same where the disk of the log is full.
+    let full = w.path("state/full.log");
+    std::os::unix::fs::symlink("/dev/full", &full).unwrap();
+    logging::open(&full, logging::MAX_BYTES).unwrap();
+    fail(&mut w, &stranded);
+    assert_eq!((card(&w)[1].as_str(), &card(&w)[2..11]), ("9 files", &stranded[..]));
+    shows_all_by_scrolling(&mut w);
+    logging::close();
 
     let log = w.path("state/scout.log");
     logging::open(&log, logging::MAX_BYTES).unwrap();
