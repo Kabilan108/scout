@@ -94,7 +94,7 @@ pub struct Scout {
     pub(crate) listings: u64,
     pub(crate) last_row: usize,
     /// Cursor moves not applied yet, so that a burst of held keys redraws once.
-    pub(crate) pending_moves: i64,
+    pub(crate) pending_moves: Option<i64>,
 
     /// Keys typed before the current folder was listed, and when that began.
     pub(crate) typed_ahead: Vec<KeyEvent>,
@@ -241,7 +241,7 @@ impl Scout {
             wanted_from: 0,
             listings: 0,
             last_row: 0,
-            pending_moves: 0,
+            pending_moves: None,
             typed_ahead: Vec::new(),
             listing_since: 0.0,
             marks: Marks::default(),
@@ -359,7 +359,7 @@ impl Scout {
         ready(&self.parent)
             && ready(&self.current)
             && ready(&self.inside)
-            && self.pending_moves == 0
+            && self.pending_moves.is_none()
             && self.preview.is_idle()
             && self.work.is_done()
             && self.files.is_idle()

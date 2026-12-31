@@ -44,6 +44,22 @@ fn ask_in(root: tempfile::TempDir, mut request: ChooserRequest) -> Dialog {
     Dialog { w: Window::of(root, app), answers }
 }
 
+#[test]
+fn a_dialog_opened_on_a_file_shows_it_however_early_the_listing_comes() {
+    let root = tree();
+    for i in 0..500 {
+        fs::write(root.path().join(format!("home/x{i:03}")), "").unwrap();
+    }
+    let file = root.path().join("home/x250");
+    let request = ChooserRequest { mode: ChooserMode::Save, current_file: Some(file), ..ChooserRequest::default() };
+    let app = dialog_app(places(root.path()), request, Reply::new(|_| ()), None);
+    let mut w = Window::listed_first(root, app, scout_app::window::SIZE);
+    w.frame();
+    assert_eq!(w.under_cursor(), "x250");
+    let [_, top, _, height] = w.rect("current").unwrap();
+    assert!((top..top + height).contains(&w.row_at("x250").1));
+}
+
 fn ask(request: ChooserRequest) -> Dialog {
     ask_in(tree(), request)
 }
