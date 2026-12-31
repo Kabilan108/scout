@@ -56,11 +56,12 @@ impl Copied {
     /// into memory can change it without the file's time changing until the kernel next writes the page back.
     pub fn unchanged(&self, run: &Run<'_>, folder: BorrowedFd<'_>, parent: EntryId, name: &OsStr, now: &Stat) -> Option<EntryId> {
         let Original { id, stat: then, attributes } = self.entries.get(&(parent, name.to_owned()))?;
-        let same = then.stamp == now.stamp
+        let same = now.is_still(then)
             && (then.kind, then.mode, then.uid, then.gid) == (now.kind, now.mode, now.uid, now.gid)
             && (now.is_folder() || (then.modified, then.size) == (now.modified, now.size))
-            // This time alone says too little: it also changes when another name of the same file is removed.
-            && (then.changed == now.changed || attributes_of(run, folder, name, now).is_ok_and(|now| now == *attributes));
+            // The change time wouldn't do. It also changes when another name of the file is removed, and where the clock is
+            // coarse it misses what comes right after the copy.
+            && attributes_of(run, folder, name, now).is_ok_and(|now| now == *attributes);
         same.then_some(*id)
     }
 

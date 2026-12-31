@@ -27,8 +27,6 @@ pub(crate) struct Stat {
     pub size: u64,
     pub accessed: Timespec,
     pub modified: Timespec,
-    /// When anything about it changed last, its number of names included.
-    pub changed: Timespec,
     mount: Option<u64>,
     has_birth_time: bool,
 }
@@ -61,7 +59,6 @@ impl Stat {
             size: raw.stx_size,
             accessed: timespec(raw.stx_atime),
             modified: timespec(raw.stx_mtime),
-            changed: timespec(raw.stx_ctime),
             mount: has(StatxFlags::MNT_ID).then_some(raw.stx_mnt_id),
             has_birth_time: has(StatxFlags::BTIME),
         })
@@ -73,7 +70,8 @@ impl Stat {
     pub fn same_file(&self, other: &Self) -> bool {
         (self.stamp.dev, self.stamp.ino) == (other.stamp.dev, other.stamp.ino)
     }
-    /// Whether this is the entry `ours` described when scout made it. Writing to it changed its other times.
+    /// Whether this is the entry that `ours` described earlier. Its other times may have changed. Without birth times that
+    /// can't tell it from another one that got its inode number.
     pub fn is_still(&self, ours: &Self) -> bool {
         self.same_file(ours) && (self.stamp.born_ns == ours.stamp.born_ns || !self.has_birth_time)
     }

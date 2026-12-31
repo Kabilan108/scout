@@ -114,7 +114,12 @@ impl Queue {
     pub fn busy_with(&self, look_up: impl Fn() -> Claims, limit: Duration) -> Option<Busy> {
         let end = Instant::now() + limit;
         let mut state = self.lock();
+        let mut looked = false;
         while !(state.running.is_empty() && state.waiting.is_empty()) {
+            if looked && Instant::now() >= end {
+                return Some(Busy::Starting);
+            }
+            looked = true;
             let ended = state.ended;
             drop(state);
             let claims = look_up();
@@ -131,9 +136,6 @@ impl Queue {
                     return Some(Busy::Starting);
                 }
                 state = self.changed.wait_timeout(state, left).unwrap_or_else(PoisonError::into_inner).0;
-            }
-            if Instant::now() >= end {
-                return Some(Busy::Starting);
             }
         }
         None
@@ -321,19 +323,21 @@ impl Claims {
         let cleaned = clean(&given);
         // The kernel follows "link/.." to where the link leads, and people read it as the folder the link is in.
         let entry = real.resolved_entry(&given);
-        let folder = given.parent().filter(|folder| !self.above.contains(&Key::Path((*folder).to_owned())));
-        for (path, (dev, ino)) in folder.and_then(|folder| real.way_to(folder)).into_iter().flat_map(|way| &way.passed) {
-            self.above.extend([Key::Path(path.clone()), Key::File(*dev, *ino)]);
-        }
+        let new = given.parent().filter(|folder| !self.above.contains(&Key::Path((*folder).to_owned())));
         for path in [Some(&cleaned), Some(&entry).filter(|entry| **entry != cleaned)].into_iter().flatten() {
             let (folder, name) = path.parent().zip(path.file_name()).unwrap_or((path, OsStr::new("")));
             self.entries.extend(real.keys(&folder.join(name)));
             for above in folder.ancestors() {
+                // It never comes without the ones above it, up to the root.
                 if self.above.contains(&Key::Path(above.to_owned())) {
                     break;
                 }
                 self.above.extend(real.keys(above));
             }
+        }
+        // Last, as these come without the root, and the loop above would stop at them.
+        for (path, (dev, ino)) in new.and_then(|folder| real.way_to(folder)).into_iter().flat_map(|way| &way.passed) {
+            self.above.extend([Key::Path(path.clone()), Key::File(*dev, *ino)]);
         }
     }
 
@@ -570,6 +574,45 @@ mod tests {
         let start = Instant::now();
         (0..20).for_each(|_| _ = check());
         assert!(start.elapsed() < LIMIT + SLACK, "{:?}", start.elapsed());
+    }
+
+    /// Its own look took longer than the limit, and by then nothing was left to wait for.
+    #[test]
+    fn a_slow_look_beside_the_last_task_finds_nothing_busy() {
+        let queue = Queue::new();
+        let last = Cell::new(Some(enter(&queue, 1, "/a")));
+        let turn = last.take().unwrap();
+        assert!(turn.wait(|| deleting("/a")));
+        last.set(Some(turn));
+        let look_up = || {
+            std::thread::sleep(Duration::from_millis(20));
+            drop(last.take());
+            deleting("/b")
+        };
+        assert_eq!(queue.busy_with(look_up, Duration::from_millis(10)), None);
+    }
+
+    /// Nothing may be missing, or a task on a folder far above would go ahead.
+    #[test]
+    fn claims_hold_every_folder_above_up_to_the_root() {
+        let tree = tempfile::Builder::new().prefix("scout-test-").tempdir().unwrap();
+        let path = |name: &str| tree.path().join(name);
+        std::fs::create_dir_all(path("real/deep/er")).unwrap();
+        for (target, link) in [("real/deep", "short"), ("./short/../deep/er", "long"), ("/nowhere/at/all", "dangling")] {
+            std::os::unix::fs::symlink(target, path(link)).unwrap();
+        }
+        let sources = ["short/er/x", "long/y", "dangling/z", "none/at/all", "real/deep/er/x"].map(path).to_vec();
+        // Each alone as well, or one could make up for what another one misses.
+        let alone = sources.iter().map(|source| vec![source.clone()]);
+        for sources in alone.chain([sources.clone(), sources.iter().rev().cloned().collect()]) {
+            for claims in [Claims::of(&Job::Delete { sources: sources.clone() }), Claims::named(&Job::Delete { sources })] {
+                let paths = claims.above.iter().chain(&claims.entries);
+                let parents = paths.filter_map(|key| if let Key::Path(path) = key { path.parent() } else { None });
+                let missing: Vec<_> = parents.filter(|path| !claims.above.contains(&Key::Path((*path).to_owned()))).collect();
+                assert!(missing.is_empty(), "{missing:?}");
+                assert!(claims.conflict(&deleting("/")));
+            }
+        }
     }
 
     /// A task that ended while the check waited may have changed what its paths lead to.

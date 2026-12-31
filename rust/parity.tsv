@@ -113,4 +113,4 @@ crossDeviceMoveKeepsWhatTheDestinationCannotHold	scout-core:fileops::tests::acro
 crossDeviceMoveKeepsSetuidOnlyWhereTheOwnerStays	scout-core:fileops::tests::across::cross_device_move_keeps_setuid_only_where_the_owner_stays
 renamesWaitForTasksToLookUpTheirPaths	scout-core:fileops::tests::busy::renames_wait_for_tasks_to_look_up_their_paths, scout-app:nothing_is_renamed_or_made_while_a_task_is_starting, scout-core:fileops::queue::tests::a_check_never_waits_longer_than_its_limit
 aTaskWithoutAThreadYetIsStarting	scout-core:fileops::queue::tests::a_task_without_a_thread_yet_is_starting
-busyChecksLookAgainWhenATaskEnds	scout-core:fileops::tests::busy::busy_checks_look_again_when_a_task_ends, scout-core:fileops::queue::tests::a_check_looks_again_when_a_task_ends
+busyChecksLookAgainWhenATaskEnds	scout-core:fileops::queue::tests::a_check_looks_again_when_a_task_ends
