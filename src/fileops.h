@@ -45,6 +45,9 @@ public:
     Task(Kind kind, QStringList sources, QString targetDir, QObject *parent = nullptr);
     // For Restore: one destination per source.
     void setDestinations(QStringList destinations) { m_destinations = std::move(destinations); }
+    // For undo: one stamp per source. A source that isn't that file when its
+    // turn comes is left alone.
+    void setExpected(QList<FileStamp> stamps) { m_expected = std::move(stamps); }
 
     Kind kind() const { return m_kind; }
     QStringList sources() const { return m_sources; }
@@ -76,6 +79,7 @@ private:
     QString m_targetDir;
     QStringList m_destinations;
     QList<FileStamp> m_stamps;
+    QList<FileStamp> m_expected;
     mutable QMutex m_mutex;
     Progress m_progress;
     std::atomic_bool m_cancel{false};
@@ -92,9 +96,11 @@ public:
     explicit TaskManager(QObject *parent = nullptr);
     ~TaskManager() override;
 
-    Task *start(Task::Kind kind, const QStringList &sources, const QString &targetDir = {});
+    // `expected`: see Task::setExpected.
+    Task *start(Task::Kind kind, const QStringList &sources, const QString &targetDir = {},
+                const QList<FileStamp> &expected = {});
     // Moves each pair's first path to exactly its second path, never replacing anything.
-    Task *startRestore(const QList<QPair<QString, QString>> &moves);
+    Task *startRestore(const QList<QPair<QString, QString>> &moves, const QList<FileStamp> &expected = {});
     QList<Task *> tasks() const { return m_tasks; }
     struct Busy {
         // Starting: a task hasn't looked up where its paths lead yet, so they
