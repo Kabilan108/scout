@@ -4375,6 +4375,99 @@ private slots:
         }
     }
 
+    void everyLinkOnTheWayToATaskIsInUse() {
+        const QString base = makeTree();
+        const auto path = [&](const char *name) { return base + u'/' + QLatin1String(name); };
+        const auto link = [&](const QByteArray &to, const char *name) {
+            return symlink(to.constData(), QFile::encodeName(path(name)).constData()) == 0;
+        };
+        // first -> middle -> a/b, where a -> real and real/b -> ../target.
+        QVERIFY(QDir().mkpath(path("real")) && QDir().mkpath(path("target")));
+        QVERIFY(link("middle", "first") && link(QFile::encodeName(path("a/b")), "middle") && link("real", "a"));
+        QVERIFY(link("../target", "real/b") && link("real", "beside"));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { copyGate.closed = false; });
+        copyGate.closed = true;
+        Task *copy = tasks.start(Task::Copy, {path("file2.txt"), path("file10.txt")}, path("first"));
+        QTRY_COMPARE(copyGate.waiting.load(), 1);
+        QStringList free, busy;
+        for (const char *name : {"first", "middle", "a", "real", "real/b", "a/b", "target"})
+            if (TaskManager::busyWith({path(name)}).reason != TaskManager::Busy::InUse)
+                free << QLatin1String(name);
+        for (const char *name : {"beside", "target/other", "real/other", "alpha", "notes.md"})
+            if (TaskManager::busyWith({path(name)}))
+                busy << QLatin1String(name);
+        QVERIFY2(free.isEmpty(), qPrintable(QStringLiteral("free during the copy: ") + free.join(QStringLiteral(", "))));
+        QVERIFY2(busy.isEmpty(), qPrintable(QStringLiteral("busy during the copy: ") + busy.join(QStringLiteral(", "))));
+
+        // A task that takes one of them away waits for the copy. Tasks that only
+        // go through the same links run beside it.
+        const Task copying(Task::Copy, {path("file2.txt")}, path("first"));
+        QStringList apart, together;
+        for (const char *name : {"middle", "real", "real/b"}) {
+            if (!tasksOverlap(copying, Task(Task::Delete, {path(name)}, {})))
+                apart << QStringLiteral("delete ") + QLatin1String(name);
+            if (!tasksOverlap(copying, Task(Task::Move, {path(name)}, path("alpha"))))
+                apart << QStringLiteral("move ") + QLatin1String(name);
+        }
+        for (const char *into : {"first", "middle", "a/b", "beside", "target"})
+            if (tasksOverlap(copying, Task(Task::Copy, {path("notes.md")}, path(into))))
+                together << QLatin1String(into);
+        QVERIFY2(apart.isEmpty(), qPrintable(QStringLiteral("could run beside the copy: ") + apart.join(QStringLiteral(", "))));
+        QVERIFY2(together.isEmpty(), qPrintable(QStringLiteral("would wait for the copy: copy into ") + together.join(QStringLiteral(", "))));
+
+        copyGate.closed = false;
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(copy->progress().state, Task::Done);
+        QCOMPARE(namesIn(path("target")), (QStringList{QStringLiteral("file10.txt"), QStringLiteral("file2.txt")}));
+    }
+
+    // A rename between two files of a task, if it were let through, would send
+    // the rest of them elsewhere, and the task would end as if all was well.
+    void renamesOnTheWayCantRedirectATask() {
+        QStringList redirected;
+        for (const bool throughFolder : {false, true}) {
+            const QString base = makeTree();
+            const auto path = [&](const char *name) { return base + u'/' + QLatin1String(name); };
+            const auto link = [&](const QByteArray &to, const char *name) {
+                return symlink(to.constData(), QFile::encodeName(path(name)).constData()) == 0;
+            };
+            QVERIFY(QDir().mkpath(path("target")) && QDir().mkpath(path("elsewhere")));
+            // link1 -> link2 -> target, or a/b where a -> real and real/b -> ../target.
+            const QString into = path(throughFolder ? "a/b" : "link1"), renamed = path(throughFolder ? "real" : "link2");
+            if (throughFolder)
+                QVERIFY(QDir().mkpath(renamed) && link("real", "a") && link("../target", "real/b"));
+            else
+                QVERIFY(link("link2", "link1") && link("target", "link2"));
+            const QByteArray second = QFile::encodeName(into + QStringLiteral("/file10.txt"));
+            std::atomic_bool swapped = false;
+            const auto reset = qScopeGuard([] { renameHook = {}; });
+            // Right before the second file goes in, as a user's rename could come.
+            renameHook = [&](const char *to) {
+                if (second != to || TaskManager::busyWith({renamed, renamed + QStringLiteral(".old")}))
+                    return;
+                if (::rename(QFile::encodeName(renamed).constData(), QFile::encodeName(renamed + QStringLiteral(".old")).constData()) != 0)
+                    return;
+                swapped = throughFolder ? QDir().mkpath(renamed) && link("../elsewhere", "real/b") : link("elsewhere", "link2");
+            };
+            TaskManager tasks;
+            QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+            Task *move = tasks.start(Task::Move, {path("file2.txt"), path("file10.txt")}, into);
+            QTRY_COMPARE(finished.size(), 1);
+            renameHook = {};
+            const Task::Progress p = move->progress();
+            const QStringList inTarget = namesIn(path("target")), inElsewhere = namesIn(path("elsewhere"));
+            if (swapped || inTarget != QStringList{QStringLiteral("file10.txt"), QStringLiteral("file2.txt")} || !inElsewhere.isEmpty())
+                redirected << QStringLiteral("%1 renamed %2: %3 with errors [%4], target has [%5], elsewhere has [%6]")
+                                  .arg(QFileInfo(renamed).fileName(), swapped ? QStringLiteral("mid-task") : QStringLiteral("never"),
+                                       p.state == Task::Done ? QStringLiteral("done") : QStringLiteral("not done"),
+                                       p.errors.join(QStringLiteral("; ")), inTarget.join(QStringLiteral(", ")),
+                                       inElsewhere.join(QStringLiteral(", ")));
+        }
+        QVERIFY2(redirected.isEmpty(), qPrintable(redirected.join(QStringLiteral(" | "))));
+    }
+
     void deleteStopsAtMountPoints() {
         QProcess child;
         const QString root = makeTree();
