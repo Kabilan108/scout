@@ -22,6 +22,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <memory>
+#include <optional>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/xattr.h>
@@ -704,15 +705,28 @@ public:
         return *queue;
     }
 
-    // Compares with what each task has claimed. Until a task's worker has
-    // looked up its paths, since it was queued or another task ended, they
+    // Compares `paths` with what each task has claimed. Until a task's worker
+    // has looked up its paths, since it was queued or another task ended, they
     // could lead anywhere through a symlink, so the task counts as busy with
     // everything; it gets a moment for the lookup first. Looking them up here
     // could hang the window on a dead network mount.
-    TaskManager::Busy busyWith(const Claims &claims) {
+    TaskManager::Busy busyWith(const QStringList &paths) {
         constexpr qint64 kLookupMs = 200;
+        const QDeadlineTimer deadline(kLookupMs);
         QMutexLocker lock(&m_mutex);
+        Claims claims;
+        std::optional<quint64> claimed; // m_ended when `claims` were looked up
         for (;;) {
+            // A task that ended may have changed what `paths` lead to.
+            if (claimed != m_ended) {
+                if (deadline.hasExpired())
+                    return {TaskManager::Busy::Starting};
+                claimed = m_ended;
+                lock.unlock();
+                claims = Claims::of(paths);
+                lock.relock();
+                continue;
+            }
             bool starting = false;
             qint64 left = 0;
             for (const Turn *turn : std::as_const(m_turns)) {
@@ -730,6 +744,7 @@ public:
             }
             if (!starting)
                 return {};
+            left = std::min(left, deadline.remainingTime());
             if (left <= 0)
                 return {TaskManager::Busy::Starting};
             m_changed.wait(&m_mutex, QDeadlineTimer(left));
@@ -1547,7 +1562,7 @@ Task *TaskManager::launch(Task *task) {
     return task;
 }
 
-TaskManager::Busy TaskManager::busyWith(const QStringList &paths) { return TaskQueue::instance().busyWith(Claims::of(paths)); }
+TaskManager::Busy TaskManager::busyWith(const QStringList &paths) { return TaskQueue::instance().busyWith(paths); }
 
 int TaskManager::activeCount() const {
     return int(std::count_if(m_tasks.begin(), m_tasks.end(), [](Task *t) { return !t->isFinished(); }));
