@@ -55,6 +55,10 @@ start_sway() {
         gpu)
             renderer=gles2
             unset RUNE_CPU_FIRST
+            # Rune only looks for drivers in the first 32 folders, and a dev shell lists more. It then loads every
+            # driver there is, and the ones for other cards print errors.
+            [ ! -d /run/opengl-driver/share/vulkan ] ||
+                export XDG_DATA_DIRS=/run/opengl-driver/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
             ;;
         *) refuse "SCOUT_HARNESS_RENDERER is cpu or gpu" ;;
     esac
@@ -94,6 +98,7 @@ CONF
     answered || refuse "$ANSWER"
     export XDG_CONFIG_HOME=$HARNESS/xdg/config XDG_STATE_HOME=$HARNESS/xdg/state
     export XDG_DATA_HOME=$HARNESS/xdg/data XDG_CACHE_HOME=$HARNESS/xdg/cache
+    [ -n "${SCOUT_FONTS:-}" ] && export FONTCONFIG_FILE=$SCOUT_FONTS
     rm -rf "${HARNESS:?}/xdg"
     mkdir -p "$XDG_CONFIG_HOME/scout" "$XDG_STATE_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
 }

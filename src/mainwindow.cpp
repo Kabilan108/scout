@@ -35,6 +35,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <optional>
 #include <grp.h>
 #include <pwd.h>
 #include <fcntl.h>
@@ -73,8 +74,21 @@ bool parseBool(const QString &value, bool current) {
            v == QLatin1String("1");
 }
 
+QString busyMessage(const QString &what) {
+    return QStringLiteral("can't %1 while a task is using it; try again when it finishes").arg(what);
+}
+
+// Renames and new entries don't wait in the task queue, so they leave alone
+// what a task is working on. Returns the first rename that has to.
+std::optional<QPair<QString, QString>> busyRename(const QList<QPair<QString, QString>> &renames) {
+    const auto busy = std::find_if(renames.begin(), renames.end(), [](const auto &pair) { return TaskManager::busyWith({pair.first, pair.second}); });
+    return busy == renames.end() ? std::nullopt : std::optional(*busy);
+}
+
 // Renames without ever replacing an existing entry, dangling symlinks included.
 QString renamePath(const QString &from, const QString &to) {
+    if (TaskManager::busyWith({from, to}))
+        return busyMessage(QStringLiteral("rename %1").arg(baseName(from)));
     struct stat st {};
     if (lstat(QFile::encodeName(to).constData(), &st) == 0)
         return QStringLiteral("%1 already exists").arg(baseName(to));
@@ -418,6 +432,7 @@ void MainWindow::applyTheme() {
     wp.setColor(QPalette::Window, pal.base);
     setPalette(wp);
     setAutoFillBackground(true);
+    updateStatus();
     positionOverlays();
     update();
 }
@@ -631,7 +646,7 @@ void MainWindow::updateStatus() {
                                                    : QStringLiteral("%1 running…").arg(plural(int(m_runningActions.size()), "action")),
                       pal.yellow});
     if (m_keys.isPending())
-        right.append({m_keys.pendingDisplay(), pal.yellow});
+        right.append({m_keys.pendingDisplay(), pal.key});
     const int count = m_currentModel->rowCount();
     right.append({QStringLiteral("%1/%2").arg(count == 0 ? 0 : cursorRow() + 1).arg(count), pal.subtext});
     m_status->setRight(right);
@@ -1446,6 +1461,10 @@ void MainWindow::createPath(const QString &input) {
         error(QStringLiteral("%1 already exists").arg(tilde(path)));
         return;
     }
+    if (TaskManager::busyWith({path})) {
+        error(busyMessage(QStringLiteral("create %1").arg(tilde(path))));
+        return;
+    }
     bool ok = false;
     if (folder) {
         ok = QDir().mkpath(path);
@@ -1891,7 +1910,7 @@ void MainWindow::updateCommandList(const QString &text) {
                        QStringLiteral("sort"), QStringLiteral("reverse"), QStringLiteral("dirs-first"), QStringLiteral("preview"),
                        QStringLiteral("line-numbers"), QStringLiteral("editor")};
         else if (name == QLatin1String("set") && fixed.value(0) == QLatin1String("theme"))
-            options = {QStringLiteral("auto"), QStringLiteral("dark"), QStringLiteral("light")};
+            options = {QStringLiteral("auto"), QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("layered")};
         else if (name == QLatin1String("run-action") && fixed.isEmpty() && !isChooser())
             for (const Action &action : m_actions)
                 options << action.name;
@@ -2547,9 +2566,10 @@ void MainWindow::registerCommands() {
             m_preview->setLineNumbers(parseBool(value, m_preview->lineNumbersEnabled()));
         } else if (key == QLatin1String("theme")) {
             const QString v = value.toLower();
-            Theme::instance().setMode(v == QLatin1String("dark")    ? ThemeMode::Dark
-                                      : v == QLatin1String("light") ? ThemeMode::Light
-                                                                    : ThemeMode::Auto);
+            Theme::instance().setMode(v == QLatin1String("dark")      ? ThemeMode::Dark
+                                      : v == QLatin1String("light")   ? ThemeMode::Light
+                                      : v == QLatin1String("layered") ? ThemeMode::Layered
+                                                                      : ThemeMode::Auto);
         } else if (key == QLatin1String("editor")) {
             m_editor = value;
         } else if (key == QLatin1String("font")) {
@@ -2840,6 +2860,7 @@ void MainWindow::undo() {
     }
     const UndoStep step = m_undo.takeLast();
     QList<QPair<QString, QString>> back;
+    QList<FileStamp> ids;
     QStringList current, replaced;
     for (int i = 0; i < step.pairs.size(); ++i) {
         const auto &[original, now] = step.pairs[i];
@@ -2850,8 +2871,14 @@ void MainWindow::undo() {
             replaced << QStringLiteral("%1 (replaced)").arg(baseName(now));
         else {
             back.append({now, original});
+            ids << stamp;
             current << now;
         }
+    }
+    if (step.kind == UndoStep::Renames && busyRename(back)) {
+        error(busyMessage(QStringLiteral("undo %1").arg(step.description)));
+        m_undo.append(step);
+        return;
     }
     if (!replaced.isEmpty()) {
         error(QStringLiteral("can't undo %1: %2 changed since").arg(step.description, replaced.join(QStringLiteral(", "))));
@@ -2864,7 +2891,7 @@ void MainWindow::undo() {
         message(QStringLiteral("undoing %1…").arg(step.description));
         break;
     case UndoStep::Renames:
-        if (applyRenames(back, false))
+        if (applyRenames(back, false, ids))
             message(QStringLiteral("undid %1").arg(step.description), StatusBar::Level::Success);
         break;
     case UndoStep::Restored:
@@ -2915,9 +2942,9 @@ void MainWindow::confirmEmptyTrash() {
 
 // Bulk rename
 
-bool MainWindow::applyRenames(const QList<QPair<QString, QString>> &renames, bool recordUndo) {
+bool MainWindow::applyRenames(const QList<QPair<QString, QString>> &renames, bool recordUndo, const QList<FileStamp> &expected) {
     QStringList errors;
-    const QList<QPair<QString, QString>> done = renameAll(renames, &errors);
+    const QList<QPair<QString, QString>> done = renameAll(renames, &errors, expected);
     QStringList unmark, mark;
     for (const auto &[from, to] : done) {
         if (m_marks.contains(from)) {
@@ -2935,6 +2962,18 @@ bool MainWindow::applyRenames(const QList<QPair<QString, QString>> &renames, boo
                   done});
     m_currentModel->reload();
     if (!errors.isEmpty()) {
+        // Files that couldn't be renamed back stay listed until dismissed.
+        QStringList stranded;
+        for (const QString &e : errors.mid(1))
+            if (e.startsWith(QLatin1String("recovery needed: ")))
+                stranded << e;
+        if (!stranded.isEmpty()) {
+            m_failure->setContent(QStringLiteral("rename failed: %1").arg(errors.first()), plural(int(stranded.size()), "file"), stranded.join(u'\n'));
+            m_failure->show();
+            positionOverlays();
+            for (const QString &s : stranded)
+                logging::error(s);
+        }
         error(errors.first() + (errors.size() > 1 ? QStringLiteral(" (+%1 more)").arg(errors.size() - 1) : QString()));
         return false;
     }
@@ -3090,7 +3129,7 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
     for (int i = 0; i < paths.size(); ++i) {
         const QString &from = paths[i];
         const QString &line = lines[i];
-        if (line.isEmpty() || line == QLatin1String(".") || line == QLatin1String("..")) {
+        if (line.isEmpty() || line == QLatin1String(".") || line == QLatin1String("..") || line.contains(QChar(0))) {
             error(QStringLiteral("line %1 is not a usable name; nothing renamed").arg(i + 1));
             return;
         }
@@ -3100,10 +3139,11 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
                 error(QStringLiteral("line %1: names can't contain /; nothing renamed").arg(i + 1));
                 return;
             }
-            to = QDir(baseDir).filePath(line);
+            // Not QDir::filePath, which takes a name starting with ':' for a Qt resource.
+            to = baseDir.endsWith(u'/') ? baseDir + line : baseDir + u'/' + line;
         } else {
             to = QDir::cleanPath(line);
-            if (parentDir(to) != parentDir(from)) {
+            if (!to.startsWith(u'/') || parentDir(to) != parentDir(from)) {
                 error(QStringLiteral("line %1: bulk rename can't move items between folders").arg(i + 1));
                 return;
             }
@@ -3115,6 +3155,11 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
         message(QStringLiteral("no names changed"));
         return;
     }
+    QList<FileStamp> stamps;
+    if (const QString problem = checkRenames(renames, &stamps); !problem.isEmpty()) {
+        error(problem + QStringLiteral("; nothing renamed"));
+        return;
+    }
     QList<PickerItem> items;
     for (const auto &[from, to] : renames) {
         PickerItem item;
@@ -3124,7 +3169,13 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
         items << item;
     }
     confirm(QStringLiteral("Rename %1?").arg(plural(int(renames.size()), "item")), QStringLiteral("bulk rename"), items, {},
-            QStringLiteral("rename"), [this, renames] { applyRenames(renames); },
+            QStringLiteral("rename"),
+            [this, renames, stamps] {
+                if (const auto busy = busyRename(renames))
+                    error(QStringLiteral("can't rename %1 while a task is using it; nothing renamed").arg(baseName(busy->first)));
+                else
+                    applyRenames(renames, true, stamps);
+            },
             [this] { message(QStringLiteral("bulk rename cancelled")); });
 }
 

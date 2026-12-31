@@ -7,10 +7,10 @@ use rune::Tx;
 use scout_core::chooser::clean_path;
 use scout_core::commands::expand_home;
 use scout_core::entry::FileEntry;
-use scout_core::listing::list_directory;
+use scout_core::listing::{ViewOptions, Vigil, list_directory, list_watched, sort_entries};
 use scout_core::os_message;
 
-use crate::folder::Folder;
+use crate::folder::{Folder, Listing, Since};
 use crate::window::Scout;
 
 /// Which of the window's folders a listing is for.
@@ -19,6 +19,42 @@ pub enum Slot {
     Parent,
     Current,
     Inside,
+}
+
+/// What looking at a folder gave.
+enum Found {
+    /// Nothing happened to it since it was listed.
+    Same,
+    Listed {
+        listing: Listing,
+        sorted_by: ViewOptions,
+        /// From before a first listing.
+        vigil: Option<Vigil>,
+    },
+}
+
+enum Look {
+    First,
+    Again,
+    /// Only if something happened.
+    Since(Vigil),
+}
+
+fn look_at(path: &Path, look: Look, options: ViewOptions) -> Found {
+    let (mut listed, vigil) = match look {
+        Look::First => list_watched(path),
+        Look::Again => (list_directory(path), None),
+        Look::Since(vigil) => {
+            if vigil.is_undisturbed(path) {
+                return Found::Same;
+            }
+            (list_directory(path), None)
+        }
+    };
+    if let Ok(entries) = &mut listed {
+        sort_entries(entries, options);
+    }
+    Found::Listed { listing: listed.map_err(|e| os_message(&e)), sorted_by: options, vigil }
 }
 
 impl Scout {
@@ -113,16 +149,41 @@ impl Scout {
 
     /// Lists a folder off the UI thread. The answer counts only while the slot still shows that folder.
     pub(crate) fn list(&mut self, slot: Slot) {
+        let folder = self.folder(slot);
+        if folder.loaded {
+            self.look(slot, Look::Again);
+        } else {
+            folder.since = Since::Listing(false);
+            self.look(slot, Look::First);
+        }
+    }
+
+    fn look(&mut self, slot: Slot, look: Look) {
         let path = self.folder(slot).path.clone();
         self.listings += 1;
-        let (number, handle) = (self.listings, self.handle.clone());
+        let (number, handle, options) = (self.listings, self.handle.clone(), self.options);
         self.folder(slot).asked = number;
+        let enters = slot == Slot::Current && matches!(look, Look::First);
         let spawned = rune::task::spawn("list-folder", move || {
-            let listed = list_directory(&path).map_err(|e| os_message(&e));
-            handle.update_if(move |s, tx| s.take_listing(number, slot, &path, listed, tx));
+            let found = look_at(&path, look, options);
+            handle.update_if(move |s, tx| s.take_listing(number, slot, &path, found, tx));
+            if enters {
+                // What the last folder's previews used.
+                crate::memory::give_back();
+            }
         });
         if let Err(e) = spawned {
+            self.folder(slot).since = Since::Unknown;
             scout_core::logging::error(&format!("can't start listing: {e}"));
+        }
+    }
+
+    /// The watcher reported the folder. Reading it again is only worth it if something happened since it was read.
+    fn look_again(&mut self, slot: Slot) {
+        match std::mem::take(&mut self.folder(slot).since) {
+            Since::Unknown => self.list(slot),
+            Since::Listing(_) => self.folder(slot).since = Since::Listing(true),
+            Since::Listed(vigil) => self.look(slot, Look::Since(vigil)),
         }
     }
 
@@ -133,28 +194,39 @@ impl Scout {
         self.list(Slot::Current);
     }
 
-    fn take_listing(
-        &mut self,
-        number: u64,
-        slot: Slot,
-        path: &Path,
-        listed: Result<Vec<FileEntry>, String>,
-        tx: &mut Tx,
-    ) -> bool {
-        if self.folder(slot).path != path || number < self.folder(slot).listed {
+    fn take_listing(&mut self, number: u64, slot: Slot, path: &Path, found: Found, tx: &mut Tx) -> bool {
+        let folder = self.folder(slot);
+        // Without the rows it was the same as, another listing is on its way.
+        let is_late = number < folder.listed || matches!(found, Found::Same) && !folder.loaded;
+        if folder.path != path || is_late {
             return false;
         }
-        self.settle(tx);
+        let moved = self.settle(tx);
         self.folder(slot).listed = number;
         if self.folder(slot).loaded && self.waits_for_drag(path) {
-            return false;
+            self.folder(slot).since = Since::Unknown;
+            return moved;
         }
         let options = self.options;
-        let changed = self.folder(slot).fill(listed, options);
+        let changed = match found {
+            Found::Same => false,
+            Found::Listed { listing, sorted_by, vigil } => {
+                let folder = self.folder(slot);
+                let was_reported = matches!(folder.since, Since::Listing(true));
+                if vigil.is_some() || matches!(folder.since, Since::Listing(_)) {
+                    folder.since = vigil.map_or(Since::Unknown, Since::Listed);
+                }
+                let changed = folder.fill_sorted(listing, sorted_by, options);
+                if was_reported {
+                    self.look_again(slot);
+                }
+                changed
+            }
+        };
         // A name may be waiting to be selected even in a folder that stayed the same.
         let selects = matches!(slot, Slot::Current) && self.wanted.is_some();
         if !changed && !selects {
-            return false;
+            return moved;
         }
         self.place_cursor(slot, tx);
         if matches!(slot, Slot::Current) {
@@ -198,9 +270,10 @@ impl Scout {
         }
     }
 
-    fn scroll_to_cursor(&mut self, slot: Slot, tx: &mut Tx) {
+    pub(crate) fn scroll_to_cursor(&mut self, slot: Slot, tx: &mut Tx) {
         let row_height = self.look.row_height();
         let folder = self.folder(slot);
+        folder.scroll_waits = folder.viewport.height.get() <= 0.0;
         if folder.cursor >= folder.len() {
             return;
         }
@@ -224,19 +297,29 @@ impl Scout {
         self.cursor_moved(tx);
     }
 
-    /// Recorded now, applied by [`Scout::settle`].
+    /// Recorded now, applied by [`Scout::settle`]. Every move stops at the edges by itself, or one back from there would
+    /// be lost when both come in one frame.
     pub(crate) fn move_cursor(&mut self, rows: i64, tx: &mut Tx) {
-        self.pending_moves += rows;
+        let here = self.current.cursor as i64;
+        let last = self.current.len().saturating_sub(1) as i64;
+        let to = (here + self.pending_moves.unwrap_or(0) + rows).clamp(0, last);
+        self.pending_moves = Some(to - here);
         tx.request_poll();
     }
 
-    /// Applies recorded moves. Every handler that reads or changes the cursor calls this first.
+    /// Applies recorded moves. Every handler that reads or changes the cursor calls this first. True if that changed
+    /// the window: a move that stays on its row does so only when it scrolls back to it.
     pub fn settle(&mut self, tx: &mut Tx) -> bool {
-        let rows = std::mem::take(&mut self.pending_moves);
-        if rows != 0 {
-            self.set_cursor(self.current.cursor as i64 + rows, tx);
-        }
-        rows != 0
+        let Some(rows) = self.pending_moves.take() else { return false };
+        let before = self.place();
+        self.set_cursor(self.current.cursor as i64 + rows, tx);
+        self.place() != before
+    }
+
+    /// Everything that [`Scout::set_cursor`] can change on screen.
+    pub(crate) fn place(&self) -> impl PartialEq + use<> {
+        let matches = self.prompt.as_ref().and_then(|prompt| prompt.info.clone());
+        (self.current.cursor, self.current.viewport.offset.get(), matches)
     }
 
     fn cursor_moved(&mut self, tx: &mut Tx) {
@@ -255,7 +338,7 @@ impl Scout {
     pub(crate) fn folders_changed(&mut self, folders: &[PathBuf], tx: &mut Tx) -> bool {
         for slot in [Slot::Parent, Slot::Current, Slot::Inside] {
             if folders.contains(&self.folder(slot).path) && !(slot == Slot::Inside && self.watch_of_inside_began(tx)) {
-                self.list(slot);
+                self.look_again(slot);
             }
         }
         false
@@ -355,11 +438,28 @@ impl Scout {
 
 #[cfg(test)]
 mod tests {
-    use rune::Env;
+    use rune::{Env, Runtime};
     use scout_core::entry::FileEntry;
 
     use super::*;
     use crate::window::{Places, SIZE, app};
+
+    fn window(root: &Path) -> Runtime<Scout> {
+        let places = Places {
+            home: root.into(),
+            here: root.into(),
+            downloads: root.into(),
+            config: None,
+            state: root.join("state/state.json"),
+            trash: root.join("trash"),
+            stylix: root.join("stylix/palette.json"),
+            temp: root.into(),
+            terminal: None,
+        };
+        let mut window = app(places, Some(root)).headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
+        window.frame(0.016);
+        window
+    }
 
     #[test]
     fn a_listing_started_earlier_changes_nothing() {
@@ -369,26 +469,157 @@ mod tests {
         let old = FileEntry::stat(&at("old")).unwrap();
         std::fs::rename(at("old"), at("new")).unwrap();
         let new = FileEntry::stat(&at("new")).unwrap();
-        let places = Places {
-            home: root.path().into(),
-            here: root.path().into(),
-            downloads: root.path().into(),
-            config: None,
-            state: at("state/state.json"),
-            trash: at("trash"),
-            stylix: at("stylix/palette.json"),
-            temp: root.path().into(),
-            terminal: None,
-        };
-        let mut window = app(places, Some(root.path())).headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
-        window.frame(0.016);
+        let mut window = window(root.path());
         window.update(|s, tx| {
             let folder = s.current.path.clone();
             let late = s.listings + 1;
             s.listings += 2;
-            assert!(s.take_listing(late + 1, Slot::Current, &folder, Ok(vec![new]), tx));
-            assert!(!s.take_listing(late, Slot::Current, &folder, Ok(vec![old]), tx));
+            let listed = |entry| Found::Listed { listing: Ok(vec![entry]), sorted_by: s.options, vigil: None };
+            let (new, old) = (listed(new), listed(old));
+            assert!(s.take_listing(late + 1, Slot::Current, &folder, new, tx));
+            assert!(!s.take_listing(late, Slot::Current, &folder, old, tx));
             assert_eq!(s.current.name_at_cursor().unwrap(), "new");
+        });
+    }
+
+    /// Lists `folder` in the window while `gap` happens between that and its watch. The window's own watcher never
+    /// hears of the folder, so only the report given here can make it look again.
+    fn listed_with_gap(folder: &Path, reported_early: bool, gap: impl FnOnce()) -> Runtime<Scout> {
+        let home = tempfile::tempdir().unwrap();
+        let mut window = window(home.path());
+        let draw_until_idle = |window: &mut Runtime<Scout>| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while !window.state.current.loaded || !window.state.is_idle() {
+                assert!(std::time::Instant::now() < deadline, "never settled");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                window.frame(0.016);
+            }
+        };
+        draw_until_idle(&mut window);
+        let found = look_at(folder, Look::First, ViewOptions::default());
+        gap();
+        window.update(|s, tx| {
+            s.current.open(folder);
+            s.current.since = Since::Listing(false);
+            s.listings += 1;
+            s.current.asked = s.listings;
+            if reported_early {
+                s.folders_changed(&[folder.into()], tx);
+                assert!(!s.is_idle());
+            }
+            s.take_listing(s.listings, Slot::Current, folder, found, tx);
+            if !reported_early {
+                s.folders_changed(&[folder.into()], tx);
+            }
+        });
+        draw_until_idle(&mut window);
+        window
+    }
+
+    #[test]
+    fn a_file_made_before_the_watch_began_still_shows() {
+        for reported_early in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            let folder = root.path().join("folder");
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(folder.join("b"), "").unwrap();
+            let window = listed_with_gap(&folder, reported_early, || std::fs::write(folder.join("a"), "").unwrap());
+            let names: Vec<_> = window.state.current.rows().map(|e| e.name.clone()).collect();
+            assert_eq!(names, ["a", "b"], "reported early: {reported_early}");
+        }
+    }
+
+    #[test]
+    fn a_quiet_folder_is_read_once() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("a"), "").unwrap();
+        let options = ViewOptions::default();
+        let Found::Listed { vigil: Some(vigil), .. } = look_at(root.path(), Look::First, options) else { panic!() };
+        assert!(matches!(look_at(root.path(), Look::Since(vigil), options), Found::Same));
+
+        for reported_early in [true, false] {
+            let folder = root.path().join("folder");
+            std::fs::create_dir_all(&folder).unwrap();
+            let window = listed_with_gap(&folder, reported_early, || {});
+            assert_eq!(window.state.current.listed, window.state.current.asked);
+            assert!(matches!(window.state.current.since, Since::Unknown), "the watch was used up");
+        }
+    }
+
+    #[test]
+    fn options_changed_during_a_listing_sort_it() {
+        let root = tempfile::tempdir().unwrap();
+        for (name, size) in [("a", 1), ("b", 3), ("c", 2)] {
+            std::fs::write(root.path().join(name), vec![0; size]).unwrap();
+        }
+        let mut folder = Folder::default();
+        folder.open(root.path());
+        let by_name = ViewOptions::default();
+        let Found::Listed { listing, sorted_by, .. } = look_at(root.path(), Look::First, by_name) else { panic!() };
+        let by_size = ViewOptions { sort: scout_core::listing::SortKey::Size, ..by_name };
+        folder.fill_sorted(listing, sorted_by, by_size);
+        let names = |folder: &Folder| folder.rows().map(|e| e.name.to_str().unwrap().to_owned()).collect::<Vec<_>>();
+        assert_eq!(names(&folder), ["b", "c", "a"]);
+        folder.arrange(by_name);
+        assert_eq!(names(&folder), ["a", "b", "c"]);
+    }
+
+    fn by_name(entries: Vec<FileEntry>) -> Found {
+        Found::Listed { listing: Ok(entries), sorted_by: ViewOptions::default(), vigil: None }
+    }
+
+    /// The cursor on the first of three files, in a window with nothing on its way.
+    fn three_files(root: &Path) -> (Runtime<Scout>, Vec<FileEntry>) {
+        let names = ["a", "b", "c"].map(|name| root.join(name));
+        names.iter().for_each(|path| std::fs::write(path, "").unwrap());
+        let files: Vec<FileEntry> = names.iter().map(|path| FileEntry::stat(path).unwrap()).collect();
+        let mut window = window(root);
+        let listed = files.clone();
+        window.update(move |s, tx| {
+            let folder = s.current.path.clone();
+            s.listings += 100;
+            assert!(s.take_listing(s.listings, Slot::Current, &folder, by_name(listed), tx));
+        });
+        window.frame(0.016);
+        (window, files)
+    }
+
+    #[test]
+    fn a_listing_with_no_news_still_shows_the_move_it_applied() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut window, files) = three_files(root.path());
+        for (rows, moves) in [(1, true), (1, true), (1, false), (0, false)] {
+            let files = files.clone();
+            let changed = window.update_if(move |s, tx| {
+                let folder = s.current.path.clone();
+                if rows != 0 {
+                    s.move_cursor(rows, tx);
+                }
+                s.listings += 1;
+                s.take_listing(s.listings, Slot::Current, &folder, by_name(files), tx)
+            });
+            assert_eq!(changed, moves, "on row {}", window.state.current.cursor);
+        }
+        assert_eq!(window.state.current.name_at_cursor().unwrap(), "c");
+    }
+
+    #[test]
+    fn a_move_that_stays_on_its_row_still_counts_live_matches() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut window, _) = three_files(root.path());
+        window.update(|s, tx| {
+            s.run_line("search", None, tx);
+            s.set_prompt_text("[ab]", tx);
+            assert_eq!(s.prompt.as_ref().unwrap().info.as_ref().unwrap().text, "1 of 2");
+            s.move_cursor(-1, tx);
+            assert!(!s.settle(tx), "the count is the same");
+            s.set_prompt_info(None);
+            s.move_cursor(-1, tx);
+            assert!(s.settle(tx), "the count shows again");
+            assert_eq!(s.prompt.as_ref().unwrap().info.as_ref().unwrap().text, "1 of 2");
+            s.move_cursor(1, tx);
+            assert!(s.settle(tx));
+            assert_eq!(s.prompt.as_ref().unwrap().info.as_ref().unwrap().text, "2 of 2");
         });
     }
 }

@@ -62,13 +62,15 @@ pub(super) struct Staged {
     /// What it looked like when it was made.
     made: Stat,
     pub copied: Copied,
+    /// What it couldn't keep of the source: the source entry, and what is missing.
+    pub lost: Vec<(PathBuf, String)>,
     /// Keeps other jobs away from it. A symlink has no contents to protect.
     staging: Option<Staging>,
 }
 
 /// Copies `from` under a hidden name in `into`. After a failure nothing is left behind, and the errors
-/// have been reported.
-pub(super) fn stage(run: &Run<'_>, from: &Place, into: &Path, name: &OsStr) -> Option<Staged> {
+/// have been reported. `moving` says that the copy is going to replace the source.
+pub(super) fn stage(run: &Run<'_>, from: &Place, into: &Path, name: &OsStr, moving: bool) -> Option<Staged> {
     let hidden = sys::hidden_name(name, PARTIAL);
     let Some(path) = unique_destination(into, &hidden) else {
         run.error(&from.path, &format!("no free name in {}", into.display()));
@@ -93,13 +95,15 @@ pub(super) fn stage(run: &Run<'_>, from: &Place, into: &Path, name: &OsStr) -> O
         made: OpenFolders::default(),
         levels: Vec::new(),
         copied: Copied::default(),
+        moving,
+        lost: Vec::new(),
         claimed: None,
         staging: None,
         buffer: Vec::new(),
     };
     let complete = walk(from, &mut copier);
-    let Copier { copied, claimed, staging, .. } = copier;
-    let staged = Staged { place, made: claimed?, copied, staging };
+    let Copier { copied, lost, claimed, staging, .. } = copier;
+    let staged = Staged { place, made: claimed?, copied, lost, staging };
     if complete {
         return Some(staged);
     }
@@ -171,6 +175,8 @@ struct Copier<'a> {
     /// The folders the walk is in, as they were when opened.
     levels: Vec<(EntryId, Stat, Attributes)>,
     copied: Copied,
+    moving: bool,
+    lost: Vec<(PathBuf, String)>,
     /// What was made under the hidden name, and has to be cleaned up after a failure.
     claimed: Option<Stat>,
     staging: Option<Staging>,
@@ -226,10 +232,7 @@ impl Visitor for Copier<'_> {
         if !ok {
             return Outcome::Failed;
         }
-        if let Err(error) = attributes.apply(&made, stat.mode) {
-            self.attributes_error(path, error);
-            return Outcome::Failed;
-        }
+        self.finish(&attributes, &made, &stat, path);
         // Some file systems have no times to set. The copy is complete without them.
         let _ = futimens(&made, &stat.times());
         self.record(name, id, stat);
@@ -270,6 +273,11 @@ impl Copier<'_> {
 
     fn attributes_error(&self, path: &Path, error: Errno) {
         self.run.error(path, &format!("its extended attributes could not be copied: {}", os_message(&error.into())));
+    }
+
+    fn finish(&mut self, attributes: &Attributes, made: &OwnedFd, source: &Stat, path: &Path) {
+        let lost = attributes.finish(&*self.run.host.set_attribute, made, source, self.moving);
+        self.lost.extend(lost.map(|lost| (path.to_owned(), lost)));
     }
 
     /// Where the copy of a source entry goes: the open folder and the name in it.
@@ -337,8 +345,6 @@ impl Copier<'_> {
             return Err(());
         }
         let attributes = Attributes::read(&input).map_err(|e| self.attributes_error(path, e))?;
-        // A copy belongs to whoever made it, and must not lend that user's rights to others.
-        let mode = stat.mode - Mode::SUID - Mode::SGID;
         let (folder, copy) = self.target(name);
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
         let output = openat(folder, copy, flags, Mode::RUSR | Mode::WUSR).map_err(self.target_error(path))?;
@@ -348,11 +354,12 @@ impl Copier<'_> {
 
         let mut buffer = std::mem::take(&mut self.buffer);
         let written = match self.copy_bytes(&input, &output, path, &mut buffer) {
-            Ok(()) => attributes.apply(&output, mode).map_err(|e| self.attributes_error(path, e)).and_then(|()| {
+            Ok(()) => {
+                self.finish(&attributes, &output, &stat, path);
                 // As for folders.
                 let _ = futimens(&output, &stat.times());
                 sys::close(output).map_err(self.target_error(path))
-            }),
+            }
             Err(error) => {
                 if let Some(error) = error {
                     self.error(path, error);

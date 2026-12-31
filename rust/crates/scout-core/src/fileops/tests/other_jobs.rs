@@ -8,14 +8,14 @@ use super::*;
 
 const COPYING: &str = "is still being copied";
 
-struct Setup {
-    tree: TempDir,
+pub(super) struct Setup {
+    pub tree: TempDir,
     other: TempDir,
 }
 
 impl Setup {
     /// Y, on another file system, is going to A/sub.
-    fn new() -> Option<Self> {
+    pub fn new() -> Option<Self> {
         let tree = tree();
         let other = other_device(&tree)?;
         (0..10).for_each(|i| write(other.path().join(format!("Y/{i}")), &i.to_string()));
@@ -24,16 +24,16 @@ impl Setup {
         fs::create_dir(other.path().join("out")).unwrap();
         Some(Self { tree, other })
     }
-    fn y(&self) -> PathBuf {
+    pub fn y(&self) -> PathBuf {
         self.other.path().join("Y")
     }
-    fn a(&self) -> PathBuf {
+    pub fn a(&self) -> PathBuf {
         self.tree.path().join("A")
     }
-    fn job(&self) -> Job {
+    pub fn job(&self) -> Job {
         move_to(&[self.y()], self.a().join("sub"))
     }
-    fn assert_moved(&self, p: &Progress) {
+    pub fn assert_moved(&self, p: &Progress) {
         assert_eq!((p.state, &p.errors), (TaskState::Done, &vec![]));
         assert_eq!(names(self.a().join("sub")), ["Y"]);
         (0..10).for_each(|i| assert_eq!(read(self.a().join(format!("sub/Y/{i}"))), i.to_string()));
@@ -42,7 +42,7 @@ impl Setup {
 }
 
 /// Calls `act` once, at the `nth` time that `step` is about something in `folder`.
-fn during(
+pub(super) fn during(
     step: Step,
     folder: PathBuf,
     nth: usize,
@@ -56,7 +56,7 @@ fn during(
     }
 }
 
-fn hidden_copy(folder: &Path) -> PathBuf {
+pub(super) fn hidden_copy(folder: &Path) -> PathBuf {
     let hidden = names(folder).into_iter().find(|name| name.starts_with(".Y.scout-partial-"));
     folder.join(hidden.expect("the copy is under way"))
 }
@@ -144,7 +144,7 @@ fn a_source_stays_when_its_copy_was_carried_away() {
             }
         };
         let p = run_with(s.job(), step);
-        let error = "copied, but the original was kept, because the copy was moved or deleted meanwhile";
+        let error = "copied, but the original was kept: the copy was moved or deleted meanwhile";
         assert_eq!((p.state, p.created, p.moved), (TaskState::Failed, vec![], vec![]));
         assert_eq!(p.errors, [format!("{}: {error}", s.y().display())]);
         assert_eq!((names(s.y()).len(), names(elsewhere.join("sub/Y")).len()), (10, 10));

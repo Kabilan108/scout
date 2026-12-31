@@ -120,6 +120,12 @@ leaves it alone. A move to another disk removes the originals once the copies ar
 written to that disk. Deleting stops at a file system mounted inside the folder
 and leaves its contents alone.
 
+Copies keep modes, times, extended attributes (`user.*`) and access control
+lists. A file's setuid and setgid bits survive only a move, and only where the
+copy has the same owner or group. Nobody else can open a copy before it is
+finished. If the destination can't store something, scout says so, and a move
+to another disk then keeps the original.
+
 ## Undo, trash, and bulk rename
 
 Undo (`uu`) walks back through trashing, moves, renames, bulk renames, and
@@ -130,6 +136,12 @@ scout tells you.
 In the trash (`gb`), `ur` restores the item under the cursor, or everything
 marked, to its original location. `:empty-trash` asks before deleting
 everything in it.
+
+Trashing never replaces anything already in the trash: a second `notes.md`
+goes in as `notes (2).md`. A file on another disk goes to that disk's own
+trash, `.Trash-<uid>` at its top or an administrator's `.Trash/<uid>`, and is
+never copied to your home. If that disk has no trash scout can use, the file
+stays where it is and scout says so.
 
 `R` writes the names to a temporary file and opens it in your editor
 (`set editor`, then `$VISUAL`, then `$EDITOR`, then nvim/vim/vi). Terminal
@@ -174,6 +186,11 @@ reloads it when it changes. Without Stylix it uses Catppuccin Mocha or Latte,
 following the desktop portal's light/dark setting. Override with
 `set theme dark|light|auto`.
 
+`set theme layered` picks scout's own look instead: stacked greys with a single
+blue accent, following the portal's light/dark setting and ignoring Stylix. It
+uses Inter for the interface and IBM Plex Mono for code and keys when they're
+installed, and your monospace font in place of either one that isn't. `set font` still replaces both.
+
 ## Config
 
 `~/.config/scout/scout.conf` is a list of commands, run at startup:
@@ -192,7 +209,7 @@ unmap q
 
 `set` takes `hidden`, `dirs-first`, `reverse`, `preview` and `line-numbers`
 (line numbers in text previews, on by default) (`true`, `false` or `toggle`), `sort` (`name`, `size`, `modified`, `extension`, optionally
-followed by `reverse`), `theme` (`auto`, `dark`, `light`), `font`,
+followed by `reverse`), `theme` (`auto`, `dark`, `light`, `layered`), `font`,
 `font-size` (6 to 32) and `editor`.
 
 Problems show up in the status bar at startup and in the log. To check a

@@ -16,6 +16,7 @@ use scout_service::{Reply, Show, Windows};
 use crate::dialog::dialog_app;
 use crate::files::wait_for_tasks;
 use crate::look::watch_desktop;
+use crate::memory;
 use crate::window::{Places, Scout, app_with};
 
 /// As long as the Qt service stays without a window.
@@ -52,7 +53,7 @@ impl Drop for Ticket {
     fn drop(&mut self) {
         let number = self.number;
         self.service.update_if(move |service, _| {
-            service.windows.remove(&number);
+            memory::release(service.windows.remove(&number));
             false
         });
         self.open.fetch_sub(1, Ordering::SeqCst);

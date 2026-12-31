@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use common::{CTRL, Window, places, root};
 use rune::{Env, Key, Mods, Runtime};
 use scout_app::service::{self, Opening, Service};
+use scout_app::window::SIZE;
 use scout_core::fileops::{self, Job, Task, TaskState};
 use scout_service::ServiceHandle;
 use zbus::blocking::{Connection, connection::Builder};
@@ -108,17 +109,20 @@ impl Desktop {
 
     /// The next window the service opens.
     fn window(&mut self) -> (Window, Shown) {
+        let Opening { key, app, activation_token } = self.opening();
+        (Window::of(tempfile::tempdir().unwrap(), app), Shown { key, activation_token })
+    }
+
+    fn opening(&mut self) -> Opening {
         let deadline = Instant::now() + LIMIT;
-        let opening = loop {
+        loop {
             self.rt.frame(0.016);
             if let Ok(opening) = self.opened.try_recv() {
-                break opening;
+                return opening;
             }
             assert!(Instant::now() < deadline, "no window opened");
             std::thread::sleep(Duration::from_millis(2));
-        };
-        let Opening { key, app, activation_token } = opening;
-        (Window::of(tempfile::tempdir().unwrap(), app), Shown { key, activation_token })
+        }
     }
 
     fn dialog(&self, method: &'static str, handle: &str, title: &str) -> JoinHandle<zbus::Result<Response>> {
@@ -286,6 +290,26 @@ fn show_in_folder_selects_and_marks() {
     let (properties, _) = desktop.window();
     assert_eq!(properties.under_cursor(), "c.md");
     assert!(properties.rt.state.shelf.is_open() && !one.rt.state.shelf.is_open());
+}
+
+#[test]
+fn show_in_folder_scrolls_to_the_file_however_early_the_listing_comes() {
+    let Some(daemon) = Daemon::new() else { return };
+    let mut desktop = Desktop::new(&daemon, NEVER);
+    for i in 0..500 {
+        std::fs::write(desktop.root.path().join(format!("home/{i:03}")), "").unwrap();
+    }
+    for (method, items) in [("ShowItems", vec!["250"]), ("ShowItems", vec!["250", "499"]), ("ShowItemProperties", vec!["250"])] {
+        desktop.show(method, &items);
+        let app = desktop.opening().app;
+        let mut window = Window::listed_first(tempfile::tempdir().unwrap(), app, SIZE);
+        window.frame();
+        assert_eq!(window.under_cursor(), "250");
+        let [_, top, _, height] = window.rect("current").unwrap();
+        let (_, y) = window.row_at("250");
+        assert!((top..top + height).contains(&y), "{method} {items:?}: the row is at {y}, the list at {top} and {height} high");
+        close(window);
+    }
 }
 
 #[test]

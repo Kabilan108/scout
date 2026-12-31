@@ -1,6 +1,7 @@
 #include "fileops.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -12,7 +13,9 @@
 #include <QThreadPool>
 #include <QWaitCondition>
 
+#include <algorithm>
 #include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
@@ -20,16 +23,20 @@
 #include <memory>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 namespace {
 
 constexpr int kTasksAtOnce = 2;
+// TaskQueue lets only kTasksAtOnce run. The other threads look up the paths of
+// waiting tasks right away, so renames see what those paths lead to.
+constexpr int kThreads = 32;
 
 QThreadPool *taskPool() {
     static QThreadPool *pool = [] {
         auto *p = new QThreadPool;
-        p->setMaxThreadCount(kTasksAtOnce);
+        p->setMaxThreadCount(kThreads);
         return p;
     }();
     return pool;
@@ -79,6 +86,71 @@ QStringList childNames(const QByteArray &dir, QString *error) {
     return names;
 }
 
+struct Attribute {
+    QByteArray name;
+    QByteArray value;
+};
+using Attributes = QList<Attribute>;
+
+constexpr char kAccessList[] = "system.posix_acl_access";
+
+bool isAccessList(const QByteArray &name) { return name.startsWith("system.posix_acl_"); }
+
+// Fills `out` through `read`, which reports the size it needs when given no
+// buffer. 0 or an errno.
+template <typename Read>
+int readSized(QByteArray *out, const Read &read) {
+    while (true) {
+        const ssize_t size = read(nullptr, 0);
+        if (size < 0)
+            return errno;
+        out->resize(size);
+        if (size == 0)
+            return 0;
+        const ssize_t n = read(out->data(), size_t(size));
+        if (n >= 0) {
+            out->truncate(n);
+            return 0;
+        }
+        // It has grown since.
+        if (errno != ERANGE)
+            return errno;
+    }
+}
+
+// The user's own attributes and the access control lists of an open file or
+// folder; 0 or an errno. The others belong to the system the file is on:
+// security labels, and capabilities, which a copy doesn't get for the same
+// reason that it isn't setuid.
+int readAttributes(int fd, Attributes *attributes) {
+    QByteArray names;
+    if (const int err = readSized(&names, [fd](char *buffer, size_t size) { return flistxattr(fd, buffer, size); }))
+        return err == ENOTSUP || err == ENOSYS ? 0 : err;
+    for (const QByteArray &name : names.split('\0')) {
+        if (!name.startsWith("user.") && !isAccessList(name))
+            continue;
+        QByteArray value;
+        const int err = readSized(&value, [&](char *buffer, size_t size) { return fgetxattr(fd, name.constData(), buffer, size); });
+        // Removed meanwhile.
+        if (err == ENODATA)
+            continue;
+        if (err != 0)
+            return err;
+        attributes->append({name, value});
+    }
+    // A list can take away the owner's right to write, which setting the others needs.
+    std::stable_partition(attributes->begin(), attributes->end(), [](const Attribute &a) { return !isAccessList(a.name); });
+    return 0;
+}
+
+QString describeAttribute(const QByteArray &name) {
+    if (name == kAccessList)
+        return QStringLiteral("its access control list");
+    if (isAccessList(name))
+        return QStringLiteral("its default access control list");
+    return QString::fromLocal8Bit(name);
+}
+
 void measure(const QString &path, qint64 *bytes, int *items) {
     struct stat st {};
     const QByteArray enc = QFile::encodeName(path);
@@ -94,13 +166,8 @@ void measure(const QString &path, qint64 *bytes, int *items) {
     }
 }
 
-} // namespace
-
-QString uniqueDestination(const QString &dir, const QString &name) {
-    QString candidate = joinPath(dir, name);
-    struct stat st {};
-    if (lstat(QFile::encodeName(candidate).constData(), &st) != 0)
-        return candidate;
+// "name (n).ext", keeping double extensions like .tar.gz together.
+QString numberedName(const QString &name, int n) {
     QString stem = name;
     QString ext;
     static const QStringList doubleExts = {QStringLiteral(".tar.gz"), QStringLiteral(".tar.xz"),
@@ -119,8 +186,19 @@ QString uniqueDestination(const QString &dir, const QString &name) {
             ext = name.mid(dot);
         }
     }
+    // One arg() call, so a "%1" in the name stays as it is.
+    return QStringLiteral("%1 (%2)%3").arg(stem, QString::number(n), ext);
+}
+
+} // namespace
+
+QString uniqueDestination(const QString &dir, const QString &name) {
+    QString candidate = joinPath(dir, name);
+    struct stat st {};
+    if (lstat(QFile::encodeName(candidate).constData(), &st) != 0)
+        return candidate;
     for (int i = 2; i < 10000; ++i) {
-        candidate = joinPath(dir, QStringLiteral("%1 (%2)%3").arg(stem).arg(i).arg(ext));
+        candidate = joinPath(dir, numberedName(name, i));
         if (lstat(QFile::encodeName(candidate).constData(), &st) != 0)
             return candidate;
     }
@@ -206,6 +284,264 @@ FileStamp fileStamp(const QString &path) {
     return {makedev(sx.stx_dev_major, sx.stx_dev_minor), sx.stx_ino, qint64(t.tv_sec) * 1000000000 + t.tv_nsec};
 }
 
+// The freedesktop trash: https://specifications.freedesktop.org/trash-spec/1.0/
+
+QString homeTrash() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/Trash");
+}
+
+namespace {
+
+// Bind mounts share a device, and Btrfs subvolumes a mount.
+struct MountId {
+    quint64 dev = 0;
+    quint64 mount = 0;
+    bool known = false;
+    bool operator==(const MountId &) const = default;
+};
+
+// Follows symlinks.
+MountId mountOf(const QString &path) {
+    unsigned int mask = 0;
+#ifdef STATX_MNT_ID
+    mask |= STATX_MNT_ID;
+#endif
+    struct statx sx {};
+    if (statx(AT_FDCWD, QFile::encodeName(path).constData(), 0, mask, &sx) != 0)
+        return {};
+    MountId id{makedev(sx.stx_dev_major, sx.stx_dev_minor), 0, true};
+#ifdef STATX_MNT_ID
+    if (sx.stx_mask & STATX_MNT_ID)
+        id.mount = sx.stx_mnt_id;
+#endif
+    return id;
+}
+
+// Of the closest folder above `path` that exists, since the home trash may not exist yet.
+MountId closestMountOf(QString path) {
+    for (;;) {
+        const MountId id = mountOf(path);
+        if (id.known || path == QLatin1String("/"))
+            return id;
+        path = parentOf(path);
+    }
+}
+
+// A home trash on the folder's mount takes it; otherwise the trash at the top of the folder's mount.
+bool homeTrashTakes(const QString &home, const MountId &folder) { return folder.known && closestMountOf(home) == folder; }
+
+QString userId() { return QString::number(getuid()); }
+
+// The trash an administrator may have made at the top of a mount, and the user's own one there.
+QString sharedTrashAt(const QString &top) { return joinPath(joinPath(top, QStringLiteral(".Trash")), userId()); }
+QString ownTrashAt(const QString &top) { return joinPath(top, QStringLiteral(".Trash-") + userId()); }
+
+// Only a real folder with the sticky bit, as the specification says.
+bool sharedTrashUsable(const QString &top) {
+    struct stat st {};
+    return lstat(QFile::encodeName(joinPath(top, QStringLiteral(".Trash"))).constData(), &st) == 0 &&
+           S_ISDIR(st.st_mode) && (st.st_mode & S_ISVTX);
+}
+
+// Absolute, but "link/.." stays for the kernel to resolve: QFileInfo and
+// cleanPath would take it for the folder that holds the link.
+QString absoluteEntry(const QString &source) {
+    const QString absolute = source.startsWith(u'/') ? source : joinPath(QDir::currentPath(), source);
+    return absolute.split(u'/').contains(QLatin1String("..")) ? absolute : QDir::cleanPath(absolute);
+}
+
+// The trash folders that trashing `source` may use, found without changing anything.
+QStringList trashesFor(const QString &source) {
+    const QString parent = parentOf(absoluteEntry(source)), home = homeTrash();
+    if (homeTrashTakes(home, mountOf(parent)))
+        return {home};
+    const QString topDir = mountTop(parent);
+    if (topDir.isEmpty())
+        return {};
+    return {sharedTrashAt(topDir), ownTrashAt(topDir)};
+}
+
+// Like `mkdir -p`, with folders only the user may enter, as the basedir specification asks. 0 or an errno.
+int makeFolders(const QString &path) {
+    struct stat st {};
+    if (stat(QFile::encodeName(path).constData(), &st) == 0)
+        return S_ISDIR(st.st_mode) ? 0 : ENOTDIR;
+    if (errno != ENOENT)
+        return errno;
+    if (path != QLatin1String("/"))
+        if (const int err = makeFolders(parentOf(path)))
+            return err;
+    return mkdir(QFile::encodeName(path).constData(), 0700) == 0 || errno == EEXIST ? 0 : errno;
+}
+
+enum class TrashOwner {
+    Home, // in the user's own folder, where symlinks are theirs
+    Mount, // at the top of a mount, where others can write too, so a symlink could lead anywhere
+};
+
+// A folder of a trash, made if missing. 0 or an errno.
+int trashFolder(const QString &path, TrashOwner owner, bool mustBeMine) {
+    const QByteArray p = QFile::encodeName(path);
+    struct stat st {};
+    const auto look = [&] { return owner == TrashOwner::Home ? stat(p.constData(), &st) : lstat(p.constData(), &st); };
+    if (look() != 0) {
+        if (errno != ENOENT)
+            return errno;
+        if (mkdir(p.constData(), 0700) != 0 && errno != EEXIST)
+            return errno;
+        if (look() != 0)
+            return errno;
+    }
+    if (!S_ISDIR(st.st_mode))
+        return ENOTDIR;
+    return mustBeMine && st.st_uid != getuid() ? EPERM : 0;
+}
+
+int openTrash(const QString &trash, TrashOwner owner) {
+    if (const int err = trashFolder(trash, owner, true))
+        return err;
+    for (const char *inside : {"files", "info"})
+        if (const int err = trashFolder(joinPath(trash, QLatin1String(inside)), owner, owner == TrashOwner::Mount))
+            return err;
+    return 0;
+}
+
+int writeAll(int fd, const QByteArray &data) {
+    qsizetype done = 0;
+    while (done < data.size()) {
+        const ssize_t n = write(fd, data.constData() + done, size_t(data.size() - done));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            return errno;
+        if (n == 0)
+            return EIO;
+        done += n;
+    }
+    return 0;
+}
+
+// Moves `source` into `trash` under its own name or the first free numbered
+// one, with an info file that says it came from `recorded`. The info file
+// claims the name first, with O_EXCL, so others trashing at the same time pick
+// another one. An entry without its info or an info without its entry, as a
+// crash leaves them, keeps its name too. 0 or an errno.
+int moveIntoTrash(const QString &trash, const QString &source, const QString &recorded, QString *inTrash) {
+    const QByteArray text = "[Trash Info]\nPath=" + QFile::encodeName(recorded).toPercentEncoding("/") + "\nDeletionDate=" +
+                            QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")).toLatin1() + '\n';
+    const QString name = baseName(source), files = joinPath(trash, QStringLiteral("files")), infos = joinPath(trash, QStringLiteral("info"));
+    for (int n = 1; n < 10000; ++n) {
+        const QString candidate = n == 1 ? name : numberedName(name, n);
+        const QString entry = joinPath(files, candidate);
+        const QByteArray info = QFile::encodeName(joinPath(infos, candidate + QStringLiteral(".trashinfo")));
+        struct stat st {};
+        if (lstat(QFile::encodeName(entry).constData(), &st) == 0 || lstat(info.constData(), &st) == 0)
+            continue;
+        const int fd = open(info.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd < 0 && errno == EEXIST)
+            continue;
+        if (fd < 0)
+            return errno;
+        struct stat made {};
+        const bool known = fstat(fd, &made) == 0;
+        int err = writeAll(fd, text);
+        if (close(fd) != 0 && err == 0)
+            err = errno;
+        if (err == 0)
+            err = renameNoReplace(source, entry);
+        if (err == 0) {
+            *inTrash = entry;
+            return 0;
+        }
+        // Only the info file made here.
+        if (known && lstat(info.constData(), &st) == 0 && st.st_dev == made.st_dev && st.st_ino == made.st_ino)
+            unlink(info.constData());
+        if (err != EEXIST)
+            return err;
+    }
+    return EEXIST;
+}
+
+QString errorText(int err) { return QString::fromLocal8Bit(strerror(err)); }
+
+} // namespace
+
+QString mountTop(const QString &folder) {
+    QString top = QFileInfo(folder).canonicalFilePath();
+    const MountId mount = mountOf(top);
+    if (top.isEmpty() || !mount.known)
+        return {};
+    while (top != QLatin1String("/")) {
+        const MountId above = mountOf(parentOf(top));
+        if (!above.known || above != mount)
+            break;
+        top = parentOf(top);
+    }
+    return top;
+}
+
+QString trashEntry(const QString &source, QString *error, const QString &home, const std::function<QString(const QString &)> &top) {
+    const auto fail = [error](const QString &why) {
+        *error = why;
+        return QString();
+    };
+    // Cleaning "folder/." would make it name the folder.
+    const QString named = baseName(source);
+    if (named.isEmpty() || named == QLatin1String(".") || named == QLatin1String(".."))
+        return fail(errorText(EINVAL));
+    const QString path = absoluteEntry(source);
+    // "link/.." is the folder above the link's target, so such paths are recorded resolved.
+    const bool climbs = path.split(u'/').contains(QLatin1String(".."));
+    const QString name = baseName(path), parent = parentOf(path);
+    struct stat st {};
+    if (lstat(QFile::encodeName(path).constData(), &st) != 0)
+        return fail(errnoString());
+    const QString realParent = QFileInfo(parent).canonicalFilePath();
+    const QString real = realParent.isEmpty() ? QString() : joinPath(realParent, name);
+    QString inTrash;
+
+    if (homeTrashTakes(home, mountOf(parent))) {
+        if (climbs && real.isEmpty())
+            return fail(errorText(ENOENT));
+        int err = makeFolders(parentOf(home));
+        if (err == 0)
+            err = openTrash(home, TrashOwner::Home);
+        if (err != 0)
+            return fail(QStringLiteral("could not move to trash: %1: %2").arg(home, errorText(err)));
+        err = moveIntoTrash(home, path, climbs ? real : path, &inTrash);
+        if (err == 0)
+            return inTrash;
+        // A mount of the same file system, which the trash can't take it from.
+        if (err != EXDEV)
+            return fail(QStringLiteral("could not move to trash: %1").arg(errorText(err)));
+    }
+
+    // Never copied into the home trash: that could take long and fill the disk, and a
+    // trashed file is expected to stay on its disk.
+    const QString topDir = top(parent);
+    if (topDir.isEmpty() || real.isEmpty())
+        return fail(QStringLiteral("can't trash it on this disk: its mount wasn't found"));
+    const QString inside = topDir == QLatin1String("/") ? topDir : topDir + u'/';
+    if (!real.startsWith(inside))
+        return fail(QStringLiteral("can't trash it on this disk: it isn't below %1").arg(topDir));
+    // The path from the top of the mount, which holds wherever the disk is mounted.
+    const QString recorded = topDir == QLatin1String("/") ? real : real.mid(inside.size());
+    if (sharedTrashUsable(topDir)) {
+        const QString shared = sharedTrashAt(topDir);
+        if (openTrash(shared, TrashOwner::Mount) == 0 && moveIntoTrash(shared, path, recorded, &inTrash) == 0)
+            return inTrash;
+    }
+    const QString own = ownTrashAt(topDir);
+    if (const int err = openTrash(own, TrashOwner::Mount))
+        return fail(QStringLiteral("can't trash it on this disk: %1: %2").arg(own, errorText(err)));
+    const int err = moveIntoTrash(own, path, recorded, &inTrash);
+    if (err == 0)
+        return inTrash;
+    if (err == EXDEV)
+        return fail(QStringLiteral("can't trash it on this disk: %1 is on another one").arg(own));
+    return fail(QStringLiteral("could not move to trash: %1").arg(errorText(err)));
+}
+
 Task::Task(Kind kind, QStringList sources, QString targetDir, QObject *parent)
     : QObject(parent), m_kind(kind), m_sources(std::move(sources)), m_targetDir(std::move(targetDir)) {
     m_progress.totalItems = int(m_sources.size());
@@ -280,12 +616,13 @@ public:
             for (const QString &source : sources)
                 claims.add(joinPath(task.targetDir(), baseName(source)));
             break;
-        case Task::Trash: {
-            const QString trash = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/Trash/files");
+        case Task::Trash:
             for (const QString &source : sources)
-                claims.add(joinPath(trash, baseName(source)));
+                for (const QString &trash : lookUp ? trashesFor(source) : QStringList{homeTrash()}) {
+                    claims.add(joinPath(trash + QStringLiteral("/files"), baseName(source)));
+                    claims.add(joinPath(trash + QStringLiteral("/info"), baseName(source) + QStringLiteral(".trashinfo")));
+                }
             break;
-        }
         case Task::Restore:
             for (const QString &destination : task.destinations())
                 claims.add(destination);
@@ -293,6 +630,15 @@ public:
         case Task::Delete:
             break;
         }
+        return claims;
+    }
+
+    // For a rename or a new entry: these paths, while their folders stay free
+    // for work on the neighbors.
+    static Claims of(const QStringList &paths) {
+        Claims claims;
+        for (const QString &path : paths)
+            claims.add(path);
         return claims;
     }
 
@@ -357,6 +703,14 @@ public:
         return *queue;
     }
 
+    // Compares with what each task has claimed so far, which is paths alone
+    // until its worker looks them up. Looking them up here could hang the
+    // window on a dead network mount.
+    bool busyWith(const Claims &claims) {
+        QMutexLocker lock(&m_mutex);
+        return std::any_of(m_turns.begin(), m_turns.end(), [&](const Turn *turn) { return turn->m_claims.overlap(claims); });
+    }
+
     // A place in the queue, and then permission to run until it is destroyed.
     class Turn {
     public:
@@ -389,6 +743,7 @@ public:
                 lock.relock();
                 m_claims = std::move(claims);
                 m_lookedUp = true;
+                m_lookedUpAt = ended;
                 m_queue.m_changed.wakeAll();
                 while (!task->isCancelled() && ended == m_queue.m_ended && !m_queue.mayStart(this)) {
                     if (!released) {
@@ -415,6 +770,7 @@ public:
         TaskQueue &m_queue = TaskQueue::instance();
         Claims m_claims;
         bool m_lookedUp = false;
+        quint64 m_lookedUpAt = 0; // m_ended when it looked them up
         QElapsedTimer m_lookup;
         quint64 m_endedBefore = 0;
         bool m_running = false;
@@ -434,7 +790,11 @@ private:
             } else if (other->m_running || ahead) {
                 if (turn->m_claims.overlap(other->m_claims))
                     return false;
-                if (!other->m_lookedUp && (!other->m_lookup.isValid() || !other->m_lookup.hasExpired(kPatienceMs)))
+                if (other->m_running)
+                    continue;
+                // A waiting task looks up its paths again after each task that ends.
+                if (other->m_lookedUp ? other->m_lookedUpAt != m_ended
+                                      : (!other->m_lookup.isValid() || !other->m_lookup.hasExpired(kPatienceMs)))
                     return false;
             }
         }
@@ -482,6 +842,63 @@ public:
         m_update([&](Task::Progress &p) { p.errors << QStringLiteral("%1: %2").arg(path, message); });
     }
 
+    void attributesError(const QString &path, int err) {
+        error(path, QStringLiteral("its extended attributes could not be copied: %1").arg(QString::fromLocal8Bit(strerror(err))));
+    }
+
+    // Gives a finished copy of what `st` describes its attributes and then its
+    // mode. What the copy can't take is noted in m_lost, never silently left out.
+    void finishCopy(int fd, const QString &src, const Attributes &attributes, const struct stat &st) {
+        QStringList lost;
+        int why = 0;
+        bool listLost = false;
+        for (const Attribute &a : attributes) {
+            if (fsetxattr(fd, a.name.constData(), a.value.constData(), size_t(a.value.size()), 0) == 0)
+                continue;
+            why = why ? why : errno;
+            lost << describeAttribute(a.name);
+            listLost = listLost || a.name == kAccessList;
+        }
+        mode_t mode = st.st_mode & 07777;
+        // Without its list, the group bits would let in everyone the list kept out.
+        if (listLost)
+            mode &= ~mode_t(S_IRWXG | S_IRWXO);
+        // A copy belongs to whoever made it, and must not lend that user's
+        // rights to others. A move keeps them where the owner or group stays.
+        struct stat made {};
+        const bool known = fstat(fd, &made) == 0;
+        if (S_ISREG(st.st_mode) && !(m_moving && known && made.st_uid == st.st_uid))
+            mode &= ~mode_t(S_ISUID);
+        if (S_ISREG(st.st_mode) && !(m_moving && known && made.st_gid == st.st_gid))
+            mode &= ~mode_t(S_ISGID);
+        // After the list, whose write rewrites the mode; the source's mode agrees
+        // with its list, so this leaves the list as it was. Some file systems
+        // have no modes to set; the copy is complete without one.
+        fchmod(fd, mode);
+        if (m_moving && (st.st_mode & (S_ISUID | S_ISGID))) {
+            const mode_t missing = st.st_mode & (S_ISUID | S_ISGID) & ~(fstat(fd, &made) == 0 ? made.st_mode : 0);
+            if (missing & S_ISUID)
+                lost << QStringLiteral("its setuid bit");
+            if (missing & S_ISGID)
+                lost << QStringLiteral("its setgid bit");
+            if (missing && why == 0)
+                why = EPERM;
+        }
+        if (!lost.isEmpty())
+            m_lost << QStringLiteral("%1: copied without %2%3 (%4)")
+                          .arg(src, lost.join(QStringLiteral(", ")),
+                               listLost ? QStringLiteral(", so only its owner has access") : QString(),
+                               QString::fromLocal8Bit(strerror(why)));
+    }
+
+    // Copies `src` into `target` for a Copy task, reporting what the copy couldn't keep.
+    QString copy(const QString &src, const QString &target) {
+        const QString dest = copyIntoPlace(src, target);
+        if (!dest.isEmpty() && !m_lost.isEmpty())
+            m_update([&](Task::Progress &p) { p.errors << std::exchange(m_lost, {}); });
+        return dest;
+    }
+
     bool copyFile(const QString &src, const QString &dst, const struct stat &st) {
         const QByteArray s = QFile::encodeName(src), d = QFile::encodeName(dst);
         const int in = open(s.constData(), O_RDONLY | O_CLOEXEC);
@@ -489,7 +906,14 @@ public:
             error(src, errnoString());
             return false;
         }
-        const int out = open(d.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, st.st_mode & 07777);
+        Attributes attributes;
+        if (const int err = readAttributes(in, &attributes)) {
+            attributesError(src, err);
+            close(in);
+            return false;
+        }
+        // Nobody else may read it before it is finished.
+        const int out = open(d.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
         if (out < 0) {
             error(dst, errnoString());
             close(in);
@@ -542,6 +966,7 @@ public:
             m_update([&](Task::Progress &p) { p.doneBytes += n; });
         }
         if (ok) {
+            finishCopy(out, src, attributes, st);
             const struct timespec times[2] = {st.st_atim, st.st_mtim};
             futimens(out, times);
         }
@@ -582,7 +1007,20 @@ public:
             return true;
         }
         if (S_ISDIR(st.st_mode)) {
-            if (mkdir(d.constData(), (st.st_mode & 07777) | S_IRWXU) != 0) {
+            const int source = open(s.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (source < 0) {
+                error(src, errnoString());
+                return false;
+            }
+            Attributes attributes;
+            const int unread = readAttributes(source, &attributes);
+            close(source);
+            if (unread != 0) {
+                attributesError(src, unread);
+                return false;
+            }
+            // Nobody else gets in before it is finished, and the owner may add entries.
+            if (mkdir(d.constData(), S_IRWXU) != 0) {
                 error(dst, errnoString());
                 return false;
             }
@@ -597,13 +1035,19 @@ public:
             for (const QString &child : children)
                 ok = copyTree(joinPath(src, child), joinPath(dst, child)) && ok;
             // A restrictive mode on a half-copied folder would block cleanup.
-            if (ok) {
-                chmod(d.constData(), st.st_mode & 07777);
-                const struct timespec times[2] = {st.st_atim, st.st_mtim};
-                utimensat(AT_FDCWD, d.constData(), times, 0);
-                noteCopied(src, st);
+            if (!ok)
+                return false;
+            const int made = open(d.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (made < 0) {
+                error(dst, errnoString());
+                return false;
             }
-            return ok;
+            finishCopy(made, src, attributes, st);
+            const struct timespec times[2] = {st.st_atim, st.st_mtim};
+            futimens(made, times);
+            close(made);
+            noteCopied(src, st);
+            return true;
         }
         if (S_ISREG(st.st_mode)) {
             if (!copyFile(src, dst, st))
@@ -630,12 +1074,14 @@ public:
             }))
             finishMoves();
         rememberDisk(target);
+        m_moving = true;
         const QString dest = copyIntoPlace(src, target, exactName);
+        m_moving = false;
         if (dest.isEmpty())
             return;
         if (m_unfinished.isEmpty())
             m_unfinishedSince.start();
-        m_unfinished.append({src, dest, info, fileStamp(dest), std::exchange(m_copied, {})});
+        m_unfinished.append({src, dest, info, fileStamp(dest), std::exchange(m_copied, {}), std::exchange(m_lost, {})});
         // Cancelling still finishes these, so that must not be much work.
         if (m_unfinished.size() >= 64 || m_unfinishedSince.hasExpired(3000))
             finishMoves();
@@ -653,9 +1099,15 @@ public:
             QString kept = problem;
             if (kept.isEmpty() && (!move.stamp.exists() || fileStamp(move.dest) != move.stamp))
                 kept = QStringLiteral("the copy was moved or deleted meanwhile");
+            // Removing the original would lose for good what the copy couldn't keep.
+            if (kept.isEmpty() && !move.lost.isEmpty())
+                kept = QStringLiteral("the copy lacks some of its metadata");
             if (!kept.isEmpty()) {
                 error(move.src, QStringLiteral("copied, but the original was kept: %1").arg(kept));
-                m_update([&](Task::Progress &p) { p.created << move.dest; });
+                m_update([&](Task::Progress &p) {
+                    p.errors << move.lost;
+                    p.created << move.dest;
+                });
                 continue;
             }
             if (!removeTree(move.src, false, &move.copied))
@@ -739,6 +1191,7 @@ public:
     QString copyIntoPlace(const QString &src, const QString &target, const QString &exactName = {}) {
         const QString name = exactName.isEmpty() ? baseName(src) : exactName;
         m_copied.clear();
+        m_lost.clear();
         const QString temp = uniqueDestination(
             target, QStringLiteral(".%1.scout-partial-%2").arg(name).arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
         if (temp.isEmpty()) {
@@ -782,6 +1235,7 @@ private:
         QString info; // the .trashinfo file of a trashed item
         FileStamp stamp;
         Copied copied;
+        QStringList lost; // what the copy couldn't keep
     };
 
     // syncfs() reports only the write errors since its descriptor was opened,
@@ -858,6 +1312,8 @@ private:
     }
 
     Copied m_copied;
+    QStringList m_lost; // what the copy being made couldn't keep, as errors
+    bool m_moving = false; // the copy being made is for a move
     QList<UnfinishedMove> m_unfinished;
     QElapsedTimer m_unfinishedSince;
     QHash<quint64, int> m_disks; // a descriptor for each device that got copies
@@ -913,7 +1369,7 @@ void Task::run(bool othersRan) {
             }
             QString dest;
             if (m_kind == Copy) {
-                dest = worker.copyIntoPlace(src, target);
+                dest = worker.copy(src, target);
             } else if (m_kind == Link) {
                 for (int attempt = 0; attempt < 64 && dest.isEmpty(); ++attempt) {
                     const QString candidate = uniqueDestination(target, baseName(src));
@@ -948,11 +1404,12 @@ void Task::run(bool othersRan) {
             break;
         }
         case Trash: {
-            QString inTrash;
-            if (QFile::moveToTrash(src, &inTrash))
-                update([&](Progress &p) { p.moved.append({src, inTrash}); });
+            QString problem;
+            const QString inTrash = trashEntry(src, &problem);
+            if (inTrash.isEmpty())
+                worker.error(src, problem);
             else
-                worker.error(src, QStringLiteral("could not move to trash"));
+                update([&](Progress &p) { p.moved.append({src, inTrash}); });
             break;
         }
         case Restore: {
@@ -998,7 +1455,6 @@ void Task::run(bool othersRan) {
         else
             p.state = p.errors.isEmpty() ? Done : Failed;
     });
-    QMetaObject::invokeMethod(this, &Task::finished, Qt::QueuedConnection);
 }
 
 TaskManager::TaskManager(QObject *parent) : QObject(parent) {
@@ -1049,13 +1505,17 @@ Task *TaskManager::launch(Task *task) {
     ++m_started;
     taskPool()->start([task, turn = std::make_shared<TaskQueue::Turn>(*task), ended = m_ended]() mutable {
         task->run(turn->wait(task));
+        // Out of the queue before anybody hears it finished, so busyWith agrees.
         turn.reset();
+        QMetaObject::invokeMethod(task, &Task::finished, Qt::QueuedConnection);
         ended->release();
     });
     m_poll.start();
     emit tasksChanged();
     return task;
 }
+
+bool TaskManager::busyWith(const QStringList &paths) { return TaskQueue::instance().busyWith(Claims::of(paths)); }
 
 int TaskManager::activeCount() const {
     return int(std::count_if(m_tasks.begin(), m_tasks.end(), [](Task *t) { return !t->isFinished(); }));
@@ -1101,12 +1561,16 @@ QString trashOriginalPath(const QString &trashedPath) {
         if (line.startsWith('['))
             inSection = line == "[Trash Info]";
         else if (inSection && line.startsWith("Path=")) {
-            const QString path = QFile::decodeName(QByteArray::fromPercentEncoding(line.mid(5)));
-            if (path.isEmpty())
+            const QByteArray raw = QByteArray::fromPercentEncoding(line.mid(5));
+            // A NUL would end the name early, and restore to another one than the one shown.
+            if (raw.isEmpty() || raw.contains('\0'))
                 return {};
+            const QString path = QFile::decodeName(raw);
             if (path.startsWith(u'/'))
                 return QDir::cleanPath(path);
-            // Trash directories on other mounts store paths relative to the mount's top.
+            // Trash directories on other mounts store paths relative to the mount's top, and none may lead out of it.
+            if (path.split(u'/').contains(QLatin1String("..")))
+                return {};
             const QString trashDir = parentOf(parentOf(trashedPath));
             QString top = parentOf(trashDir);
             if (baseName(trashDir).startsWith(QLatin1String(".Trash-")))
@@ -1119,57 +1583,265 @@ QString trashOriginalPath(const QString &trashedPath) {
     return {};
 }
 
-QList<QPair<QString, QString>> renameAll(const QList<QPair<QString, QString>> &renames, QStringList *errors) {
-    QList<QPair<QString, QString>> done;
-    QSet<QString> sources, targets;
-    for (const auto &[from, to] : renames)
-        sources.insert(from);
-    for (const auto &[from, to] : renames) {
+namespace {
+
+using Identity = QPair<quint64, quint64>; // device and inode
+
+// Where a folder path leads, followed one entry at a time as the kernel does.
+struct Walk {
+    QString real; // with symlinks resolved, as far as the folder exists
+    QList<Identity> passed; // every entry on the way, symlinks included
+};
+
+Walk walkFolder(const QString &folder) {
+    QStringList left = folder.split(u'/', Qt::SkipEmptyParts);
+    Walk walk;
+    QString here = QStringLiteral("/");
+    int links = 0;
+    while (!left.isEmpty()) {
+        const QString part = left.takeFirst();
+        if (part == QLatin1String("."))
+            continue;
+        if (part == QLatin1String("..")) {
+            here = parentOf(here);
+            continue;
+        }
+        const QString entry = joinPath(here, part);
+        const QByteArray encoded = QFile::encodeName(entry);
         struct stat st {};
-        if (lstat(QFile::encodeName(from).constData(), &st) != 0) {
-            errors->append(QStringLiteral("%1: %2").arg(baseName(from), errnoString()));
-            return done;
+        const bool exists = lstat(encoded.constData(), &st) == 0;
+        if (exists)
+            walk.passed.append({quint64(st.st_dev), quint64(st.st_ino)});
+        if (exists && S_ISLNK(st.st_mode) && ++links <= 40) {
+            char target[PATH_MAX];
+            const ssize_t n = readlink(encoded.constData(), target, sizeof target);
+            if (n > 0 && n < ssize_t(sizeof target)) {
+                const QString to = QFile::decodeName(QByteArray(target, n));
+                if (to.startsWith(u'/'))
+                    here = QStringLiteral("/");
+                left = to.split(u'/', Qt::SkipEmptyParts) + left;
+                continue;
+            }
         }
-        if (targets.contains(to)) {
-            errors->append(QStringLiteral("two entries would be named %1").arg(baseName(to)));
-            return done;
+        if (!exists || !S_ISDIR(st.st_mode)) {
+            walk.real = (QStringList{entry} + left).join(u'/');
+            return walk;
         }
-        targets.insert(to);
-        if (!sources.contains(to) && lstat(QFile::encodeName(to).constData(), &st) == 0) {
-            errors->append(QStringLiteral("%1 already exists").arg(baseName(to)));
-            return done;
+        here = entry;
+    }
+    walk.real = here;
+    return walk;
+}
+
+// Why `path` can't be renamed or be a new name; empty if it can.
+QString pathProblem(const QString &path) {
+    const QString name = baseName(path);
+    if (path.contains(QChar(0)) || name.isEmpty() || name == QLatin1String(".") || name == QLatin1String(".."))
+        return QStringLiteral("%1 is not a usable name").arg(QString(name).replace(QChar(0), u'?'));
+    if (!path.startsWith(u'/') || path.endsWith(u'/'))
+        return QStringLiteral("%1 is not a usable path").arg(path);
+    return {};
+}
+
+// ".<name>.scout-<purpose>-<random>", shortened to fit a file name without cutting a character in half.
+QString hiddenName(const QString &name, const char *purpose) {
+    constexpr qsizetype kLongestName = 255;
+    const QByteArray ending = QStringLiteral(".scout-%1-%2")
+                                  .arg(QLatin1String(purpose))
+                                  .arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0'))
+                                  .toLatin1();
+    const QByteArray bytes = QFile::encodeName(name);
+    qsizetype kept = std::min(bytes.size(), kLongestName - 1 - ending.size());
+    for (int i = 0; i < 3 && kept > 0 && kept < bytes.size() && (uchar(bytes[kept]) & 0xC0) == 0x80; ++i)
+        --kept;
+    return QFile::decodeName('.' + bytes.left(kept) + ending);
+}
+
+struct RenamePlan {
+    // Where each path leads, so that every entry has one spelling.
+    QStringList from, to;
+    QList<FileStamp> stamps;
+};
+
+QString planRenames(const QList<QPair<QString, QString>> &renames, RenamePlan *plan) {
+    QList<Walk> fromWalks, toWalks;
+    for (const auto &[from, to] : renames) {
+        for (const QString &path : {from, to})
+            if (const QString problem = pathProblem(path); !problem.isEmpty())
+                return problem;
+        fromWalks << walkFolder(parentOf(from));
+        toWalks << walkFolder(parentOf(to));
+        plan->from << joinPath(fromWalks.last().real, baseName(from));
+        plan->to << joinPath(toWalks.last().real, baseName(to));
+    }
+    const QSet<QString> sources(plan->from.cbegin(), plan->from.cend());
+    // The entries that get a new name, known by device and inode however they are reached.
+    QHash<Identity, QString> moving;
+    for (int i = 0; i < renames.size(); ++i) {
+        struct stat st {};
+        if (plan->from[i] != plan->to[i] && lstat(QFile::encodeName(renames[i].first).constData(), &st) == 0)
+            moving.insert({quint64(st.st_dev), quint64(st.st_ino)}, renames[i].first);
+    }
+    QSet<QString> targets, seen;
+    QHash<Identity, QString> files;
+    for (int i = 0; i < renames.size(); ++i) {
+        const auto &[from, to] = renames[i];
+        struct stat st {};
+        if (lstat(QFile::encodeName(from).constData(), &st) != 0)
+            return QStringLiteral("%1: %2").arg(baseName(from), errnoString());
+        plan->stamps << fileStamp(from);
+        if (targets.contains(plan->to[i]))
+            return QStringLiteral("two entries would be named %1").arg(baseName(to));
+        targets.insert(plan->to[i]);
+        struct stat taken {};
+        if (!sources.contains(plan->to[i]) && lstat(QFile::encodeName(to).constData(), &taken) == 0)
+            return QStringLiteral("%1 already exists").arg(baseName(to));
+        // Paths through an entry stop leading there once it is renamed, and marks and undo would follow them.
+        if (plan->from[i] != plan->to[i]) {
+            for (const Walk *walk : {&fromWalks[i], &toWalks[i]}) {
+                for (const Identity &entry : walk->passed) {
+                    if (const auto renamed = moving.constFind(entry); renamed != moving.cend())
+                        return QStringLiteral("%1 is inside %2, which is being renamed too").arg(baseName(from), baseName(*renamed));
+                }
+            }
         }
+        if (seen.contains(plan->from[i]))
+            return QStringLiteral("%1 is listed twice").arg(baseName(from));
+        seen.insert(plan->from[i]);
+        // Hard links, or one entry through two mounts.
+        const Identity file{quint64(st.st_dev), quint64(st.st_ino)};
+        if (const auto other = files.constFind(file); other != files.cend())
+            return QStringLiteral("%1 is the same file as %2").arg(baseName(from), baseName(*other));
+        files.insert(file, from);
+    }
+    return {};
+}
+
+} // namespace
+
+QString checkRenames(const QList<QPair<QString, QString>> &renames, QList<FileStamp> *stamps) {
+    RenamePlan plan;
+    const QString problem = planRenames(renames, &plan);
+    if (stamps)
+        *stamps = plan.stamps;
+    return problem;
+}
+
+QList<QPair<QString, QString>> renameAll(const QList<QPair<QString, QString>> &renames, QStringList *errors,
+                                         const QList<FileStamp> &expected) {
+    RenamePlan plan;
+    QString problem = planRenames(renames, &plan);
+    for (int i = 0; problem.isEmpty() && !expected.isEmpty() && i < renames.size(); ++i)
+        if (expected.value(i) != plan.stamps[i])
+            problem = QStringLiteral("%1 has changed since").arg(baseName(renames[i].first));
+    if (!problem.isEmpty()) {
+        errors->append(problem);
+        return {};
+    }
+    QList<int> moves; // indexes of the pairs that rename something
+    for (int i = 0; i < renames.size(); ++i)
+        if (plan.from[i] != plan.to[i])
+            moves << i;
+    const int count = int(moves.size());
+
+    // Where each entry is now, and what it is.
+    struct Place {
+        QString path;
+        FileStamp stamp;
+        void movedTo(const QString &to) {
+            path = to;
+            // A rename changes the change time, which stands in for the birth time on some file systems.
+            if (const FileStamp now = fileStamp(to); now.dev == stamp.dev && now.ino == stamp.ino)
+                stamp = now;
+        }
+    };
+    struct Step {
+        int move;
+        QString from, to;
+    };
+    QList<Place> places;
+    for (int i : moves)
+        places.append({plan.from[i], plan.stamps[i]});
+    QList<Step> steps;
+    const auto moveTo = [&](int move, const QString &to, bool hiding) -> QString {
+        Place &place = places[move];
+        const auto &[from, newPath] = renames[moves[move]];
+        if (fileStamp(place.path) != place.stamp)
+            return QStringLiteral("%1 has changed since").arg(baseName(from));
+        if (const int err = renameNoReplace(place.path, to); err != 0) {
+            const QString why = QString::fromLocal8Bit(strerror(err));
+            return hiding ? QStringLiteral("%1: %2").arg(baseName(from), why)
+                          : QStringLiteral("%1 → %2: %3").arg(baseName(from), baseName(newPath), why);
+        }
+        steps.append({move, place.path, to});
+        place.movedTo(to);
+        return {};
+    };
+
+    // Each rename waits until its new name is free. Only a circle needs a hidden name, and only one at a
+    // time, so little is left out of sight if scout is killed.
+    QHash<QString, int> heir; // the move that takes each name
+    QSet<QString> taken;
+    for (int m = 0; m < count; ++m) {
+        heir.insert(plan.to[moves[m]], m);
+        taken.insert(plan.from[moves[m]]);
+    }
+    QList<int> ready;
+    for (int m = count - 1; m >= 0; --m)
+        if (!taken.contains(plan.to[moves[m]]))
+            ready << m;
+    QList<bool> left(count, true);
+    int firstLeft = 0;
+    const auto release = [&](const QString &name) {
+        if (taken.remove(name) && heir.contains(name))
+            ready << heir.value(name);
+    };
+    while (problem.isEmpty()) {
+        while (!ready.isEmpty() && problem.isEmpty()) {
+            const int m = ready.takeLast();
+            problem = moveTo(m, plan.to[moves[m]], false);
+            if (problem.isEmpty()) {
+                left[m] = false;
+                release(plan.from[moves[m]]);
+            }
+        }
+        while (firstLeft < count && !left[firstLeft])
+            ++firstLeft;
+        if (!problem.isEmpty() || firstLeft == count)
+            break;
+        const QString &from = plan.from[moves[firstLeft]];
+        problem = moveTo(firstLeft, joinPath(parentOf(from), hiddenName(baseName(from), "rename")), true);
+        if (problem.isEmpty())
+            release(from);
     }
 
-    // Stage everything under temporary names first, so a -> b, b -> a works.
-    struct Staged {
-        QString from, temp, to;
-    };
-    QList<Staged> staged;
-    for (const auto &[from, to] : renames) {
-        if (from == to)
-            continue;
-        const QString temp = uniqueDestination(
-            parentOf(from), QStringLiteral(".%1.scout-rename-%2").arg(baseName(from)).arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
-        const int err = temp.isEmpty() ? EEXIST : renameNoReplace(from, temp);
-        if (err != 0) {
-            errors->append(QStringLiteral("%1: %2").arg(baseName(from), QString::fromLocal8Bit(strerror(err))));
-            for (auto it = staged.rbegin(); it != staged.rend(); ++it)
-                if (renameNoReplace(it->temp, it->from) != 0)
-                    errors->append(QStringLiteral("%1 was left as %2").arg(baseName(it->from), baseName(it->temp)));
-            return done;
-        }
-        staged.append({from, temp, to});
+    QList<QPair<QString, QString>> done;
+    if (problem.isEmpty()) {
+        for (int i : moves)
+            done.append(renames[i]);
+        return done;
     }
-    for (const Staged &s : staged) {
-        const int err = renameNoReplace(s.temp, s.to);
-        if (err == 0) {
-            done.append({s.from, s.to});
+    errors->append(problem);
+    // Takes back the last step first. An entry isn't there if a later step of its own couldn't be taken
+    // back, or if another file has taken its place.
+    for (auto step = steps.crbegin(); step != steps.crend(); ++step) {
+        Place &place = places[step->move];
+        if (place.path == step->to && fileStamp(step->to) == place.stamp && renameNoReplace(step->to, step->from) == 0)
+            place.movedTo(step->from);
+    }
+    for (int m = 0; m < count; ++m) {
+        const auto &[from, to] = renames[moves[m]];
+        const Place &place = places[m];
+        if (place.path == plan.from[moves[m]])
+            continue;
+        const QString where = place.path == plan.to[moves[m]] ? to : joinPath(parentOf(from), baseName(place.path));
+        // Marks and undo follow it only if it is still there.
+        if (fileStamp(place.path) != place.stamp) {
+            errors->append(QStringLiteral("recovery needed: %1 was moved to %2 and has changed there since").arg(from, where));
             continue;
         }
-        errors->append(QStringLiteral("%1 → %2: %3").arg(baseName(s.from), baseName(s.to), QString::fromLocal8Bit(strerror(err))));
-        if (renameNoReplace(s.temp, s.from) != 0)
-            errors->append(QStringLiteral("%1 was left as %2").arg(baseName(s.from), baseName(s.temp)));
+        errors->append(QStringLiteral("recovery needed: %1 is now at %2").arg(from, where));
+        done.append({from, where});
     }
     return done;
 }

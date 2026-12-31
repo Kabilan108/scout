@@ -10,7 +10,7 @@ use crate::commands;
 /// 16 bits per channel, as in `QColor`. Colors are mixed from other mixed colors, and rounding to 8 bits in
 /// between would end up on different ones. Two that look the same can therefore differ: to compare with an 8-bit
 /// color, compare [`Rgb::bytes`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rgb([u16; 3]);
 
 impl Rgb {
@@ -112,7 +112,7 @@ fn to_u16(channel: f32) -> u16 {
     (channel * 65535.0 + 0.5) as u16
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Palette {
     pub name: String,
     pub dark: bool,
