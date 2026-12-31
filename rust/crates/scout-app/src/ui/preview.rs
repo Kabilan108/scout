@@ -27,9 +27,6 @@ const WHEEL_ACROSS: f32 = 60.0;
 pub fn pane(s: &Scout) -> El {
     let base = color(s.look.palette().base);
     let mut pane = col().key("preview-pane").h_full().min_w(0.0).fill(base);
-    if s.preview.waits_for_key() {
-        pane = pane.on_key_up(|s: &mut Scout, _, tx| s.key_released(tx));
-    }
     let shown = if s.show_preview { preview(s) } else { el() };
     pane = pane.child(shown.w_full().grow(1.0).min_h(0.0));
     match s.shelf.content() {
