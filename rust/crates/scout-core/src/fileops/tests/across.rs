@@ -840,7 +840,12 @@ fn an_original_whose_metadata_changed_is_kept() {
     let Some(other) = other_device(&tree) else { return };
     let from = tree.path().join("from");
     type Change = fn(&Path) -> bool;
-    let changes: [(&str, Change); 3] = [
+    let changes: [(&str, Change); 4] = [
+        ("group", |path| {
+            let Some(group) = second_group() else { return false };
+            give_to(path, group);
+            true
+        }),
         ("mode", |path| {
             chmod(path, 0o700);
             true
@@ -1067,10 +1072,59 @@ fn moves_from_a_disk_without_birth_times_are_complete() {
         let p = run_on(slowly, move_to(&[bare.join("pkg"), bare.join("beside")], other.path().to_owned()));
         assert_eq!((p.errors, p.moved.len()), (vec![], 2));
         assert_eq!(names(&bare), [""; 0]);
+        // A change of the mode is noticed there too.
+        let changed = bare.join("changed");
+        write(&changed, "x");
+        chmod(&changed, 0o644);
+        let host = {
+            let changed = changed.clone();
+            changing(move || chmod(&changed, 0o600))
+        };
+        let p = run_on(host, move_to(std::slice::from_ref(&changed), other.path().to_owned()));
+        assert_eq!(p.errors, [format!("{}: {CHANGED}", changed.display())]);
         return assert_eq!(names(other.path().join("pkg/deep")), ["one", "two"]);
     }
     let tree = tree();
     let bare = tree.path().join("bare");
     fs::create_dir(&bare).unwrap();
     with_mounts("across::moves_from_a_disk_without_birth_times_are_complete", tree.path(), &[(Mount::Bare, &bare)]);
+}
+
+/// What the copy lacks is the more useful thing to say, as the user can't see it.
+#[test]
+fn lost_metadata_is_said_before_a_change() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let source = tree.path().join("tagged");
+    write(&source, "x");
+    chmod(&source, 0o644);
+    if !give(&source, "user.scout.test", b"keep") {
+        return;
+    }
+    let change = {
+        let source = source.clone();
+        changing(move || chmod(&source, 0o600))
+    };
+    let host = Host { sync: change.sync, ..refusing(b"user.") };
+    let p = run_on(host, move_to(std::slice::from_ref(&source), other.path().to_owned()));
+    let source = source.display();
+    let expected = [
+        format!("{source}: copied, but the original was kept: the copy lacks some of its metadata"),
+        format!("{source}: copied without user.scout.test (Operation not supported)"),
+    ];
+    assert_eq!(p.errors, expected);
+}
+
+/// Nothing is said about a change, as nobody looked at it before.
+#[test]
+fn a_missing_source_is_called_that_across_disks() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let gone = tree.path().join("gone");
+    let to = other.path().join("new/gone");
+    for job in [move_to(std::slice::from_ref(&gone), other.path().to_owned()), Job::Restore { moves: vec![(gone.clone(), to)] }] {
+        let p = run(job);
+        assert_eq!(p.errors, [format!("{}: No such file or directory", gone.display())]);
+        assert_eq!(names(other.path()), [""; 0]);
+    }
 }

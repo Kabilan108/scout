@@ -92,6 +92,7 @@ QStringList childNames(const QByteArray &dir, QString *error) {
 struct Attribute {
     QByteArray name;
     QByteArray value;
+    bool operator==(const Attribute &) const = default;
 };
 using Attributes = QList<Attribute>;
 
@@ -141,8 +142,11 @@ int readAttributes(int fd, Attributes *attributes) {
             return err;
         attributes->append({name, value});
     }
-    // A list can take away the owner's right to write, which setting the others needs.
-    std::stable_partition(attributes->begin(), attributes->end(), [](const Attribute &a) { return !isAccessList(a.name); });
+    // A list can take away the owner's right to write, which setting the others
+    // needs. Sorted, as the order they are listed in can change by itself.
+    std::sort(attributes->begin(), attributes->end(), [](const Attribute &a, const Attribute &b) {
+        return std::pair(isAccessList(a.name), a.name) < std::pair(isAccessList(b.name), b.name);
+    });
     return 0;
 }
 
@@ -614,6 +618,54 @@ void Task::noteWaiting() {
 
 namespace {
 
+using Identity = QPair<quint64, quint64>; // device and inode
+
+// Where a folder path leads, followed one entry at a time as the kernel does.
+struct Walk {
+    QString real; // with symlinks resolved, as far as the folder exists
+    QList<QPair<QString, Identity>> passed; // every entry on the way, symlinks included
+};
+
+Walk walkFolder(const QString &folder) {
+    QStringList left = folder.split(u'/', Qt::SkipEmptyParts);
+    Walk walk;
+    QString here = QStringLiteral("/");
+    int links = 0;
+    while (!left.isEmpty()) {
+        const QString part = left.takeFirst();
+        if (part == QLatin1String("."))
+            continue;
+        if (part == QLatin1String("..")) {
+            here = parentOf(here);
+            continue;
+        }
+        const QString entry = joinPath(here, part);
+        const QByteArray encoded = QFile::encodeName(entry);
+        struct stat st {};
+        const bool exists = lstat(encoded.constData(), &st) == 0;
+        if (exists)
+            walk.passed.append({entry, {quint64(st.st_dev), quint64(st.st_ino)}});
+        if (exists && S_ISLNK(st.st_mode) && ++links <= 40) {
+            char target[PATH_MAX];
+            const ssize_t n = readlink(encoded.constData(), target, sizeof target);
+            if (n > 0 && n < ssize_t(sizeof target)) {
+                const QString to = QFile::decodeName(QByteArray(target, n));
+                if (to.startsWith(u'/'))
+                    here = QStringLiteral("/");
+                left = to.split(u'/', Qt::SkipEmptyParts) + left;
+                continue;
+            }
+        }
+        if (!exists || !S_ISDIR(st.st_mode)) {
+            walk.real = (QStringList{entry} + left).join(u'/');
+            return walk;
+        }
+        here = entry;
+    }
+    walk.real = here;
+    return walk;
+}
+
 // The entries a task works on: what it takes, and the names it is going to use.
 class Claims {
 public:
@@ -670,12 +722,16 @@ private:
 
     void add(const QString &path) {
         const QString clean = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
-        const QString folder = parentOf(clean), real = m_lookUp ? realFolder(folder) : folder;
-        for (const QString &dir : real == folder ? QStringList{folder} : QStringList{folder, real}) {
+        const QString folder = parentOf(clean);
+        const Walk walk = m_lookUp ? walkTo(folder) : Walk{folder, {}};
+        for (const QString &dir : walk.real == folder ? QStringList{folder} : QStringList{folder, walk.real}) {
             insert(&m_entries, joinPath(dir, baseName(clean)));
             for (QString above = dir; !m_above.contains(above); above = parentOf(above))
                 insert(&m_above, above);
         }
+        // Renaming a link or folder on the way would send the rest of the task elsewhere.
+        for (const auto &[entry, file] : walk.passed)
+            m_above << entry << fileKey(file);
         // An unfinished copy belongs to the task that is making it, which claims the final name.
         static const QRegularExpression partial(QStringLiteral("/\\.([^/]+)\\.scout-partial-[0-9a-f]{8}(?=/|$)"));
         QString finished = clean;
@@ -689,25 +745,23 @@ private:
         keys->insert(path);
         struct stat st {};
         if (m_lookUp && lstat(QFile::encodeName(path).constData(), &st) == 0)
-            keys->insert(QStringLiteral("%1:%2").arg(st.st_dev).arg(st.st_ino));
+            keys->insert(fileKey({quint64(st.st_dev), quint64(st.st_ino)}));
     }
 
-    // With symlinks resolved as far as the folder exists.
-    QString realFolder(const QString &folder) {
-        const auto known = m_real.constFind(folder);
-        if (known != m_real.constEnd())
-            return *known;
-        QString real = QFileInfo(folder).canonicalFilePath();
-        if (real.isEmpty())
-            real = folder == QLatin1String("/") ? folder : joinPath(realFolder(parentOf(folder)), baseName(folder));
-        m_real.insert(folder, real);
-        return real;
+    static QString fileKey(const Identity &file) { return QStringLiteral("%1:%2").arg(file.first).arg(file.second); }
+
+    // Looked up once for all the entries in `folder`.
+    Walk walkTo(const QString &folder) {
+        auto known = m_walks.constFind(folder);
+        if (known == m_walks.constEnd())
+            known = m_walks.insert(folder, walkFolder(folder));
+        return *known;
     }
 
     bool m_lookUp = true;
     QSet<QString> m_entries;
-    QSet<QString> m_above; // the folders the entries are in, up to the root
-    QHash<QString, QString> m_real;
+    QSet<QString> m_above; // the folders the entries are in, up to the root, and every entry on the way there
+    QHash<QString, Walk> m_walks;
 };
 
 // Tasks start in the order they were given, except that unrelated ones may
@@ -879,12 +933,17 @@ class Worker {
     // What a source entry looked like when it was copied. Keyed by path, so
     // hard links are judged name by name, and carrying the birth time, since
     // a deleted and recreated entry can get the same inode number at once.
+    // With the mode, owner and group the source had, and the attributes the copy got.
     struct Snapshot {
         quint64 dev;
         quint64 ino;
         qint64 born;
         qint64 mtimeNs;
         qint64 size;
+        mode_t mode;
+        uid_t uid;
+        gid_t gid;
+        Attributes attributes;
     };
     using Copied = QHash<QString, Snapshot>;
 
@@ -983,14 +1042,14 @@ public:
         return dest;
     }
 
-    bool copyFile(const QString &src, const QString &dst, const struct stat &st) {
+    // `attributes` gets those the copy was given.
+    bool copyFile(const QString &src, const QString &dst, const struct stat &st, Attributes &attributes) {
         const QByteArray s = QFile::encodeName(src), d = QFile::encodeName(dst);
         const int in = open(s.constData(), O_RDONLY | O_CLOEXEC);
         if (in < 0) {
             error(src, errnoString());
             return false;
         }
-        Attributes attributes;
         if (const int err = readAttributes(in, &attributes)) {
             attributesError(src, err);
             close(in);
@@ -1087,7 +1146,7 @@ public:
                 return false;
             }
             noteCreated(dst);
-            noteCopied(src, st);
+            noteCopied(src, st, {});
             return true;
         }
         if (S_ISDIR(st.st_mode)) {
@@ -1130,13 +1189,14 @@ public:
             const struct timespec times[2] = {st.st_atim, st.st_mtim};
             futimens(made, times);
             close(made);
-            noteCopied(src, st);
+            noteCopied(src, st, attributes);
             return true;
         }
         if (S_ISREG(st.st_mode)) {
-            if (!copyFile(src, dst, st))
+            Attributes attributes;
+            if (!copyFile(src, dst, st, attributes))
                 return false;
-            noteCopied(src, st);
+            noteCopied(src, st, attributes);
             return true;
         }
         error(src, QStringLiteral("unsupported file type"));
@@ -1186,6 +1246,8 @@ public:
             // Removing the original would lose for good what the copy couldn't keep.
             if (kept.isEmpty() && !move.lost.isEmpty())
                 kept = QStringLiteral("the copy lacks some of its metadata");
+            if (kept.isEmpty() && changedSinceCopied(move.copied, move.src))
+                kept = QStringLiteral("it changed during the move");
             if (!kept.isEmpty()) {
                 error(move.src, QStringLiteral("copied, but the original was kept: %1").arg(kept));
                 m_update([&](Task::Progress &p) {
@@ -1262,6 +1324,13 @@ public:
             ok = removeAt(dirfd(dir), child, display + u'/' + QFile::decodeName(child), honorCancel, onlyCopied) && ok;
         }
         closedir(dir);
+        // Its own mode, owner or attributes may have changed while its entries went.
+        struct stat now {};
+        if (ok && onlyCopied && (fstatat(parentFd, name.constData(), &now, AT_SYMLINK_NOFOLLOW) != 0 ||
+                                 !wasCopied(*onlyCopied, display, parentFd, name, now))) {
+            error(display, QStringLiteral("changed during the move, so it was left in place"));
+            return false;
+        }
         if (ok && unlinkat(parentFd, name.constData(), AT_REMOVEDIR) != 0) {
             error(display, errnoString());
             return false;
@@ -1371,28 +1440,65 @@ private:
 
     static qint64 mtimeNs(const struct stat &st) { return qint64(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec; }
 
-    // Birth time, or the change time where the filesystem has none; -1 if unknown.
+    // Birth time; 0 where the filesystem has none, -1 if unknown. Not the
+    // change time instead: removing one name of a file, or what is in a
+    // folder, changes it. The other checks in wasCopied() have to tell there.
     static qint64 bornNs(int dirFd, const char *path) {
         struct statx sx {};
-        if (statx(dirFd, path, AT_SYMLINK_NOFOLLOW, STATX_BTIME | STATX_CTIME, &sx) != 0)
+        if (statx(dirFd, path, AT_SYMLINK_NOFOLLOW, STATX_BTIME, &sx) != 0)
             return -1;
-        const statx_timestamp t = (sx.stx_mask & STATX_BTIME) ? sx.stx_btime : sx.stx_ctime;
-        return qint64(t.tv_sec) * 1000000000 + t.tv_nsec;
+        return (sx.stx_mask & STATX_BTIME) ? qint64(sx.stx_btime.tv_sec) * 1000000000 + sx.stx_btime.tv_nsec : 0;
     }
 
-    void noteCopied(const QString &path, const struct stat &st) {
+    void noteCopied(const QString &path, const struct stat &st, const Attributes &attributes) {
         m_copied.insert(QDir::cleanPath(path), {quint64(st.st_dev), quint64(st.st_ino),
                                                 bornNs(AT_FDCWD, QFile::encodeName(path).constData()), mtimeNs(st),
-                                                qint64(st.st_size)});
+                                                qint64(st.st_size), st.st_mode, st.st_uid, st.st_gid, attributes});
     }
 
-    // Folders change mtime as entries come and go; their contents are checked one by one instead.
+    // Folders change mtime as entries come and go; their contents are checked
+    // one by one instead. A change of mode, owner or attributes leaves an entry
+    // that the copy doesn't match.
     static bool wasCopied(const Copied &copied, const QString &path, int parentFd, const QByteArray &name, const struct stat &st) {
         const auto it = copied.constFind(QDir::cleanPath(path));
         if (it == copied.constEnd() || it->dev != quint64(st.st_dev) || it->ino != quint64(st.st_ino) ||
             it->born < 0 || it->born != bornNs(parentFd, name.constData()))
             return false;
-        return S_ISDIR(st.st_mode) || (it->mtimeNs == mtimeNs(st) && it->size == qint64(st.st_size));
+        if (it->mode != st.st_mode || it->uid != st.st_uid || it->gid != st.st_gid)
+            return false;
+        if (!S_ISDIR(st.st_mode) && (it->mtimeNs != mtimeNs(st) || it->size != qint64(st.st_size)))
+            return false;
+        // Symlinks have no attributes of their own to copy.
+        return S_ISLNK(st.st_mode) || attributesOf(parentFd, name, st) == it->attributes;
+    }
+
+    // The attributes readAttributes() finds on the entry `st` describes; none if it can't be read.
+    static std::optional<Attributes> attributesOf(int parentFd, const QByteArray &name, const struct stat &st) {
+        const int fd = openat(parentFd, name.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0)
+            return std::nullopt;
+        struct stat opened {};
+        Attributes attributes;
+        const bool same = fstat(fd, &opened) == 0 && opened.st_dev == st.st_dev && opened.st_ino == st.st_ino;
+        const int err = same ? readAttributes(fd, &attributes) : EAGAIN;
+        close(fd);
+        if (err != 0)
+            return std::nullopt;
+        return attributes;
+    }
+
+    // True if `path` itself is there but isn't what the copy took. What is in a
+    // folder is checked as it is removed.
+    static bool changedSinceCopied(const Copied &copied, const QString &path) {
+        const int parentFd = open(QFile::encodeName(parentOf(path)).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (parentFd < 0)
+            return false;
+        const QByteArray name = QFile::encodeName(baseName(path));
+        struct stat st {};
+        const bool changed = fstatat(parentFd, name.constData(), &st, AT_SYMLINK_NOFOLLOW) == 0 &&
+                             !wasCopied(copied, path, parentFd, name, st);
+        close(parentFd);
+        return changed;
     }
 
     Copied m_copied;
@@ -1431,7 +1537,17 @@ void Task::run(bool othersRan) {
         update([&](Progress &p) { p.current = src; });
         const QByteArray s = QFile::encodeName(src);
 
-        if (othersRan && m_kind != Link && fileStamp(src) != m_stamps.value(index)) {
+        const auto unexpected = [&] {
+            if (m_expected.isEmpty() || fileStamp(src) == m_expected.value(index))
+                return false;
+            worker.error(src, QStringLiteral("changed since, so it was left alone"));
+            return true;
+        };
+        if (unexpected()) {
+            update([](Progress &p) { ++p.doneItems; });
+            continue;
+        }
+        if (m_expected.isEmpty() && othersRan && m_kind != Link && fileStamp(src) != m_stamps.value(index)) {
             worker.error(src, QStringLiteral("changed while waiting for another task, so nothing was done with it"));
             update([](Progress &p) { ++p.doneItems; });
             continue;
@@ -1516,6 +1632,9 @@ void Task::run(bool othersRan) {
                 qint64 bytes = 0;
                 int items = 0;
                 measure(src, &bytes, &items);
+                // Measuring a large folder takes a while.
+                if (unexpected())
+                    break;
                 update([&](Progress &p) { p.totalBytes += bytes; });
                 worker.moveAcross(src, parentOf(to), baseName(to), info);
             } else {
@@ -1563,11 +1682,14 @@ TaskManager::~TaskManager() {
             t->setParent(nullptr);
 }
 
-Task *TaskManager::start(Task::Kind kind, const QStringList &sources, const QString &targetDir) {
-    return launch(new Task(kind, sources, targetDir, this));
+Task *TaskManager::start(Task::Kind kind, const QStringList &sources, const QString &targetDir,
+                         const QList<FileStamp> &expected) {
+    auto *task = new Task(kind, sources, targetDir, this);
+    task->setExpected(expected);
+    return launch(task);
 }
 
-Task *TaskManager::startRestore(const QList<QPair<QString, QString>> &moves) {
+Task *TaskManager::startRestore(const QList<QPair<QString, QString>> &moves, const QList<FileStamp> &expected) {
     QStringList from, to;
     for (const auto &[a, b] : moves) {
         from << a;
@@ -1575,6 +1697,7 @@ Task *TaskManager::startRestore(const QList<QPair<QString, QString>> &moves) {
     }
     auto *task = new Task(Task::Restore, from, {}, this);
     task->setDestinations(to);
+    task->setExpected(expected);
     return launch(task);
 }
 
@@ -1669,54 +1792,6 @@ QString trashOriginalPath(const QString &trashedPath) {
 
 namespace {
 
-using Identity = QPair<quint64, quint64>; // device and inode
-
-// Where a folder path leads, followed one entry at a time as the kernel does.
-struct Walk {
-    QString real; // with symlinks resolved, as far as the folder exists
-    QList<Identity> passed; // every entry on the way, symlinks included
-};
-
-Walk walkFolder(const QString &folder) {
-    QStringList left = folder.split(u'/', Qt::SkipEmptyParts);
-    Walk walk;
-    QString here = QStringLiteral("/");
-    int links = 0;
-    while (!left.isEmpty()) {
-        const QString part = left.takeFirst();
-        if (part == QLatin1String("."))
-            continue;
-        if (part == QLatin1String("..")) {
-            here = parentOf(here);
-            continue;
-        }
-        const QString entry = joinPath(here, part);
-        const QByteArray encoded = QFile::encodeName(entry);
-        struct stat st {};
-        const bool exists = lstat(encoded.constData(), &st) == 0;
-        if (exists)
-            walk.passed.append({quint64(st.st_dev), quint64(st.st_ino)});
-        if (exists && S_ISLNK(st.st_mode) && ++links <= 40) {
-            char target[PATH_MAX];
-            const ssize_t n = readlink(encoded.constData(), target, sizeof target);
-            if (n > 0 && n < ssize_t(sizeof target)) {
-                const QString to = QFile::decodeName(QByteArray(target, n));
-                if (to.startsWith(u'/'))
-                    here = QStringLiteral("/");
-                left = to.split(u'/', Qt::SkipEmptyParts) + left;
-                continue;
-            }
-        }
-        if (!exists || !S_ISDIR(st.st_mode)) {
-            walk.real = (QStringList{entry} + left).join(u'/');
-            return walk;
-        }
-        here = entry;
-    }
-    walk.real = here;
-    return walk;
-}
-
 // Why `path` can't be renamed or be a new name; empty if it can.
 QString pathProblem(const QString &path) {
     const QString name = baseName(path);
@@ -1783,7 +1858,7 @@ QString planRenames(const QList<QPair<QString, QString>> &renames, RenamePlan *p
         // Paths through an entry stop leading there once it is renamed, and marks and undo would follow them.
         if (plan->from[i] != plan->to[i]) {
             for (const Walk *walk : {&fromWalks[i], &toWalks[i]}) {
-                for (const Identity &entry : walk->passed) {
+                for (const auto &[path, entry] : walk->passed) {
                     if (const auto renamed = moving.constFind(entry); renamed != moving.cend())
                         return QStringLiteral("%1 is inside %2, which is being renamed too").arg(baseName(from), baseName(*renamed));
                 }

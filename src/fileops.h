@@ -45,6 +45,9 @@ public:
     Task(Kind kind, QStringList sources, QString targetDir, QObject *parent = nullptr);
     // For Restore: one destination per source.
     void setDestinations(QStringList destinations) { m_destinations = std::move(destinations); }
+    // For undo: one stamp per source. A source that isn't that file when its
+    // turn comes is left alone.
+    void setExpected(QList<FileStamp> stamps) { m_expected = std::move(stamps); }
 
     Kind kind() const { return m_kind; }
     QStringList sources() const { return m_sources; }
@@ -76,13 +79,15 @@ private:
     QString m_targetDir;
     QStringList m_destinations;
     QList<FileStamp> m_stamps;
+    QList<FileStamp> m_expected;
     mutable QMutex m_mutex;
     Progress m_progress;
     std::atomic_bool m_cancel{false};
 };
 
-// True if one task takes, or is going to create, something that is the same as
-// or inside something of the other's. Such tasks run one after the other.
+// True if one task takes, or is going to create, something that is the same as,
+// inside, or reached through something of the other's. Such tasks run one after
+// the other.
 bool tasksOverlap(const Task &a, const Task &b);
 
 // Tasks of all managers share one queue, since every window works on the same files.
@@ -92,9 +97,11 @@ public:
     explicit TaskManager(QObject *parent = nullptr);
     ~TaskManager() override;
 
-    Task *start(Task::Kind kind, const QStringList &sources, const QString &targetDir = {});
+    // `expected`: see Task::setExpected.
+    Task *start(Task::Kind kind, const QStringList &sources, const QString &targetDir = {},
+                const QList<FileStamp> &expected = {});
     // Moves each pair's first path to exactly its second path, never replacing anything.
-    Task *startRestore(const QList<QPair<QString, QString>> &moves);
+    Task *startRestore(const QList<QPair<QString, QString>> &moves, const QList<FileStamp> &expected = {});
     QList<Task *> tasks() const { return m_tasks; }
     struct Busy {
         // Starting: a task hasn't looked up where its paths lead yet, so they
@@ -103,9 +110,9 @@ public:
         explicit operator bool() const { return reason != No; }
     };
     // Whether an unfinished task of any manager takes or makes one of `paths`,
-    // something inside one, or a folder one is in. Renames and new files check
-    // this first, as they don't wait in the queue. May wait a moment for tasks
-    // that are about to look up their paths.
+    // something inside or reached through one, or a folder one is in. Renames
+    // and new files check this first, as they don't wait in the queue. May wait
+    // a moment for tasks that are about to look up their paths.
     static Busy busyWith(const QStringList &paths);
     int activeCount() const;
     void clearFinished();

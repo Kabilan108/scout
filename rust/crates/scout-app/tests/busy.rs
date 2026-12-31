@@ -172,3 +172,24 @@ fn nothing_is_renamed_or_made_while_a_task_is_starting() {
     w.run("undo");
     assert_eq!((w.message(), w.path("home/notes.md").exists()), ("undid rename notes.md", true));
 }
+
+/// The window hands on what it saw when undo was pressed. The task has to wait here, and by then a file is another one.
+#[test]
+fn undo_leaves_alone_what_is_replaced_before_its_turn() {
+    let _alone = alone();
+    let mut w = open();
+    let beta = w.path("home/beta");
+    let sources = home(&w, &["file2.txt", "notes.md"]);
+    w.rt.update(|s, tx| s.start_transfer(scout_core::fileops::TaskKind::Move, sources, &beta, tx));
+    w.settle();
+    let other = IdleTask::start(&Job::Delete { sources: vec![beta.clone()] });
+    w.run_now("undo");
+    fs::write(w.path("theirs"), "theirs").unwrap();
+    fs::rename(w.path("theirs"), beta.join("notes.md")).unwrap();
+    drop(other);
+    w.settle();
+    let left = beta.join("notes.md");
+    assert_eq!(w.message(), format!("restoring failed: {}: changed since, so it was left alone", left.display()));
+    assert_eq!(fs::read_to_string(left).unwrap(), "theirs");
+    assert!(w.path("home/file2.txt").exists() && !w.path("home/notes.md").exists());
+}

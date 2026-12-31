@@ -109,6 +109,7 @@ fn renames_see_through_symlinks_of_waiting_tasks() {
 /// Its task claims the name it is going to have, not the hidden one.
 #[test]
 fn an_unfinished_copy_is_busy_under_its_hidden_name() {
+    let _alone = hold_up_the_queue();
     let Some(s) = Setup::new() else { return };
     let (sub, seen) = (s.a().join("sub"), Arc::new(Mutex::new(Vec::new())));
     symlink(&sub, s.tree.path().join("link")).unwrap();
@@ -173,6 +174,7 @@ fn renames_wait_for_tasks_to_look_up_their_paths() {
 /// It has a name that its task didn't claim, and its original isn't gone yet.
 #[test]
 fn a_numbered_copy_is_busy_until_its_original_is_gone() {
+    let _alone = hold_up_the_queue();
     let Some(s) = Setup::new() else { return };
     let sub = s.a().join("sub");
     write(sub.join("Y"), "taken");
@@ -240,4 +242,54 @@ fn a_task_that_just_ended_blames_no_file() {
     assert_eq!(first_busy(&renames, answers(&[in_use]), second), Some((Path::new("/b"), Busy::InUse)));
     // Nothing to ask about, whatever the tasks do.
     assert_eq!(first_busy(&[], answers(&[]), |_| true), None);
+}
+
+/// If it were let through between two files, the rest of them would land elsewhere, and the task would end as if all was
+/// well.
+#[test]
+fn renames_on_the_way_cannot_redirect_a_task() {
+    let _alone = hold_up_the_queue();
+    for through_folder in [false, true] {
+        let tree = tree();
+        let path = |name: &str| tree.path().join(name);
+        fs::create_dir(path("target")).unwrap();
+        fs::create_dir(path("elsewhere")).unwrap();
+        // link1 -> link2 -> target, or a/b where a -> real and real/b -> ../target.
+        let (into, renamed) = if through_folder { (path("a/b"), path("real")) } else { (path("link1"), path("link2")) };
+        if through_folder {
+            fs::create_dir(&renamed).unwrap();
+            symlink("real", path("a")).unwrap();
+            symlink("../target", path("real/b")).unwrap();
+        } else {
+            symlink("link2", path("link1")).unwrap();
+            symlink("target", path("link2")).unwrap();
+        }
+        let asked = Arc::new(AtomicU64::new(0));
+        let step = {
+            // When the first file goes in, as a user's rename could come. The folder is open by then, so this can't send
+            // that one elsewhere, but the next.
+            let (first, renamed, asked) = (into.join("file2.txt"), renamed.clone(), Arc::clone(&asked));
+            move |step: Step, to: &Path, _: &Cancel| {
+                if step != Step::Rename || to != first {
+                    return;
+                }
+                asked.fetch_add(1, Ordering::Relaxed);
+                let old = renamed.with_extension("old");
+                if renames(&renamed, &old) {
+                    return;
+                }
+                fs::rename(&renamed, old).unwrap();
+                if through_folder {
+                    fs::create_dir(&renamed).unwrap();
+                    symlink("../elsewhere", renamed.join("b")).unwrap();
+                } else {
+                    symlink("elsewhere", &renamed).unwrap();
+                }
+            }
+        };
+        let p = run_with(move_to(&[path("file2.txt"), path("file10.txt")], into), step);
+        assert_eq!((p.state, asked.load(Ordering::Relaxed)), (TaskState::Done, 1));
+        assert_eq!(names(path("target")), ["file10.txt", "file2.txt"]);
+        assert_eq!(names(path("elsewhere")), [""; 0]);
+    }
 }

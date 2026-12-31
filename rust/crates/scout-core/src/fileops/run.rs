@@ -1,6 +1,7 @@
 //! Carries out a job, one source after another.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -14,7 +15,7 @@ use super::queue::Claims;
 use super::remove::{Which, remove};
 use super::rename::{make_folders, move_to_unique, remove_empty, rename_at};
 use super::staging::{self, STILL_COPYING};
-use super::sys::{self, Place};
+use super::sys::{self, Place, Stat};
 use super::trash::{mount_top, trash, trash_info_path};
 use super::{INSIDE_ITSELF, Job, Progress, Shared, is_same_or_inside, unique_destination};
 use crate::undo::FileStamp;
@@ -23,11 +24,13 @@ use crate::{Cancel, os_message};
 const WRITING: &str = "writing to the disk…";
 const REPLACED: &str = "changed while waiting for another task, so nothing was done with it";
 
-pub(super) const LEFT_ALONE: &str = "has changed since, so it was left alone";
+pub(super) const LEFT_ALONE: &str = "changed since, so it was left alone";
 
 /// Moments when another program can get in between, each with the path it is about. Tests do just that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Step {
+    /// About to add up the size of this source entry.
+    Measure,
     /// About to copy this source entry.
     Copy,
     /// About to copy another piece of this source file.
@@ -92,6 +95,8 @@ pub(super) struct Run<'a> {
     pub others_ran: bool,
     /// What undo recorded of the item that is being worked on.
     pub recorded: Cell<Option<FileStamp>>,
+    /// Files of which this task has dealt with a name already.
+    pub renamed: RefCell<HashSet<sys::Identity>>,
     pub waiting: RefCell<Waiting>,
 }
 
@@ -104,6 +109,7 @@ impl<'a> Run<'a> {
             told: Cell::new(None),
             others_ran: false,
             recorded: Cell::new(None),
+            renamed: RefCell::default(),
             waiting: RefCell::default(),
         }
     }
@@ -163,8 +169,9 @@ impl Run<'_> {
     }
 
     fn each<T: Source>(&self, items: &[T], into: Option<&Path>, act: impl Fn(&T)) {
-        // Once, before anything is done, since one item can change what the next one finds. A link only names its source.
-        let check = self.others_ran && !matches!(self.shared.job, Job::Link { .. });
+        // Once, before anything is done, since one item can change what the next one finds. A link only names its source, and
+        // undo has looked at its items itself.
+        let check = self.others_ran && !matches!(self.shared.job, Job::Link { .. }) && self.shared.recorded.is_none();
         let given = items.iter().zip(&self.shared.stamps);
         let replaced: Vec<bool> = given.map(|(item, given)| check && FileStamp::of(item.path()) != *given).collect();
         for (index, (item, replaced)) in items.iter().zip(replaced).enumerate() {
@@ -187,10 +194,11 @@ impl Run<'_> {
             } else if target.is_some_and(|target| staging::holds(&sys::resolved_entry(&target))) {
                 // Its owner may yet remove it with everything in it.
                 self.error(source, "the destination is still being copied");
-            } else if !self.is_as_recorded(index, source) {
+            } else if !self.is_expected(index, source) {
                 self.error(source, LEFT_ALONE);
             } else {
                 act(item);
+                self.renamed.borrow_mut().extend(self.recorded.get().map(|stamp| (stamp.dev, stamp.ino)));
             }
             if self.waiting.borrow().len() == waiting {
                 self.done();
@@ -200,10 +208,16 @@ impl Run<'_> {
     }
 
     /// Undo looked at the item before the task began, and this is right before its turn.
-    fn is_as_recorded(&self, index: usize, source: &Path) -> bool {
+    fn is_expected(&self, index: usize, source: &Path) -> bool {
         let Some(recorded) = &self.shared.recorded else { return true };
         self.recorded.set(recorded.get(index).copied());
-        self.recorded.get().is_some_and(|recorded| FileStamp::of(source) == Some(recorded))
+        self.recorded.get().is_some() && Stat::at(CWD, source).is_ok_and(|now| self.is_as_recorded(&now))
+    }
+
+    /// Whether this is what undo recorded of the item that is being worked on. True for any other task.
+    pub fn is_as_recorded(&self, now: &Stat) -> bool {
+        let renamed = |stamp: &FileStamp| self.renamed.borrow().contains(&(stamp.dev, stamp.ino));
+        self.recorded.get().is_none_or(|stamp| now.has_stamp(&stamp, renamed(&stamp)))
     }
 
     pub fn done(&self) {

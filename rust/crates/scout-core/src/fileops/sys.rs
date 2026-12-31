@@ -75,6 +75,11 @@ impl Stat {
     pub fn is_still(&self, ours: &Self) -> bool {
         self.same_file(ours) && (self.stamp.born_ns == ours.stamp.born_ns || !self.has_birth_time)
     }
+    /// Whether this is the entry that `stamp` was taken of. `renamed` says that the task has moved another name of the same
+    /// file since, which changes the time that stands in for a missing birth time.
+    pub fn has_stamp(&self, stamp: &FileStamp, renamed: bool) -> bool {
+        self.stamp == *stamp || renamed && !self.has_birth_time && (self.stamp.dev, self.stamp.ino) == (stamp.dev, stamp.ino)
+    }
     pub fn same_mount(&self, other: &Self) -> bool {
         (self.stamp.dev, self.mount) == (other.stamp.dev, other.mount)
     }

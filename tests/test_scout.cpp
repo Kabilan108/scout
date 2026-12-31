@@ -94,6 +94,10 @@ std::atomic_bool breakReaddir = false; // reading any folder named "broken" fail
 std::function<void(const char *to)> renameHook; // runs just before each renameat2(), as another program could
 // A nonzero errno makes that renameat2() fail. Set only while no task runs.
 std::function<int(const QString &from, const QString &to)> renameFault;
+// While set, every second flistxattr() that fills a list gives the names in reverse order.
+std::atomic_bool reverseAttributeLists = false;
+std::atomic_int attributeLists = 0;
+std::atomic_bool hideBirthTimes = false; // statx() answers as on a file system without birth times
 
 } // namespace
 
@@ -145,6 +149,25 @@ extern "C" int fchown(int fd, uid_t owner, gid_t group) noexcept {
     if (errno != 0)
         return -1;
     return int(syscall(SYS_fchown, fd, owner, group));
+}
+
+extern "C" ssize_t flistxattr(int fd, char *list, size_t size) noexcept {
+    const ssize_t n = syscall(SYS_flistxattr, fd, list, size);
+    if (n > 1 && list && reverseAttributeLists && ++attributeLists % 2 == 0) {
+        QList<QByteArray> names = QByteArray(list, n - 1).split('\0');
+        std::reverse(names.begin(), names.end());
+        memcpy(list, (names.join('\0') + '\0').constData(), size_t(n));
+    }
+    return n;
+}
+
+extern "C" int statx(int dir, const char *path, int flags, unsigned int mask, struct statx *buffer) noexcept {
+    const int result = int(syscall(SYS_statx, dir, path, flags, mask, buffer));
+    if (result == 0 && hideBirthTimes) {
+        buffer->stx_mask &= ~unsigned(STATX_BTIME);
+        buffer->stx_btime = {};
+    }
+    return result;
 }
 
 extern "C" dirent *readdir(DIR *dir) {
@@ -2873,6 +2896,126 @@ private slots:
         QVERIFY(QFile::exists(base + QStringLiteral("/two.txt")));
     }
 
+    // Another program replaces the second file while undo moves the first back.
+    void undoOfAMoveLeavesWhatIsReplacedMeanwhileAlone() {
+        struct stat shm {}, root {};
+        const bool otherDisk = stat("/dev/shm", &shm) == 0 && stat(QFile::encodeName(m_root.path()).constData(), &root) == 0 &&
+                               shm.st_dev != root.st_dev && access("/dev/shm", W_OK) == 0;
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        for (const bool acrossDisks : {false, true}) {
+            if (acrossDisks && (!otherDisk || !other.isValid()))
+                QSKIP("checked on one disk; across disks needs /dev/shm on a separate, writable filesystem");
+            const QString base = makeTree(), beta = base + QStringLiteral("/beta");
+            const QString from = acrossDisks ? other.path() : base, theirs = base + QStringLiteral("/theirs.txt");
+            writeFile(from + QStringLiteral("/first.txt"), "first\n");
+            writeFile(from + QStringLiteral("/second.txt"), "second\n");
+            writeFile(theirs, "theirs\n");
+            // The hook's captures outlive the window, whose tasks may still run.
+            const QByteArray firstBack = QFile::encodeName(from + QStringLiteral("/first.txt"));
+            const QByteArray swapFrom = QFile::encodeName(theirs), swapTo = QFile::encodeName(beta + QStringLiteral("/second.txt"));
+            std::atomic_bool swapped = false;
+            const auto reset = qScopeGuard([] { renameHook = {}; });
+            MainWindow w(base, false);
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
+            w.tasks()->start(Task::Move, {from + QStringLiteral("/first.txt"), from + QStringLiteral("/second.txt")}, beta);
+            QTRY_COMPARE(w.undoDepth(), 1);
+            renameHook = [&](const char *to) {
+                if (firstBack == to && !swapped.exchange(true))
+                    syscall(SYS_renameat2, AT_FDCWD, swapFrom.constData(), AT_FDCWD, swapTo.constData(), 0);
+            };
+            w.runCommandLine(QStringLiteral("undo"));
+            QTRY_COMPARE(finished.size(), 2);
+            renameHook = {};
+            QVERIFY(swapped);
+            const Task *undo = finished.last().first().value<Task *>();
+            QCOMPARE(undo->progress().errors, QStringList{beta + QStringLiteral("/second.txt: changed since, so it was left alone")});
+            QCOMPARE(undo->progress().state, Task::Failed);
+            QCOMPARE(readBytes(from + QStringLiteral("/first.txt")), QByteArray("first\n"));
+            QVERIFY(!QFileInfo::exists(beta + QStringLiteral("/first.txt")));
+            QCOMPARE(readBytes(beta + QStringLiteral("/second.txt")), QByteArray("theirs\n"));
+            QVERIFY(!QFileInfo::exists(from + QStringLiteral("/second.txt")));
+            if (!acrossDisks)
+                continue;
+
+            // Replaced while it is being copied back, it stays where it is.
+            writeFile(from + QStringLiteral("/third.txt"), "third\n");
+            writeFile(theirs, "theirs\n");
+            w.tasks()->start(Task::Move, {from + QStringLiteral("/third.txt")}, beta);
+            QTRY_COMPARE(finished.size(), 3);
+            QTRY_COMPARE(w.undoDepth(), 1);
+            const auto open = qScopeGuard([] { copyGate.closed = false; });
+            copyGate.closed = true;
+            w.runCommandLine(QStringLiteral("undo"));
+            QTRY_COMPARE(copyGate.waiting.load(), 1);
+            QCOMPARE(rename(QFile::encodeName(theirs).constData(), QFile::encodeName(beta + QStringLiteral("/third.txt")).constData()), 0);
+            copyGate.closed = false;
+            QTRY_COMPARE(finished.size(), 4);
+            const Task *across = finished.last().first().value<Task *>();
+            QVERIFY2(across->progress().errors.value(0).startsWith(beta + QStringLiteral("/third.txt: ")),
+                     qPrintable(across->progress().errors.join(u';')));
+            QCOMPARE(across->progress().state, Task::Failed);
+            QCOMPARE(readBytes(beta + QStringLiteral("/third.txt")), QByteArray("theirs\n"));
+            QCOMPARE(readBytes(from + QStringLiteral("/third.txt")), QByteArray("third\n"));
+
+            // A folder replaced while undo measures it, before copying it back, stays too.
+            writeFile(from + QStringLiteral("/stalled/ours.txt"), "ours\n");
+            writeFile(base + QStringLiteral("/theirs-folder/theirs.txt"), "theirs\n");
+            w.tasks()->start(Task::Move, {from + QStringLiteral("/stalled")}, beta);
+            QTRY_COMPARE(finished.size(), 5);
+            QTRY_COMPARE(w.undoDepth(), 1);
+            const auto reopen = qScopeGuard([] { lookupGate.closed = false; });
+            lookupGate.closed = true;
+            w.runCommandLine(QStringLiteral("undo"));
+            QTRY_COMPARE(lookupGate.waiting.load(), 1);
+            const QByteArray folder = QFile::encodeName(beta + QStringLiteral("/stalled"));
+            QCOMPARE(rename(folder.constData(), QFile::encodeName(base + QStringLiteral("/ours-folder")).constData()), 0);
+            QCOMPARE(rename(QFile::encodeName(base + QStringLiteral("/theirs-folder")).constData(), folder.constData()), 0);
+            lookupGate.closed = false;
+            QTRY_COMPARE(finished.size(), 6);
+            const Task *measured = finished.last().first().value<Task *>();
+            QCOMPARE(measured->progress().errors, QStringList{beta + QStringLiteral("/stalled: changed since, so it was left alone")});
+            QCOMPARE(readBytes(beta + QStringLiteral("/stalled/theirs.txt")), QByteArray("theirs\n"));
+            QVERIFY(!QFileInfo::exists(from + QStringLiteral("/stalled")));
+        }
+    }
+
+    // Another program replaces the second copy while undo trashes the first.
+    void undoOfACopyLeavesWhatIsReplacedMeanwhileAlone() {
+        const QString base = makeTree(), beta = base + QStringLiteral("/beta"), theirs = base + QStringLiteral("/theirs.txt");
+        writeFile(base + QStringLiteral("/copied-first.txt"), "first\n");
+        writeFile(base + QStringLiteral("/copied-second.txt"), "second\n");
+        writeFile(theirs, "theirs\n");
+        // The hook's captures outlive the window, whose tasks may still run.
+        const QByteArray trashedName = "/files/copied-first.txt";
+        const QByteArray swapFrom = QFile::encodeName(theirs), swapTo = QFile::encodeName(beta + QStringLiteral("/copied-second.txt"));
+        std::atomic_bool swapped = false;
+        const auto reset = qScopeGuard([] { renameHook = {}; });
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
+        w.tasks()->start(Task::Copy, {base + QStringLiteral("/copied-first.txt"), base + QStringLiteral("/copied-second.txt")}, beta);
+        QTRY_COMPARE(w.undoDepth(), 1);
+        renameHook = [&](const char *to) {
+            if (QByteArray(to).endsWith(trashedName) && !swapped.exchange(true))
+                syscall(SYS_renameat2, AT_FDCWD, swapFrom.constData(), AT_FDCWD, swapTo.constData(), 0);
+        };
+        w.runCommandLine(QStringLiteral("undo"));
+        QTRY_COMPARE(finished.size(), 2);
+        renameHook = {};
+        QVERIFY(swapped);
+        const Task *undo = finished.last().first().value<Task *>();
+        QCOMPARE(undo->kind(), Task::Trash);
+        QCOMPARE(undo->progress().errors, QStringList{beta + QStringLiteral("/copied-second.txt: changed since, so it was left alone")});
+        QCOMPARE(undo->progress().state, Task::Failed);
+        QCOMPARE(undo->progress().moved.size(), 1);
+        QVERIFY(!QFileInfo::exists(beta + QStringLiteral("/copied-first.txt")));
+        QCOMPARE(readBytes(beta + QStringLiteral("/copied-second.txt")), QByteArray("theirs\n"));
+        QCOMPARE(readBytes(base + QStringLiteral("/copied-second.txt")), QByteArray("second\n"));
+    }
+
     void bulkRenameKeepsCarriageReturnNames() {
         const QString base = makeTree();
         writeFile(base + QStringLiteral("/odd\r"), "odd");
@@ -4232,6 +4375,104 @@ private slots:
         }
     }
 
+    void everyLinkOnTheWayToATaskIsInUse() {
+        const QString base = makeTree();
+        const auto path = [&](const char *name) { return base + u'/' + QLatin1String(name); };
+        const auto link = [&](const QByteArray &to, const char *name) {
+            return symlink(to.constData(), QFile::encodeName(path(name)).constData()) == 0;
+        };
+        // first -> middle -> a/b, where a -> real and real/b -> ../target.
+        QVERIFY(QDir().mkpath(path("real")) && QDir().mkpath(path("target")));
+        QVERIFY(link("middle", "first") && link(QFile::encodeName(path("a/b")), "middle") && link("real", "a"));
+        QVERIFY(link("../target", "real/b") && link("real", "beside"));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { copyGate.closed = false; });
+        copyGate.closed = true;
+        Task *copy = tasks.start(Task::Copy, {path("file2.txt"), path("file10.txt")}, path("first"));
+        QTRY_COMPARE(copyGate.waiting.load(), 1);
+        QStringList free, busy;
+        for (const char *name : {"first", "middle", "a", "real", "real/b", "a/b", "target"})
+            if (TaskManager::busyWith({path(name)}).reason != TaskManager::Busy::InUse)
+                free << QLatin1String(name);
+        for (const char *name : {"beside", "target/other", "real/other", "alpha", "notes.md"})
+            if (TaskManager::busyWith({path(name)}))
+                busy << QLatin1String(name);
+        QVERIFY2(free.isEmpty(), qPrintable(QStringLiteral("free during the copy: ") + free.join(QStringLiteral(", "))));
+        QVERIFY2(busy.isEmpty(), qPrintable(QStringLiteral("busy during the copy: ") + busy.join(QStringLiteral(", "))));
+
+        // A task that takes one of them away waits for the copy. Tasks that only
+        // go through the same links run beside it.
+        const Task copying(Task::Copy, {path("file2.txt")}, path("first"));
+        QStringList apart, together;
+        for (const char *name : {"middle", "real", "real/b"}) {
+            if (!tasksOverlap(copying, Task(Task::Delete, {path(name)}, {})))
+                apart << QStringLiteral("delete ") + QLatin1String(name);
+            if (!tasksOverlap(copying, Task(Task::Move, {path(name)}, path("alpha"))))
+                apart << QStringLiteral("move ") + QLatin1String(name);
+        }
+        for (const char *into : {"first", "middle", "a/b", "beside", "target"})
+            if (tasksOverlap(copying, Task(Task::Copy, {path("notes.md")}, path(into))))
+                together << QLatin1String(into);
+        QVERIFY2(apart.isEmpty(), qPrintable(QStringLiteral("could run beside the copy: ") + apart.join(QStringLiteral(", "))));
+        QVERIFY2(together.isEmpty(), qPrintable(QStringLiteral("would wait for the copy: copy into ") + together.join(QStringLiteral(", "))));
+
+        copyGate.closed = false;
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(copy->progress().state, Task::Done);
+        QCOMPARE(namesIn(path("target")), (QStringList{QStringLiteral("file10.txt"), QStringLiteral("file2.txt")}));
+    }
+
+    // A rename between two files of a task, if it were let through, would send
+    // the rest of them elsewhere, and the task would end as if all was well.
+    void renamesOnTheWayCantRedirectATask() {
+        QStringList redirected;
+        for (const bool throughFolder : {false, true}) {
+            const QString base = makeTree();
+            const auto path = [&](const char *name) { return base + u'/' + QLatin1String(name); };
+            const auto link = [&](const QByteArray &to, const char *name) {
+                return symlink(to.constData(), QFile::encodeName(path(name)).constData()) == 0;
+            };
+            QVERIFY(QDir().mkpath(path("target")) && QDir().mkpath(path("elsewhere")));
+            // link1 -> link2 -> target, or a/b where a -> real and real/b -> ../target.
+            const QString into = path(throughFolder ? "a/b" : "link1"), renamed = path(throughFolder ? "real" : "link2");
+            if (throughFolder)
+                QVERIFY(QDir().mkpath(renamed) && link("real", "a") && link("../target", "real/b"));
+            else
+                QVERIFY(link("link2", "link1") && link("target", "link2"));
+            const QByteArray second = QFile::encodeName(into + QStringLiteral("/file10.txt"));
+            std::atomic_bool swapped = false;
+            std::atomic_int asked = 0;
+            const auto reset = qScopeGuard([] { renameHook = {}; });
+            // Right before the second file goes in, as a user's rename could come.
+            renameHook = [&](const char *to) {
+                if (second != to)
+                    return;
+                ++asked;
+                if (TaskManager::busyWith({renamed, renamed + QStringLiteral(".old")}))
+                    return;
+                if (::rename(QFile::encodeName(renamed).constData(), QFile::encodeName(renamed + QStringLiteral(".old")).constData()) != 0)
+                    return;
+                swapped = throughFolder ? QDir().mkpath(renamed) && link("../elsewhere", "real/b") : link("elsewhere", "link2");
+            };
+            TaskManager tasks;
+            QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+            Task *move = tasks.start(Task::Move, {path("file2.txt"), path("file10.txt")}, into);
+            QTRY_COMPARE(finished.size(), 1);
+            renameHook = {};
+            QCOMPARE(asked.load(), 1);
+            const Task::Progress p = move->progress();
+            const QStringList inTarget = namesIn(path("target")), inElsewhere = namesIn(path("elsewhere"));
+            if (swapped || inTarget != QStringList{QStringLiteral("file10.txt"), QStringLiteral("file2.txt")} || !inElsewhere.isEmpty())
+                redirected << QStringLiteral("%1 renamed %2: %3 with errors [%4], target has [%5], elsewhere has [%6]")
+                                  .arg(QFileInfo(renamed).fileName(), swapped ? QStringLiteral("mid-task") : QStringLiteral("never"),
+                                       p.state == Task::Done ? QStringLiteral("done") : QStringLiteral("not done"),
+                                       p.errors.join(QStringLiteral("; ")), inTarget.join(QStringLiteral(", ")),
+                                       inElsewhere.join(QStringLiteral(", ")));
+        }
+        QVERIFY2(redirected.isEmpty(), qPrintable(redirected.join(QStringLiteral(" | "))));
+    }
+
     void deleteStopsAtMountPoints() {
         QProcess child;
         const QString root = makeTree();
@@ -4476,6 +4717,194 @@ private slots:
             QVERIFY(QFile::exists(into + QLatin1String(tagged)));
         }
         QVERIFY(QFile::exists(from + QStringLiteral("/pkg/other.txt")));
+    }
+
+    // Another program changes some originals' modes, groups or attributes after
+    // they were copied. The copies lack those changes, so the originals stay.
+    void crossDeviceMoveKeepsOriginalsChangedAfterTheCopy() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString from = makeTree() + QStringLiteral("/from"), into = other.path();
+        auto at = [&from](const char *name) { return from + QLatin1String(name); };
+        for (const char *name : {"/chmodded.txt", "/tagged.txt", "/listed.txt", "/plain.txt", "/pkg/inner.txt", "/pkg/other.txt"}) {
+            writeFile(at(name));
+            QCOMPARE(chmod(QFile::encodeName(at(name)).constData(), 0640), 0);
+        }
+        // One that keeps its attributes and list goes as usual.
+        writeFile(at("/unchanged.txt"));
+        writeFile(into + QStringLiteral("/probe"));
+        const QList<std::pair<const char *, QByteArray>> lasting = {
+            {"user.scout.b", "two"}, {"user.scout.a", "one"}, {kAccessList, accessList(getuid(), {6, 4, 4, 4, 0})}};
+        bool attributed = true;
+        for (const auto &[key, value] : lasting)
+            attributed = attributed && setAttribute(into + QStringLiteral("/probe"), key, value) == 0 &&
+                         setAttribute(at("/unchanged.txt"), key, value) == 0;
+        QStringList sources = {at("/chmodded.txt"), at("/tagged.txt"), at("/listed.txt"), at("/plain.txt"), at("/unchanged.txt"), at("/pkg")};
+        writeFile(at("/regrouped.txt"));
+        struct stat made {};
+        QCOMPARE(lstat(QFile::encodeName(at("/regrouped.txt")).constData(), &made), 0);
+        gid_t groups[256];
+        const int count = getgroups(256, groups);
+        const auto another = std::find_if(groups, groups + std::max(count, 0), [&made](gid_t g) { return g != made.st_gid; });
+        const bool regroup = another != groups + std::max(count, 0);
+        if (regroup)
+            sources << at("/regrouped.txt");
+        std::atomic_int syncs = 0, chmodError = -1, tagError = -1, listError = -1, innerError = -1, groupError = -1;
+        const auto reset = qScopeGuard([] { syncHook = {}; });
+        // Runs once everything is copied and before any original is removed.
+        syncHook = [&] {
+            ++syncs;
+            chmodError = chmod(QFile::encodeName(at("/chmodded.txt")).constData(), 0600) == 0 ? 0 : errno;
+            tagError = setAttribute(at("/tagged.txt"), "user.scout.test", "late");
+            // The mode stays 0640: the list's most for the group is its read right.
+            listError = setAttribute(at("/listed.txt"), kAccessList, accessList(getuid(), {6, 4, 0, 4, 0}));
+            innerError = chmod(QFile::encodeName(at("/pkg/inner.txt")).constData(), 0600) == 0 ? 0 : errno;
+            if (regroup)
+                groupError = chown(QFile::encodeName(at("/regrouped.txt")).constData(), uid_t(-1), *another) == 0 ? 0 : errno;
+            return 0;
+        };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, sources, into);
+        QTRY_COMPARE(finished.size(), 1);
+        syncHook = {};
+        QCOMPARE(syncs.load(), 1);
+        QCOMPARE(chmodError.load(), 0);
+        QCOMPARE(innerError.load(), 0);
+        const QString kept = QStringLiteral("%1: copied, but the original was kept: it changed during the move");
+        QStringList expected = {kept.arg(at("/chmodded.txt"))};
+        if (tagError == 0)
+            expected << kept.arg(at("/tagged.txt"));
+        if (listError == 0)
+            expected << kept.arg(at("/listed.txt"));
+        expected << QStringLiteral("%1: changed during the move, so it was left in place").arg(at("/pkg/inner.txt"))
+                 << QStringLiteral("%1: copied, but the original could not be fully removed").arg(at("/pkg"));
+        if (regroup && groupError == 0)
+            expected << kept.arg(at("/regrouped.txt"));
+        QCOMPARE(move->progress().errors, expected);
+        QCOMPARE(move->progress().state, Task::Failed);
+        // Changed originals stay as they are now, next to their copies.
+        QCOMPARE(modeOf(at("/chmodded.txt")), mode_t(0600));
+        QCOMPARE(modeOf(into + QStringLiteral("/chmodded.txt")), mode_t(0640));
+        QCOMPARE(modeOf(at("/pkg/inner.txt")), mode_t(0600));
+        QVERIFY(QFile::exists(into + QStringLiteral("/pkg/inner.txt")));
+        if (tagError == 0)
+            QCOMPARE(attribute(at("/tagged.txt"), "user.scout.test"), std::optional<QByteArray>("late"));
+        if (listError == 0)
+            QCOMPARE(attribute(at("/listed.txt"), kAccessList), std::optional<QByteArray>(accessList(getuid(), {6, 4, 0, 4, 0})));
+        for (const char *name : {"/chmodded.txt", "/tagged.txt", "/listed.txt", "/plain.txt", "/unchanged.txt", "/pkg/other.txt"})
+            QVERIFY2(QFile::exists(into + QLatin1String(name)), name);
+        // Unchanged ones go, as in any move.
+        for (const char *name : {"/plain.txt", "/unchanged.txt", "/pkg/other.txt"})
+            QVERIFY2(!QFileInfo::exists(at(name)), name);
+        if (attributed)
+            for (const auto &[key, value] : lasting)
+                QCOMPARE(attribute(into + QStringLiteral("/unchanged.txt"), key), std::optional<QByteArray>(value));
+        if (tagError != 0 || listError != 0 || !attributed || !regroup || groupError != 0)
+            QSKIP(qPrintable(QStringLiteral("modes checked; extended attributes: %1, access lists: %2, kept ones: %3, groups: %4")
+                                 .arg(QString::fromLocal8Bit(strerror(tagError)), QString::fromLocal8Bit(strerror(listError)),
+                                      attributed ? QStringLiteral("checked") : QStringLiteral("not supported"),
+                                      regroup ? QString::fromLocal8Bit(strerror(groupError)) : QStringLiteral("no second group"))));
+    }
+
+    void crossDeviceMoveKeepsAFolderChangedWhileItsEntriesGo() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString pkg = makeTree() + QStringLiteral("/from/pkg");
+        writeFile(pkg + QStringLiteral("/one.txt"));
+        writeFile(pkg + QStringLiteral("/two.txt"));
+        QCOMPARE(chmod(QFile::encodeName(pkg).constData(), 0755), 0);
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { unlinkGate.closed = false; });
+        unlinkGate.closed = true;
+        Task *move = tasks.start(Task::Move, {pkg}, other.path());
+        // Removing the first entry.
+        QTRY_COMPARE(unlinkGate.waiting.load(), 1);
+        QCOMPARE(chmod(QFile::encodeName(pkg).constData(), 0700), 0);
+        unlinkGate.closed = false;
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(move->progress().errors, (QStringList{pkg + QStringLiteral(": changed during the move, so it was left in place"),
+                                                       pkg + QStringLiteral(": copied, but the original could not be fully removed")}));
+        QCOMPARE(modeOf(pkg), mode_t(0700));
+        QCOMPARE(namesIn(pkg), QStringList());
+        QCOMPARE(modeOf(other.path() + QStringLiteral("/pkg")), mode_t(0755));
+        QVERIFY(QFile::exists(other.path() + QStringLiteral("/pkg/two.txt")));
+    }
+
+    // Removing one name of a file, or what is in a folder, changes its change
+    // time, which is all such a file system has to stand in for the birth time.
+    void crossDeviceMoveWithoutBirthTimes() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString from = makeTree() + QStringLiteral("/from");
+        writeFile(from + QStringLiteral("/pkg/a"), "same\n");
+        QCOMPARE(link(QFile::encodeName(from + QStringLiteral("/pkg/a")).constData(), QFile::encodeName(from + QStringLiteral("/pkg/b")).constData()), 0);
+        writeFile(from + QStringLiteral("/pkg/sub/c"));
+        writeFile(from + QStringLiteral("/chmodded.txt"));
+        const QByteArray chmodded = QFile::encodeName(from + QStringLiteral("/chmodded.txt"));
+        QCOMPARE(chmod(chmodded.constData(), 0644), 0);
+        const auto reset = qScopeGuard([] {
+            hideBirthTimes = false;
+            syncHook = {};
+        });
+        hideBirthTimes = true;
+        syncHook = [&] { return chmod(chmodded.constData(), 0600) == 0 ? 0 : errno; };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {from + QStringLiteral("/pkg"), from + QStringLiteral("/chmodded.txt")}, other.path());
+        QTRY_COMPARE(finished.size(), 1);
+        hideBirthTimes = false;
+        syncHook = {};
+        QCOMPARE(move->progress().errors,
+                 QStringList{from + QStringLiteral("/chmodded.txt: copied, but the original was kept: it changed during the move")});
+        QVERIFY(!QFileInfo::exists(from + QStringLiteral("/pkg")));
+        for (const char *name : {"/pkg/a", "/pkg/b", "/pkg/sub/c", "/chmodded.txt"})
+            QVERIFY2(QFile::exists(other.path() + QLatin1String(name)), name);
+        QCOMPARE(modeOf(from + QStringLiteral("/chmodded.txt")), mode_t(0600));
+    }
+
+    void crossDeviceMoveIgnoresTheOrderAttributesAreListedIn() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString file = makeTree() + QStringLiteral("/from/tagged.txt"), probe = other.path() + QStringLiteral("/probe");
+        writeFile(file);
+        writeFile(probe);
+        for (const char *key : {"user.scout.a", "user.scout.b"}) {
+            int error = setAttribute(file, key, key);
+            error = error ? error : setAttribute(probe, key, key);
+            if (error)
+                QSKIP(qPrintable(QStringLiteral("no extended attributes here: ") + QString::fromLocal8Bit(strerror(error))));
+        }
+        QVERIFY(QFile::remove(probe));
+        const auto reset = qScopeGuard([] { reverseAttributeLists = false; });
+        attributeLists = 0;
+        reverseAttributeLists = true;
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {file}, other.path());
+        QTRY_COMPARE(finished.size(), 1);
+        reverseAttributeLists = false;
+        QVERIFY(attributeLists.load() >= 2);
+        QCOMPARE(move->progress().errors, QStringList());
+        QVERIFY(!QFileInfo::exists(file));
+        QCOMPARE(attribute(other.path() + QStringLiteral("/tagged.txt"), "user.scout.b"), std::optional<QByteArray>("user.scout.b"));
     }
 
     void crossDeviceMoveKeepsSetuidOnlyWhereTheOwnerStays() {
