@@ -50,7 +50,7 @@ pub fn load(bytes: &[u8], side: u32, cancel: &Cancel, early: &mut dyn FnMut(Load
         let mut gif = Gif { decoder, width: width as usize, height: height as usize, canvas: Vec::new(), frame: Vec::new() };
         return play(&info, side, cancel, early, |show| gif.next(show));
     }
-    if bytes.get(8..12) == Some(b"WEBP") {
+    if is_animated_webp(bytes) {
         let limits = rune_webp::DecodeLimits::new(MOST_SIDE, MOST_SIDE, MOST_PIXELS, most_bytes);
         let mut decoder = AnimDecoder::new(bytes, limits).ok()?;
         decoder.set_background_color([0; 4]);
@@ -69,6 +69,12 @@ pub fn load(bytes: &[u8], side: u32, cancel: &Cancel, early: &mut dyn FnMut(Load
         });
     }
     None
+}
+
+/// From the header alone. Reading a still picture's file as an animation's would go through all of it for nothing.
+pub fn is_animated_webp(bytes: &[u8]) -> bool {
+    const ANIMATED: u8 = 1 << 1;
+    bytes.get(8..16) == Some(b"WEBPVP8X") && bytes.get(20).is_some_and(|flags| flags & ANIMATED != 0)
 }
 
 /// `next` shows one whole canvas and its delay in milliseconds, or returns false after the last.

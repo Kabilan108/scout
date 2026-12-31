@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
+use zune_core::bytestream::ZCursor;
+use zune_jpeg::JpegDecoder;
 
 use super::*;
 use crate::animation::{Info, MOST_KEPT, Plan};
@@ -187,6 +189,61 @@ fn pdf_pages_that_fail_say_so() {
 }
 
 #[test]
+fn pages_come_as_plain_pixels() {
+    let dir = folder();
+    let path = write(&dir, "doc.pdf", pdf(1));
+    let page = write(&dir, "page.ppm", [&b"P6\n2 1\n255\n"[..], &RED[..3], &BLUE[..3]].concat());
+    let arguments = dir.path().join("arguments");
+    let script = format!("printf '%s\\n' \"$@\" > '{}'\ncat '{}'", arguments.display(), page.display());
+    let helpers = Helpers { pdftoppm: Some(stand_in(&dir, "pdftoppm", &script)), ..Helpers::default() };
+    let Some(Preview::Pdf { image, .. }) = show_with(&path, 1, None, &helpers, &Cancel::default()) else { panic!("no page") };
+    let frame = &image.frames[0];
+    assert_eq!((frame.width, frame.height, &frame.rgba[..]), (2, 1, &[RED, BLUE].concat()[..]));
+    assert!(!image.has_alpha);
+    let asked = fs::read_to_string(&arguments).expect("the stand-in ran");
+    assert_eq!(asked, format!("-f\n1\n-l\n1\n-scale-to\n600\n-singlefile\n--\n{}\n", path.display()));
+}
+
+#[test]
+fn pages_that_are_not_what_was_asked_for_are_refused() {
+    let none = Cancel::default();
+    let page = |header: &str, pixels: usize| [header.as_bytes(), &vec![9; pixels]].concat();
+    let decoded = |data: &[u8]| images::decode_page(data, 600, &none).expect("not cancelled");
+    assert_eq!(decoded(&page("P6\n600 400\n255\n", 600 * 400 * 3)).map(|f| (f.width, f.height)), Some((600, 400)));
+    for (header, pixels) in [
+        ("", 0),
+        ("P6", 0),
+        ("P6\n", 0),
+        ("P6\n2 2\n255", 0),
+        ("P5\n2 2\n255\n", 12),
+        ("P62 2\n255\n", 12),
+        ("P6\n2\n255\n", 12),
+        ("P6\n-2 2\n255\n", 12),
+        ("P6\n2 2\n65535\n", 24),
+        ("P6\n0 2\n255\n", 0),
+        ("P6\n2 0\n255\n", 0),
+        ("P6\n2 2\n255\n", 11),
+        ("P6\n2 2\n255\n", 13),
+        ("P6\n700 1\n255\n", 2100),
+        ("P6\n4294967295 4294967295\n255\n", 12),
+        ("P6\n99999999999999999999 1\n255\n", 12),
+    ] {
+        assert!(decoded(&page(header, pixels)).is_none(), "{header:?} and {pixels} bytes");
+    }
+    let cancelled = Cancel::default();
+    cancelled.cancel();
+    assert!(images::decode_page(&page("P6\n2 2\n255\n", 12), 600, &cancelled).is_none());
+
+    // More than a page can take isn't even read.
+    let dir = folder();
+    let path = write(&dir, "doc.pdf", pdf(1));
+    let flood = stand_in(&dir, "flood", "printf 'P6\\n600 600\\n255\\n'\nexec cat /dev/zero");
+    let endless = Helpers { pdftoppm: Some(flood), ..Helpers::default() };
+    let shown = show_with(&path, 1, None, &endless, &none).expect("not cancelled");
+    assert_eq!(card(&shown).1, "no preview available");
+}
+
+#[test]
 fn cancelling_kills_the_helper() {
     let dir = folder();
     let path = write(&dir, "doc.pdf", pdf(1));
@@ -292,7 +349,7 @@ fn helpers_that_hang_or_flood_are_stopped() {
     let flood = stand_in(&dir, "flood", &format!("exec head -c {} /dev/zero", helper::MOST_OUTPUT + 1));
     let args = [];
     let none = Cancel::default();
-    assert_eq!(helper::run(&flood, &args, Duration::from_secs(20), &none, &none), Some(None));
+    assert_eq!(helper::run(&flood, &args, Duration::from_secs(20), helper::MOST_OUTPUT, &none, &none), Some(None));
 }
 
 #[test]
@@ -445,6 +502,31 @@ fn scaled_jpegs_match_whole_ones() {
 }
 
 #[test]
+fn colors_convert_in_strips_as_in_one_picture() {
+    use rune_codecs::png::{Cicp, EncodeOptions, encode_rgba8_with_options};
+    let mut photo = JpegDecoder::new(ZCursor::new(fs::read(fixture("adobe-rgb.jpg")).expect("the fixture")));
+    photo.decode_headers().expect("a JPEG");
+    let adobe = photo.icc_profile().expect("a profile");
+    let p3 = Cicp { color_primaries: 12, transfer_characteristics: 13, matrix_coefficients: 0, video_full_range: true };
+    let none = Cancel::default();
+    // One strip and part of another, many, and a few rows each.
+    for (width, height) in [(301u32, 300u32), (640, 1000), (4_000, 60)] {
+        let rgba: Vec<u8> = (0..width * height).flat_map(|i| [i, i / 7, i / width, i / 3 + 40].map(|c| c as u8)).collect();
+        for (iccp, cicp) in [(Some(("adobe", &adobe[..])), None), (None, Some(p3))] {
+            let png = encode_rgba8_with_options(width, height, &rgba, &EncodeOptions { iccp, cicp, ..EncodeOptions::default() });
+            let whole = raster_whole(&png.expect("encode"), width.max(height)).rgba;
+            let mut strips = rgba.clone();
+            raster::recolor(width, &mut strips, iccp.map(|(_, profile)| profile), cicp, &none);
+            assert!(strips[..] == whole[..], "{width}×{height}, {cicp:?}");
+            assert!(strips != rgba, "nothing was converted");
+        }
+        let mut same = rgba.clone();
+        raster::recolor(width, &mut same, Some(b"no profile"), None, &none);
+        assert!(same == rgba);
+    }
+}
+
+#[test]
 fn jpeg_xl_drawn_in_bands_matches_the_whole() {
     let none = Cancel::default();
     for name in ["three.jxl", "turned.jxl", "adobe-rgb.jxl", "boxed.jxl", "premultiplied.jxl"] {
@@ -470,6 +552,20 @@ fn captions_give_sizes_up_to_the_limit() {
     png.extend([15_000u32.to_be_bytes(), 13_000u32.to_be_bytes()].concat());
     png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(images::stated_size(&png), Some((15_000, 13_000)));
+}
+
+#[test]
+fn a_webp_header_tells_whether_it_moves() {
+    let read = |name: &str| fs::read(fixture(name)).expect("the fixture");
+    let moving = read("three-times.webp");
+    assert!(animation::is_animated_webp(&moving));
+    assert!(!animation::is_animated_webp(&moving[..20]));
+    assert!(!animation::is_animated_webp(&read("three.webp")));
+    // As cameras and editors write stills, with room for a profile: the same header without the flag.
+    let mut still = moving;
+    still[20] &= !2;
+    assert!(!animation::is_animated_webp(&still));
+    assert!(!animation::is_animated_webp(&read("three.png")));
 }
 
 #[test]
@@ -759,14 +855,51 @@ fn rows_shrink_as_a_whole_picture_does() {
     for side in [1, 7, 150, 151, 300, 301, 900] {
         let mut shrinker = shrink::Shrinker::new(width, height, side).expect("it has pixels");
         rgba.chunks_exact(width as usize * 4).for_each(|row| shrinker.push(row));
-        let (w, h, small) = shrinker.finish().expect("every row");
+        let small = shrinker.finish().expect("every row");
         let whole = images::shrink(width, height, &rgba, side).expect("Rune shrinks it");
-        let (mean, most) = difference(&images::frame(w, h, small), &whole);
+        let (mean, most) = difference(&small, &whole);
         assert!(mean < 0.6 && most <= 3, "{side}: {mean:.2}, {most}");
     }
     let mut short = shrink::Shrinker::new(4, 4, 2).expect("it has pixels");
     short.push(&[9; 16]);
     assert!(short.finish().is_none());
+}
+
+#[test]
+fn opaque_rows_shrink_as_rows_with_alpha_do() {
+    let (width, height) = (301u32, 187u32);
+    let rgb: Vec<u8> = (0..width * height).flat_map(|i| [i, i / 5, i / width * 3].map(|c| c as u8)).collect();
+    for side in [1, 7, 150, 300, 301, 900] {
+        let mut shrinkers = [(); 2].map(|()| shrink::Shrinker::new(width, height, side).expect("it has pixels"));
+        for row in rgb.chunks_exact(width as usize * 3) {
+            let mut rgba = vec![0; width as usize * 4];
+            images::fill_opaque(&mut rgba, row);
+            shrinkers[0].push(&rgba);
+            shrinkers[1].push_opaque(row);
+        }
+        // One row too many.
+        shrinkers[0].push(&vec![0; width as usize * 4]);
+        shrinkers[1].push_opaque(&vec![0; width as usize * 3]);
+        let [with_alpha, opaque] = shrinkers.map(|shrinker| shrinker.finish().expect("every row"));
+        assert_eq!(difference(&with_alpha, &opaque), (0.0, 0), "{side}");
+    }
+}
+
+#[test]
+fn turning_a_picture_moves_every_pixel() {
+    use ::image::metadata::Orientation;
+    for (width, height) in [(1u32, 1u32), (5, 1), (1, 70), (100, 67), (64, 64)] {
+        let rgba: Vec<u8> = (0..width * height).flat_map(u32::to_le_bytes).collect();
+        for orientation in (1..=8).filter_map(Orientation::from_exif) {
+            let mut wanted = ::image::DynamicImage::ImageRgba8(
+                ::image::RgbaImage::from_raw(width, height, rgba.clone()).expect("enough pixels"),
+            );
+            wanted.apply_orientation(orientation);
+            let turned = images::upright(images::frame(width, height, rgba.clone()), orientation);
+            assert_eq!((turned.width, turned.height), (wanted.width(), wanted.height()), "{orientation:?}");
+            assert!(turned.rgba[..] == wanted.as_bytes()[..], "{width}×{height}, {orientation:?}");
+        }
+    }
 }
 
 #[test]

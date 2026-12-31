@@ -17,7 +17,6 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -189,7 +188,11 @@ impl Request<'_> {
             let width = self.target.width.to_string();
             let mut args = vec![OsString::from("-i"), helper::file_argument(&entry.path)];
             args.extend(["-o", "-", "-c", "png", "-s", &width].map(OsString::from));
-            let frame = self.drawn_by(program, &args, helpers.time_limit)?;
+            let png = helper::run(program, &args, helpers.time_limit, helper::MOST_OUTPUT, cancel, &Cancel::default())?;
+            let frame = match png {
+                Some(png) => images::decode_png(png, cancel)?,
+                None => None,
+            };
             return match frame {
                 Some(frame) => Some(Preview::Image(still(frame, self.caption()))),
                 None => info("no preview available"),
@@ -237,13 +240,6 @@ impl Request<'_> {
         })
     }
 
-    fn drawn_by(&self, program: &Path, args: &[OsString], limit: Duration) -> Option<Option<Frame>> {
-        match helper::run(program, args, limit, self.cancel, &Cancel::default())? {
-            Some(png) => images::decode_png(png, self.cancel),
-            None => Some(None),
-        }
-    }
-
     fn pdf(
         &self,
         mime: &MimeType,
@@ -254,10 +250,13 @@ impl Request<'_> {
         early: &mut dyn FnMut(Preview),
     ) -> Option<Preview> {
         let number = page.to_string();
-        let side = self.target.longest().to_string();
-        // No output root: given one, even "-", pdftoppm writes a file instead of stdout.
+        // The shape of the page isn't known. Asking pdfinfo first would take longer than drawing the page to fit saves.
+        let side = self.target.longest();
+        let scale = side.to_string();
+        // No output root: given one, even "-", pdftoppm writes a file instead of stdout. Nor `-png`: packing takes
+        // several times as long as drawing.
         let mut args: Vec<_> =
-            ["-png", "-f", &number, "-l", &number, "-scale-to", &side, "-singlefile", "--"].map(OsString::from).into();
+            ["-f", &number, "-l", &number, "-scale-to", &scale, "-singlefile", "--"].map(OsString::from).into();
         args.push(helper::file_argument(&self.entry.path));
 
         let preview = |frame: Option<Frame>, pages: Option<u32>| {
@@ -274,11 +273,16 @@ impl Request<'_> {
                 let uncounted = &uncounted;
                 scope.spawn(move || {
                     let args = ["--".into(), helper::file_argument(&self.entry.path)];
-                    let output = helper::run(program, &args, helpers.time_limit, self.cancel, uncounted).flatten();
+                    let output =
+                        helper::run(program, &args, helpers.time_limit, helper::MOST_OUTPUT, self.cancel, uncounted).flatten();
                     output.and_then(|output| page_count(&output))
                 })
             });
-            let frame = self.drawn_by(pdftoppm, &args, helpers.time_limit)?;
+            let most = images::page_bytes(side);
+            let frame = match helper::run(pdftoppm, &args, helpers.time_limit, most, self.cancel, &Cancel::default())? {
+                Some(page) => images::decode_page(&page, side, self.cancel)?,
+                None => None,
+            };
             if frame.is_none() && page == 1 {
                 uncounted.cancel();
                 return Some(Preview::Info { description: mime.comment.clone(), note: "no preview available".into() });
@@ -325,7 +329,9 @@ const ARCHIVE_TYPES: [&str; 16] = [
 ];
 
 fn image(frames: Vec<Frame>, repeat: Option<u32>, caption: String) -> ImagePreview {
-    let has_alpha = frames.iter().any(|frame| frame.rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 255));
+    // A run of pixels at once, which the compiler can do many at a time.
+    let clear = |pixels: &[u8]| pixels.as_chunks::<4>().0.iter().fold(255, |all, pixel| all & pixel[3]) != 255;
+    let has_alpha = frames.iter().any(|frame| frame.rgba.chunks(4096).any(clear));
     ImagePreview { frames, repeat, has_alpha, caption }
 }
 

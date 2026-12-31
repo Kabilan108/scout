@@ -1,5 +1,7 @@
 //! JPEGs, scaled down while they are read: a photo at an eighth of its size takes a fraction of the work.
 
+use std::sync::Arc;
+
 use image::metadata::Orientation;
 use scout_core::Cancel;
 use zune_core::bytestream::ZCursor;
@@ -8,7 +10,7 @@ use zune_core::options::{DecoderOptions, JpegScale};
 use zune_jpeg::{CancelCheck, JpegDecoder};
 
 use crate::images::{Loaded, MOST_SIDE, contained, result_bytes, upright, within_limits};
-use crate::raster::{ROWS, recolored};
+use crate::raster::{ROWS, recolor};
 use crate::shrink::Shrinker;
 
 /// Smallest first.
@@ -106,17 +108,16 @@ pub fn decode(bytes: &[u8], side: u32, cancel: &Cancel) -> Option<Loaded> {
     let profile = decoder.icc_profile();
     drop(decoder);
     let mut shrinker = Shrinker::new(plan.size.0, plan.size.1, side)?;
-    let mut rgba = Vec::new();
     for (y, row) in rgb.chunks_exact(plan.size.0 as usize * 3).enumerate() {
         if y % ROWS == 0 && cancel.is_cancelled() {
             return None;
         }
-        rgba.clear();
-        rgba.extend(row.as_chunks::<3>().0.iter().flat_map(|&[r, g, b]| [r, g, b, 255]));
-        shrinker.push(&rgba);
+        shrinker.push_opaque(row);
     }
     drop(rgb);
-    let small = shrinker.finish()?;
-    let small = if profile.is_some() { recolored(small, profile.as_deref(), None) } else { small };
-    Some(Loaded::still(upright(small, orientation)?, Some(plan.original)))
+    let mut small = shrinker.finish()?;
+    if profile.is_some() {
+        recolor(small.width, Arc::get_mut(&mut small.rgba)?, profile.as_deref(), None, cancel);
+    }
+    Some(Loaded::still(upright(small, orientation), Some(plan.original)))
 }

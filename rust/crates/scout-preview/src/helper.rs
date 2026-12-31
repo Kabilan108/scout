@@ -12,7 +12,7 @@ use scout_core::Cancel;
 
 use crate::worker::POLL;
 
-/// More than the largest page or still we ask for.
+/// More than the largest still we ask for.
 pub const MOST_OUTPUT: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
@@ -89,8 +89,16 @@ impl Drop for Running {
     }
 }
 
-/// What the program printed. `None` once cancelled, `Some(None)` when it failed, took too long or was `unwanted`.
-pub fn run(program: &Path, args: &[OsString], limit: Duration, cancel: &Cancel, unwanted: &Cancel) -> Option<Option<Vec<u8>>> {
+/// What the program printed. `None` once cancelled, `Some(None)` when it failed, took too long, printed over `most`
+/// bytes or was `unwanted`.
+pub fn run(
+    program: &Path,
+    args: &[OsString],
+    limit: Duration,
+    most: usize,
+    cancel: &Cancel,
+    unwanted: &Cancel,
+) -> Option<Option<Vec<u8>>> {
     let started = Instant::now();
     if cancel.is_cancelled() {
         return None;
@@ -120,7 +128,7 @@ pub fn run(program: &Path, args: &[OsString], limit: Duration, cancel: &Cancel, 
         }
         match stdout.read(&mut chunk) {
             Ok(0) => break,
-            Ok(n) if output.len() + n > MOST_OUTPUT => return Some(None),
+            Ok(n) if output.len() + n > most => return Some(None),
             Ok(n) => output.extend_from_slice(&chunk[..n]),
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => return Some(None),

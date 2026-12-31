@@ -28,6 +28,9 @@ use watch::FileWatch;
 
 /// How long the cursor rests before the pane follows it.
 const DELAY: f64 = 0.012;
+/// Moves closer together than this come from a key held down. The pane then waits this long, or until the key is let
+/// go, since loading what the cursor only passes would be for nothing. Slow keyboards repeat 20 times a second.
+const HELD: f64 = 0.08;
 /// A load that takes longer shows whose preview is coming instead of the old one.
 const SLOW: f64 = 0.15;
 /// How long after a change to the file, or to the pane's size, it is loaded again.
@@ -131,6 +134,10 @@ pub struct Pane {
     pub size: [f32; 2],
     scale: f32,
     follow: Alarm,
+    /// When the cursor last moved.
+    moved: f64,
+    /// The last moves came from a key held down.
+    held: bool,
     slow: Alarm,
     recheck: Alarm,
     resized: Alarm,
@@ -155,6 +162,8 @@ impl Pane {
             size: [0.0; 2],
             scale: 1.0,
             follow: Alarm::new(30),
+            moved: f64::NEG_INFINITY,
+            held: false,
             slow: Alarm::new(31),
             recheck: Alarm::new(32),
             resized: Alarm::new(33),
@@ -184,6 +193,11 @@ impl Pane {
             Shown::Image(image) => image.pdf,
             _ => None,
         }
+    }
+
+    /// Whether to listen for a key going up. Each one heard costs a frame, so only while something waits for it.
+    pub fn waits_for_key(&self) -> bool {
+        self.held && self.follow.is_set()
     }
 
     /// The pane follows the cursor and has loaded what is there.
@@ -281,7 +295,29 @@ impl Scout {
         if self.shelf.follows_cursor() && !self.shelf_is_current() {
             self.shelf.stop();
         }
-        self.preview.follow.set(tx.clock() + DELAY, tx);
+        let now = tx.clock();
+        self.preview.held = now - self.preview.moved < HELD;
+        self.preview.moved = now;
+        self.preview.follow.set(now + if self.preview.held { HELD } else { DELAY }, tx);
+    }
+
+    /// Whatever key it was, the cursor may rest now.
+    pub(crate) fn key_released(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = self.settle(tx);
+        let at = self.preview.moved + DELAY;
+        if self.preview.follow.is_set() {
+            if tx.clock() < at {
+                self.preview.follow.set(at, tx);
+            } else {
+                // Now, since an alarm would only ring in the next frame.
+                self.preview.follow.clear();
+                changed |= self.update_preview(false, tx);
+            }
+        }
+        if !changed {
+            tx.live_only();
+        }
+        changed
     }
 
     /// `Ctrl-r`: looks at what is shown again, also where the listing of the current folder stays the same.
@@ -332,7 +368,8 @@ impl Scout {
         if self.preview.follow.rings(now, tx) {
             changed |= self.update_preview(false, tx);
         }
-        if self.preview.recheck.rings(now, tx) {
+        // The cursor may be passing a file that isn't wanted.
+        if !self.preview.follow.is_set() && self.preview.recheck.rings(now, tx) {
             self.shelf.forget();
             changed |= self.update_preview(true, tx);
         }
