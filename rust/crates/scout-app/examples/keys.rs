@@ -45,6 +45,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut player = Player {
         rt: app.headless_runtime((WIDTH, 600.0), Env { system_dark: true, scale: 1.0 }),
         launched,
+        editors_folder: None,
         at: Instant::now(),
         closed: false,
     };
@@ -95,6 +96,8 @@ fn record_launches() -> Launched {
 struct Player {
     rt: Runtime<Scout>,
     launched: Launched,
+    /// Of an editor that is done. The window removes it once it has read the names.
+    editors_folder: Option<PathBuf>,
     at: Instant,
     closed: bool,
 }
@@ -134,6 +137,7 @@ impl Player {
             let text: String = lines.iter().filter_map(Value::as_str).map(|line| format!("{line}\n")).collect();
             std::fs::write(names, text)?;
             std::fs::write(done, "0")?;
+            self.editors_folder = Path::new(names).parent().map(Path::to_owned);
         }
         for token in parse_sequence(step["keys"].as_str().unwrap_or_default()) {
             if self.closed {
@@ -156,7 +160,8 @@ impl Player {
             std::thread::sleep(Duration::from_millis(5));
             self.frame();
             let now = self.state();
-            let busy = self.rt.state.busy_with().filter(|_| !self.closed);
+            let unread = self.editors_folder.as_ref().is_some_and(|folder| folder.exists());
+            let busy = self.rt.state.busy_with().or(unread.then_some("the names from the editor")).filter(|_| !self.closed);
             if now != last || busy.is_some() {
                 still = Instant::now();
                 last = now;
