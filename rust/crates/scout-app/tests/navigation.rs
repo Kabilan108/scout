@@ -2,8 +2,10 @@ mod common;
 
 use std::fs;
 
-use common::{CTRL, Window, plain, root};
+use common::{CTRL, Window, places, plain, root};
 use rune::{Key, KeyEvent, Mods};
+use scout_app::window::{SIZE, app};
+use scout_core::state::{Session, StateFile};
 
 fn tree() -> tempfile::TempDir {
     let root = root();
@@ -444,4 +446,75 @@ fn a_click_right_after_a_jump_hits_the_row_that_shows() {
             assert_eq!(w.under_cursor(), name, "a click after {jump}");
         }
     }
+}
+
+/// 500 files in `home/m`, next to 200 folders on either side of `m`.
+fn deep_among_many() -> tempfile::TempDir {
+    let root = root();
+    for i in 0..200 {
+        fs::create_dir(root.path().join(format!("home/a{i:03}"))).unwrap();
+        fs::create_dir(root.path().join(format!("home/z{i:03}"))).unwrap();
+    }
+    fs::create_dir(root.path().join("home/m")).unwrap();
+    for i in 0..500 {
+        fs::write(root.path().join(format!("home/m/{i:03}")), "").unwrap();
+    }
+    root
+}
+
+/// The row with this name is wholly inside the list with this key.
+fn assert_shows_row(w: &Window, list: &str, name: &str) {
+    let [_, top, _, height] = w.rect(list).unwrap();
+    let texts = w.texts_in(list);
+    let (_, at) = texts.iter().find(|(text, _)| text == name).unwrap_or_else(|| panic!("no {name} in {list}"));
+    assert!(at[1] >= top && at[1] + at[3] <= top + height, "{name} at {at:?} in {list}, which is {height} high");
+}
+
+#[test]
+fn a_window_opened_on_a_file_shows_it_however_early_the_listing_comes() {
+    let small = (900.0, 330.0);
+    let large = (900.0, 1500.0);
+    for (name, size, frames) in [("250", SIZE, 1), ("499", SIZE, 1), ("250", large, 1), ("499", large, 1), ("250", small, 2)] {
+        let root = deep_among_many();
+        let start = root.path().join("home/m").join(name);
+        let app = app(places(root.path()), Some(&start));
+        let mut w = Window::listed_first(root, app, size);
+        (0..frames).for_each(|_| w.frame());
+        assert_eq!(w.under_cursor(), name);
+        assert_shows_row(&w, "current", name);
+        assert_shows_row(&w, "parent", "m");
+        w.settle();
+        assert_filled(&w, name);
+        w.keys("j");
+        assert_shows_row(&w, "current", &w.under_cursor());
+    }
+}
+
+/// A tab is saved as its folder, so the cursor starts on the first row, and the left column on the folder.
+#[test]
+fn a_restored_tab_shows_its_folder_however_early_the_listing_comes() {
+    let root = deep_among_many();
+    let saved = Session { tabs: vec![root.path().join("home"), root.path().join("home/m")], active: 1 };
+    StateFile { path: places(root.path()).state }.set_session(&saved).unwrap();
+    let app = app(places(root.path()), None);
+    let mut w = Window::listed_first(root, app, SIZE);
+    w.frame();
+    assert_eq!((w.rt.state.current.path.clone(), w.under_cursor()), (w.path("home/m"), "000".into()));
+    assert_shows_row(&w, "parent", "m");
+    w.settle();
+    w.keys("150jgtgp");
+    assert_eq!(w.under_cursor(), "150");
+    assert_shows_row(&w, "current", "150");
+    assert_shows_row(&w, "parent", "m");
+}
+
+#[test]
+fn a_resize_leaves_a_list_that_was_scrolled_away() {
+    let mut w = long_folder();
+    let [x, y, width, height] = w.rect("current").unwrap();
+    w.rt.wheel(x + width / 2.0, y + height / 2.0, -3000.0);
+    w.wait(1.0);
+    let scrolled = w.rt.state.current.viewport.offset.get();
+    w.resize(1000.0, 500.0);
+    assert_eq!((w.rt.state.current.viewport.offset.get(), cursor_shows(&w)), (scrolled, false));
 }

@@ -22,6 +22,10 @@ pub struct Viewport {
     pub offset: Cell<f32>,
 }
 
+/// How high a list is taken to be until it is laid out: as in a window of the usual size. The first picture is right
+/// then, and in a smaller window the second.
+const ASSUMED_HEIGHT: f32 = 660.0;
+
 #[derive(Default)]
 pub struct Folder {
     pub path: PathBuf,
@@ -29,6 +33,8 @@ pub struct Folder {
     pub error: Option<String>,
     pub cursor: usize,
     pub viewport: Rc<Viewport>,
+    /// The cursor was scrolled to before the list was laid out for the first time, so its real height is still to count.
+    pub(crate) scroll_waits: bool,
     all: Vec<FileEntry>,
     rows: Vec<usize>,
     filter: String,
@@ -188,8 +194,9 @@ impl Folder {
 
     /// Where to scroll so the cursor keeps some rows of context, or `None` if it already does.
     pub fn scroll_for_cursor(&self, row_height: f32) -> Option<f32> {
-        let height = self.viewport.height.get();
-        if height <= 0.0 || self.rows.is_empty() {
+        let known = self.viewport.height.get();
+        let height = if known > 0.0 { known } else { ASSUMED_HEIGHT };
+        if self.rows.is_empty() {
             return None;
         }
         let margin = (3.0 * row_height).min(height / 4.0);

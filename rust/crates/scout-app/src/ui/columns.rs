@@ -63,12 +63,15 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
         |words: String, c: Rgb| el().px(12.0).py(8.0).w_full().child(text(words).font(s.look.font()).color(color(c)).wrap());
     // Also without rows, or going back to a folder would count on the height the column had before.
     let (viewport, area) = (shown.viewport.clone(), shown.viewport.clone());
-    let base = base.on_layout_tx(move |_: &mut Scout, [_, _, _, height], tx| {
-        if area.height.replace(height) == height {
+    let base = base.on_layout_tx(move |s: &mut Scout, [_, _, _, height], tx| {
+        let same = area.height.replace(height) == height;
+        if s.folder(slot).scroll_waits {
+            s.scroll_to_cursor(slot, tx);
+        } else if same {
             tx.live_only();
-        } else {
-            tx.instant();
+            return;
         }
+        tx.instant();
     });
     match shown.emptiness() {
         Emptiness::Error(error) => base.child(note(error, p.red)),

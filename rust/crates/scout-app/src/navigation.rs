@@ -198,9 +198,10 @@ impl Scout {
         }
     }
 
-    fn scroll_to_cursor(&mut self, slot: Slot, tx: &mut Tx) {
+    pub(crate) fn scroll_to_cursor(&mut self, slot: Slot, tx: &mut Tx) {
         let row_height = self.look.row_height();
         let folder = self.folder(slot);
+        folder.scroll_waits = folder.viewport.height.get() <= 0.0;
         if folder.cursor >= folder.len() {
             return;
         }
