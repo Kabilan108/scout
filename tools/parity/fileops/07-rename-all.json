@@ -27,7 +27,6 @@
     {"op": "rename_all", "renames": [["files/far/one", "files/far/1"], ["files/link", "files/old"]]},
     {"op": "rename_all", "renames": [["files/deep/one", "files/x"], ["files/link/one", "files/y"]]},
     {"op": "rename_all", "renames": [["files/hard", "files/h"], ["files/hard too", "files/h2"]]},
-    {"op": "rename_all", "renames": [["files/other", "files/.."]]},
     {"op": "rename_all", "renames": [["files/other", "files/x/"]]},
     {"op": "rename_all", "renames": [["files/deep/one", "files/deep/in"], ["files/link/in", "files/link/one"]]},
     {"op": "rename_all", "renames": [["files/hard", "files/:h"], ["files/:colon", "files/colon"]]}

@@ -148,7 +148,7 @@ pub(super) fn trash(source: &Path, home: &Path, run: &Run<'_>) -> std::result::R
             DirBuilder::new().recursive(true).mode(0o700).create(above).map_err(|e| unusable(os_message(&e)))?;
         }
         let climbs = source.components().any(|part| part == Component::ParentDir);
-        let recorded = if climbs { real().map_err(|e| os_message(&e))? } else { source.clone() };
+        let recorded = if climbs { real().map_err(|e| os_message(&e))? } else { parent.join(&place.name) };
         let trash = Trash::open(CWD, home, home, Owner::Home).map_err(|e| unusable(text(e)))?;
         match trash.take(run, &place, &recorded) {
             Err(Errno::XDEV) => {}

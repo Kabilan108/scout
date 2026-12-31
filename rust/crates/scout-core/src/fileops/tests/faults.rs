@@ -749,7 +749,7 @@ pub(super) fn with_mounts(test: &str, root: &Path, mounts: &[(Mount<'_>, &Path)]
     namespace::mount_in_child(&mut child, mounts);
     match child.output() {
         Err(error) => {
-            println!("skipped: can't mount anything without privileges: {error}");
+            skipped!("can't mount anything without privileges: {error}");
             false
         }
         Ok(output) => {

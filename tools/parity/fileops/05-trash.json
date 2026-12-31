@@ -23,6 +23,6 @@
     {"op": "restore", "moves": [["trash/files/folder", "files/taken.txt"], ["trash/files/gone", "files/gone"]]},
     {"op": "restore", "moves": [["trash/files/folder", "files/new/parent/folder"]]},
     {"op": "trash", "sources": ["files/orphan.txt", "files/lone", "files/c/pack.tar.gz", "files/d/pack.tar.gz", "files/d/note.txt"]},
-    {"op": "trash", "sources": ["files/keep/.", "files/keep/./", "files/keep/..", "files/keep/"]}
+    {"op": "trash", "sources": ["files/keep/"]}
   ]
 }

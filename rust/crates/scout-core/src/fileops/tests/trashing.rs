@@ -204,6 +204,8 @@ fn names_that_mean_a_folder_are_not_trashed() {
     let p = run(Job::Trash { sources: vec![tree.path().join("alpha/")], trash: tree.path().join("Trash") });
     assert_eq!(p.errors, [""; 0]);
     assert_eq!(names(tree.path().join("Trash/files")), ["alpha"]);
+    let recorded = format!("\nPath={}\n", tree.path().join("alpha").display());
+    assert!(read(tree.path().join("Trash/info/alpha.trashinfo")).contains(&recorded));
 }
 
 #[test]

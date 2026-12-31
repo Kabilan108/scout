@@ -1,3 +1,12 @@
+/// Says what a test left out. Past the test runner, which shows nothing of a test that passes.
+macro_rules! skipped {
+    ($($why:tt)*) => {{
+        use std::io::Write;
+        let test = std::thread::current().name().unwrap_or("?").to_owned();
+        let _ = writeln!(std::io::stderr(), "skipped in {test}: {}", format_args!($($why)*));
+    }};
+}
+
 mod across;
 mod busy;
 mod faults;
@@ -48,7 +57,7 @@ fn chmod(path: impl AsRef<Path>, mode: u32) {
 fn chmod_special(path: impl AsRef<Path>, mode: u32) -> bool {
     let path = path.as_ref();
     let Err(error) = fs::set_permissions(path, fs::Permissions::from_mode(mode)) else { return true };
-    println!("skipped: no setuid and setgid bits here: {error}");
+    skipped!("no setuid and setgid bits here: {error}");
     chmod(path, mode & 0o777);
     false
 }
@@ -73,11 +82,11 @@ fn other_device(base: &TempDir) -> Option<TempDir> {
     let shm = Path::new("/dev/shm");
     let other = tempfile::Builder::new().prefix("scout-test-").tempdir_in(shm);
     let Ok(other) = other else {
-        println!("skipped: /dev/shm isn't writable");
+        skipped!("/dev/shm isn't writable");
         return None;
     };
     if other.path().metadata().unwrap().dev() == base.path().metadata().unwrap().dev() {
-        println!("skipped: /dev/shm is on the same file system as {}", base.path().display());
+        skipped!("/dev/shm is on the same file system as {}", base.path().display());
         return None;
     }
     Some(other)
@@ -86,7 +95,7 @@ fn other_device(base: &TempDir) -> Option<TempDir> {
 fn is_root() -> bool {
     let root = rustix::process::geteuid().is_root();
     if root {
-        println!("skipped: root ignores file permissions");
+        skipped!("root ignores file permissions");
     }
     root
 }
@@ -455,7 +464,7 @@ fn a_trailing_slash_does_not_follow_a_symlink() {
 fn files_that_report_no_size_are_copied_whole() {
     let version = Path::new("/proc/version");
     if !version.exists() {
-        return println!("skipped: needs /proc");
+        return skipped!("needs /proc");
     }
     assert_eq!(version.metadata().unwrap().len(), 0);
     let tree = tree();

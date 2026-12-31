@@ -659,7 +659,7 @@ fn random_operations(test: &str, seeds: std::ops::RangeInclusive<u64>) {
     let walked = std::thread::scope(|scope| {
         let confined = scope.spawn(|| {
             if !confine(&[first.path(), second.path()]) {
-                println!("skipped: needs Landlock with the truncate right, Linux 6.2 or later");
+                skipped!("needs Landlock with the truncate right, Linux 6.2 or later");
                 return true;
             }
             let possible = can_move_between_folders(first.path());

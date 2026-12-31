@@ -295,7 +295,7 @@ fn copies_keep_exact_modes_and_attributes() {
             let [suid, sgid] = if moved && special { [0o4755, 0o2755] } else { [0o755; 2] };
             assert_eq!(modes, [0o666, 0o664, suid, sgid, 0o600, if special { 0o2775 } else { 0o775 }]);
             if let Err(error) = supported {
-                println!("skipped attributes and access lists on {}: {error}", from.display());
+                skipped!("attributes and access lists on {}: {error}", from.display());
                 continue;
             }
             let copied = |name: &str, key: &str| attribute(&into.join("pkg").join(name), key);
@@ -370,7 +370,7 @@ fn refusing(start: &'static [u8]) -> Host {
 fn give(path: &Path, name: &str, value: &[u8]) -> bool {
     let given = setxattr(path, name, value, XattrFlags::empty());
     if let Err(error) = given {
-        println!("skipped: no {name} on {}: {error}", path.display());
+        skipped!("no {name} on {}: {error}", path.display());
     }
     given.is_ok()
 }
@@ -473,7 +473,7 @@ fn cross_device_move_keeps_setuid_only_where_the_owner_stays() {
         assert!(chmod_special(&foreign, 0o2755));
         sources.push(foreign.clone());
     } else {
-        println!("skipped: no second group for a bit that can't stay");
+        skipped!("no second group for a bit that can't stay");
     }
     let p = run(move_to(&sources, into.to_owned()));
     assert_eq!([mode(into.join("suid")), mode(into.join("sgid"))], [0o4755, 0o2755]);
@@ -521,7 +521,7 @@ fn losing_an_access_list_gives_nobody_more_rights() {
         write(base.join(name), "x");
         chmod(base.join(name), 0o660);
         if let Some(Err(error)) = list.map(|list| setxattr(base.join(name), ACCESS, &list, XattrFlags::empty())) {
-            return println!("skipped: no access lists here: {error}");
+            return skipped!("no access lists here: {error}");
         }
     }
     let modes = names.map(|name| base.join(name).metadata().unwrap().mode() & 0o777);
