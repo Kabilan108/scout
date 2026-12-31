@@ -515,15 +515,41 @@ fn colors_convert_in_strips_as_in_one_picture() {
         for (iccp, cicp) in [(Some(("adobe", &adobe[..])), None), (None, Some(p3))] {
             let png = encode_rgba8_with_options(width, height, &rgba, &EncodeOptions { iccp, cicp, ..EncodeOptions::default() });
             let whole = raster_whole(&png.expect("encode"), width.max(height)).rgba;
-            let mut strips = rgba.clone();
-            raster::recolor(width, &mut strips, iccp.map(|(_, profile)| profile), cicp, &none);
-            assert!(strips[..] == whole[..], "{width}×{height}, {cicp:?}");
-            assert!(strips != rgba, "nothing was converted");
+            let picture = images::frame(width, height, rgba.clone());
+            let strips = raster::recolored(picture, iccp.map(|(_, profile)| profile), cicp, &none).expect("not cancelled");
+            assert!(strips.rgba[..] == whole[..], "{width}×{height}, {cicp:?}");
+            assert!(strips.rgba[..] != rgba[..], "nothing was converted");
         }
-        let mut same = rgba.clone();
-        raster::recolor(width, &mut same, Some(b"no profile"), None, &none);
-        assert!(same == rgba);
+        let picture = images::frame(width, height, rgba.clone());
+        let same = raster::recolored(picture, Some(b"no profile"), None, &none).expect("not cancelled");
+        assert!(same.rgba[..] == rgba[..]);
     }
+}
+
+#[test]
+fn colors_convert_in_every_strip_or_in_none() {
+    let none = Cancel::default();
+    // Three strips of two rows and one of a single row.
+    let picture = || images::frame(5, 7, vec![9; 5 * 7 * 4]);
+    let convert = |failing: usize, cancel: &Cancel, stop_at: usize| {
+        let mut strips = 0;
+        raster::in_strips(picture(), 5 * 4 * 2, cancel, |width, height, pixels| {
+            assert_eq!((width as usize * height as usize * 4, height), (pixels.len(), if strips < 3 { 2 } else { 1 }));
+            strips += 1;
+            if strips == stop_at {
+                cancel.cancel();
+            }
+            (strips != failing).then(|| vec![1; pixels.len()])
+        })
+    };
+    assert_eq!(convert(0, &none, 0).expect("not cancelled").rgba[..], [1; 5 * 7 * 4]);
+    for failing in 1..=4 {
+        assert_eq!(convert(failing, &none, 0).expect("not cancelled").rgba[..], [9; 5 * 7 * 4], "strip {failing}");
+    }
+    let short = raster::in_strips(picture(), 40, &none, |_, _, _| Some(vec![1; 3])).expect("not cancelled");
+    assert_eq!(short.rgba[..], [9; 5 * 7 * 4]);
+    // Never half of a picture, nor one with the wrong colors.
+    assert!(convert(0, &Cancel::default(), 2).is_none());
 }
 
 #[test]

@@ -13,7 +13,8 @@ use scout_core::Cancel;
 use tiff::decoder::{Decoder, DecodingResult};
 use tiff::tags::Tag;
 
-use crate::images::{Loaded, MOST_DECODED, MOST_PIXELS, MOST_SIDE, frame, limits, result_bytes, upright, within_limits};
+use crate::Frame;
+use crate::images::{Loaded, MOST_DECODED, MOST_PIXELS, MOST_SIDE, blank, frame, limits, result_bytes, upright, within_limits};
 use crate::shrink::Shrinker;
 
 /// Rows between looks at `cancel`.
@@ -44,10 +45,7 @@ pub fn png(bytes: &[u8], side: u32, size: Option<(u32, u32)>, cancel: &Cancel) -
         }
     }
     let info = reader.info();
-    let mut small = shrinker.finish()?;
-    if info.icc_profile().is_some() || info.cicp.is_some() {
-        recolor(small.width, Arc::get_mut(&mut small.rgba)?, info.icc_profile(), info.cicp, cancel);
-    }
+    let small = recolored(shrinker.finish()?, info.icc_profile(), info.cicp, cancel)?;
     let orientation = info.exif.as_deref().and_then(Orientation::from_exif_chunk).unwrap_or(Orientation::NoTransforms);
     Some(Loaded::still(upright(small, orientation), size))
 }
@@ -63,12 +61,15 @@ pub fn contain(bytes: &[u8], side: u32, size: Option<(u32, u32)>, limits: ImageL
     Some(Loaded::still(frame(width, height, rgba), size))
 }
 
-/// Converts RGBA pixels to sRGB with Rune's color engine, which only takes profiles inside an image file. Pixels whose
-/// profile it can't use stay as they are, as do the rest once cancelled.
-pub fn recolor(width: u32, rgba: &mut [u8], profile: Option<&[u8]>, cicp: Option<Cicp>, cancel: &Cancel) {
+/// Converts a picture to sRGB with Rune's color engine, which only takes profiles inside an image file. One whose
+/// profile it can't use stays as it is. `None` once cancelled.
+pub fn recolored(picture: Frame, profile: Option<&[u8]>, cicp: Option<Cicp>, cancel: &Cancel) -> Option<Frame> {
     // The files are small enough for the processor's cache, and hold the pixels unpacked, or making and reading them would
     // take several times as long as converting. A large profile, read again with each, is worth more pixels.
     const STRIP: usize = 320 * 1024;
+    if profile.is_none() && cicp.is_none() {
+        return Some(picture);
+    }
     let options = EncodeOptions {
         compression: 0,
         filter: FilterStrategy::None,
@@ -76,18 +77,32 @@ pub fn recolor(width: u32, rgba: &mut [u8], profile: Option<&[u8]>, cicp: Option
         cicp,
         ..EncodeOptions::default()
     };
-    let row = width as usize * 4;
-    let strip = STRIP.max(profile.map_or(0, <[u8]>::len) * 16) / row;
-    for pixels in rgba.chunks_mut(strip.max(1) * row) {
-        let height = (pixels.len() / row) as u32;
-        let converted = (!cancel.is_cancelled())
-            .then(|| encode_rgba8_with_options(width, height, pixels, &options).ok())
-            .flatten()
-            .and_then(|png| raster_rgba_contain(&png, width, height, limits()).ok())
-            .filter(|(w, h, _)| (*w, *h) == (width, height));
-        let Some((_, _, converted)) = converted else { return };
-        pixels.copy_from_slice(&converted);
+    in_strips(picture, STRIP.max(profile.map_or(0, <[u8]>::len) * 16), cancel, |width, height, pixels| {
+        let png = encode_rgba8_with_options(width, height, pixels, &options).ok()?;
+        let (w, h, converted) = raster_rgba_contain(&png, width, height, limits()).ok()?;
+        ((w, h) == (width, height)).then_some(converted)
+    })
+}
+
+/// The picture with every strip of about `size` bytes converted, or as it was if one can't be. `None` once cancelled.
+pub fn in_strips(
+    picture: Frame,
+    size: usize,
+    cancel: &Cancel,
+    mut convert: impl FnMut(u32, u32, &[u8]) -> Option<Vec<u8>>,
+) -> Option<Frame> {
+    let row = picture.width as usize * 4;
+    let strip = (size / row).max(1) * row;
+    let mut rgba = blank(picture.width, picture.height);
+    for (to, from) in Arc::get_mut(&mut rgba)?.chunks_mut(strip).zip(picture.rgba.chunks(strip)) {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        let converted = convert(picture.width, (from.len() / row) as u32, from);
+        let Some(converted) = converted.filter(|converted| converted.len() == to.len()) else { return Some(picture) };
+        to.copy_from_slice(&converted);
     }
+    Some(Frame { rgba, ..picture })
 }
 
 /// A file in memory that stops being readable once cancelled, and with it whatever is decoding it.
@@ -377,11 +392,8 @@ pub fn jxl_in_bands(bytes: &[u8], side: u32, band: u32, cancel: &Cancel) -> Opti
         }
     }
     drop(image);
-    let mut small = shrinker.finish()?;
-    // The inks were mixed without their profile, which says nothing about the result.
-    if profile.is_some() && !inks {
-        recolor(small.width, Arc::get_mut(&mut small.rgba)?, profile.as_deref(), None, cancel);
-    }
+    // Inks were mixed without their profile, which says nothing about the result.
+    let small = recolored(shrinker.finish()?, profile.as_deref().filter(|_| !inks), None, cancel)?;
     Some(Loaded::still(small, original))
 }
 

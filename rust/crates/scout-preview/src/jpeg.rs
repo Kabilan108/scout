@@ -1,7 +1,5 @@
 //! JPEGs, scaled down while they are read: a photo at an eighth of its size takes a fraction of the work.
 
-use std::sync::Arc;
-
 use image::metadata::Orientation;
 use scout_core::Cancel;
 use zune_core::bytestream::ZCursor;
@@ -10,7 +8,7 @@ use zune_core::options::{DecoderOptions, JpegScale};
 use zune_jpeg::{CancelCheck, JpegDecoder};
 
 use crate::images::{Loaded, MOST_SIDE, contained, result_bytes, upright, within_limits};
-use crate::raster::{ROWS, recolor};
+use crate::raster::{ROWS, recolored};
 use crate::shrink::Shrinker;
 
 /// Smallest first.
@@ -115,9 +113,6 @@ pub fn decode(bytes: &[u8], side: u32, cancel: &Cancel) -> Option<Loaded> {
         shrinker.push_opaque(row);
     }
     drop(rgb);
-    let mut small = shrinker.finish()?;
-    if profile.is_some() {
-        recolor(small.width, Arc::get_mut(&mut small.rgba)?, profile.as_deref(), None, cancel);
-    }
+    let small = recolored(shrinker.finish()?, profile.as_deref(), None, cancel)?;
     Some(Loaded::still(upright(small, orientation), Some(plan.original)))
 }
