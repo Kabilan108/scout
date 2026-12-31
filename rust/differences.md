@@ -41,7 +41,12 @@ Tony decides on the first section before the switch. The others are for referenc
 - Undoing the move of two names of one file works on a disk without creation times too. The Qt build leaves the second one alone
   there, since moving the first changes the only time it has to go by.
 - While a copy or a move runs, renames and new files also keep away from a copy that had to be called "name (2)".
-- A restore also keeps other tasks away from the item's info file in the trash.
+- A restore also keeps other tasks away from the item's info file in the trash, and trashing on another disk from the same name in
+  the home trash.
+- A folder is held open while something goes into it or into its trash, so a link that is swapped right then can't send that
+  elsewhere. Undo to another disk also notices a file that was replaced right before it was copied.
+- The check before a bulk rename waits 0.2 seconds at most for tasks that are starting, however many files there are. It says "in
+  use" at once if one of them is. The Qt build waits for each file.
 - A folder that can't be read to the end shows an error when it is listed. The Qt build shows the part it could read.
 - Saving several files, or choosing a folder, says so when the folder is gone.
 - A `state.json` that can't be read is left alone. The Qt build replaces it.
@@ -58,7 +63,9 @@ Tony decides on the first section before the switch. The others are for referenc
 - A symlink given with a trailing slash is copied as the symlink. A file that claims to be empty but isn't is copied whole.
 - Copying "/" is refused as copying a folder into itself.
 - Without support for renames that never replace, a rename that can't remove the old name takes the new one back.
-- Moves to another disk go in groups of up to 64 items or 3 seconds. Cancelling takes back the ones that aren't done.
+- Moves to another disk go in groups of up to 64 items or 3 seconds. A copy keeps its hidden name until it is on the disk.
+  Cancelling takes back the ones that aren't done, and so does a disk that can't write them: "not moved, because …". The Qt build
+  keeps such copies. One that was moved away meanwhile doesn't count as made.
   The cursor goes to the first in the order they were given. The Qt build counts what stayed on its disk first.
 - A path given as `a/.` or `a/b/..` describes `a`. Trashing and bulk renames refuse it, as in the Qt build.
 - Digits of two scripts side by side sort by script first.

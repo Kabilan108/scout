@@ -109,6 +109,7 @@ fn renames_see_through_symlinks_of_waiting_tasks() {
 /// Its task claims the name it is going to have, not the hidden one.
 #[test]
 fn an_unfinished_copy_is_busy_under_its_hidden_name() {
+    let _alone = hold_up_the_queue();
     let Some(s) = Setup::new() else { return };
     let (sub, seen) = (s.a().join("sub"), Arc::new(Mutex::new(Vec::new())));
     symlink(&sub, s.tree.path().join("link")).unwrap();
@@ -173,6 +174,7 @@ fn renames_wait_for_tasks_to_look_up_their_paths() {
 /// It has a name that its task didn't claim, and its original isn't gone yet.
 #[test]
 fn a_numbered_copy_is_busy_until_its_original_is_gone() {
+    let _alone = hold_up_the_queue();
     let Some(s) = Setup::new() else { return };
     let sub = s.a().join("sub");
     write(sub.join("Y"), "taken");
@@ -246,6 +248,7 @@ fn a_task_that_just_ended_blames_no_file() {
 /// well.
 #[test]
 fn renames_on_the_way_cannot_redirect_a_task() {
+    let _alone = hold_up_the_queue();
     for through_folder in [false, true] {
         let tree = tree();
         let path = |name: &str| tree.path().join(name);
@@ -263,10 +266,11 @@ fn renames_on_the_way_cannot_redirect_a_task() {
         }
         let asked = Arc::new(AtomicU64::new(0));
         let step = {
-            // Right before the second file goes in, as a user's rename could come.
-            let (second, renamed, asked) = (into.join("file10.txt"), renamed.clone(), Arc::clone(&asked));
+            // When the first file goes in, as a user's rename could come. The folder is open by then, so this can't send
+            // that one elsewhere, but the next.
+            let (first, renamed, asked) = (into.join("file2.txt"), renamed.clone(), Arc::clone(&asked));
             move |step: Step, to: &Path, _: &Cancel| {
-                if step != Step::Rename || to != second {
+                if step != Step::Rename || to != first {
                     return;
                 }
                 asked.fetch_add(1, Ordering::Relaxed);
