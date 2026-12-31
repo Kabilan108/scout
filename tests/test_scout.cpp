@@ -5193,9 +5193,10 @@ private slots:
         QCOMPARE(modeOf(into + QStringLiteral("/stays-tools")), mode_t(02755));
     }
 
-    // A list's group entry is meant for the original's group, and so is the one
-    // in a setgid folder's default list, for what is made there later. Where the
-    // group can't stay, only that entry is narrowed: named users keep their rights.
+    // A list's group entry is meant for the original's group, and a folder's
+    // default list's for the group of what is made there later, which in a copy
+    // made by someone else is another. Where the group can't stay, only that
+    // entry is narrowed: named users and groups keep their rights.
     void listsGiveACopysNewGroupNoMoreThanOthers() {
         const std::optional<gid_t> another = secondGroup();
         if (!another)
@@ -5203,23 +5204,28 @@ private slots:
         const QString base = makeTree(), src = base + QStringLiteral("/src"), beta = base + QStringLiteral("/beta");
         // The rights of the owner, of nobody, of the group, the most of these, and of others.
         const QByteArray groupWrites = accessList(65534, {6, 6, 6, 6, 0}), groupNarrowed = accessList(65534, {6, 6, 0, 6, 0});
-        const QByteArray masked = accessList(65534, {6, 4, 6, 4, 4});
         const QByteArray later = accessList(65534, {7, 5, 7, 7, 0}), laterNarrowed = accessList(65534, {7, 5, 0, 5, 0});
+        // The rights of the owner, of the group nogroup, of the group, the most of these, and of others.
+        auto withGroup = [](std::array<quint16, 5> r) {
+            return listOf({{0x01, r[0], kNoId}, {0x04, r[2], kNoId}, {0x08, r[1], 65534}, {0x10, r[3], kNoId}, {0x20, r[4], kNoId}});
+        };
         struct Item {
             QString name;
             mode_t mode;
             const char *list;
             QByteArray had, copied;
+            mode_t copiedMode;
             bool narrowed;
         };
         const QList<Item> items = {
-            {QStringLiteral("named.txt"), 0660, kAccessList, groupWrites, groupNarrowed, true},
-            {QStringLiteral("nothing.txt"), 0660, kAccessList, groupNarrowed, groupNarrowed, false},
-            // The mask takes from the group what others don't get.
-            {QStringLiteral("masked.txt"), 0644, kAccessList, masked, masked, false},
-            {QStringLiteral("team"), 02755, kDefaultList, later, laterNarrowed, true},
-            {QStringLiteral("bare"), 02755, kDefaultList, listWithoutMask({7, 7, 0}), listWithoutMask({7, 0, 0}), true},
-            {QStringLiteral("plain"), 0755, kDefaultList, later, later, false},
+            {QStringLiteral("named.txt"), 0660, kAccessList, groupWrites, groupNarrowed, 0660, true},
+            {QStringLiteral("grouped.txt"), 0660, kAccessList, withGroup({6, 4, 6, 6, 0}), withGroup({6, 4, 0, 4, 0}), 0640, true},
+            {QStringLiteral("nothing.txt"), 0660, kAccessList, groupNarrowed, groupNarrowed, 0660, false},
+            // The mask takes from the group what others don't get, until it is widened.
+            {QStringLiteral("masked.txt"), 0644, kAccessList, accessList(65534, {6, 4, 6, 4, 4}), accessList(65534, {6, 4, 4, 4, 4}), 0644, false},
+            {QStringLiteral("team"), 02755, kDefaultList, later, laterNarrowed, 0755, true},
+            {QStringLiteral("bare"), 02755, kDefaultList, listWithoutMask({7, 7, 0}), listWithoutMask({7, 0, 0}), 0755, true},
+            {QStringLiteral("plain"), 0755, kDefaultList, later, laterNarrowed, 0755, true},
         };
         QStringList sources;
         for (const Item &item : items) {
@@ -5248,18 +5254,9 @@ private slots:
             if (item.narrowed)
                 expected << line.arg(src + u'/' + item.name, groupName(*another), groupName(groupOf(copied)), refused);
             QCOMPARE(attribute(copied, item.list), std::optional(item.copied));
-            QCOMPARE(modeOf(copied), item.mode & ~mode_t(S_ISGID));
+            QCOMPARE(modeOf(copied), item.copiedMode);
         }
         QCOMPARE(copy->progress().errors, expected);
-        // Without a setgid bit, what this user makes there gets their own group,
-        // in the original as in the copy, so the list means the same in both.
-        const QString plain = src + QStringLiteral("/plain");
-        for (const QString &folder : {plain, beta + QStringLiteral("/plain")})
-            writeFile(folder + QStringLiteral("/made.txt"));
-        QCOMPARE(groupOf(beta + QStringLiteral("/plain/made.txt")), groupOf(plain + QStringLiteral("/made.txt")));
-        QCOMPARE(modeOf(beta + QStringLiteral("/plain/made.txt")), modeOf(plain + QStringLiteral("/made.txt")));
-        QCOMPARE(attribute(beta + QStringLiteral("/plain/made.txt"), kAccessList), attribute(plain + QStringLiteral("/made.txt"), kAccessList));
-        QVERIFY(QFile::remove(plain + QStringLiteral("/made.txt")));
 
         struct stat shm {}, root {};
         if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||

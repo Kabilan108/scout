@@ -98,18 +98,18 @@ struct Attribute {
 using Attributes = QList<Attribute>;
 
 constexpr char kAccessList[] = "system.posix_acl_access";
-constexpr char kDefaultList[] = "system.posix_acl_default";
 
 bool isAccessList(const QByteArray &name) { return name.startsWith("system.posix_acl_"); }
 
 // Gives the group's own entry in an access control list no more than others
-// get, where the group could do more, and then lowers the most that anyone but
-// the owner may do to what the remaining entries need. Named users and groups
-// keep their rights. `groupBits` gets the mode's group bits that go with the
-// list. False, and the list left as it is, for a list in a form this doesn't know.
-bool narrowGroupEntry(QByteArray *list, mode_t *groupBits) {
+// get, and then lowers the most that anyone but the owner may do to what the
+// remaining entries need. Named users and groups keep their rights.
+// `groupBits` gets the mode's group bits that go with the list, and `narrowed`
+// whether the group may now do less. False, and the list left as it is, for a
+// list in a form this doesn't know.
+bool narrowGroupEntry(QByteArray *list, mode_t *groupBits, bool *narrowed) {
     // A version, then for each entry what it is for, its rights and whose they are, in little endian.
-    enum : quint16 { NamedUser = 0x02, Group = 0x04, NamedGroup = 0x08, Mask = 0x10, Others = 0x20 };
+    enum : quint16 { Owner = 0x01, NamedUser = 0x02, Group = 0x04, NamedGroup = 0x08, Mask = 0x10, Others = 0x20 };
     constexpr qsizetype kHeader = 4, kEntry = 8;
     if (list->size() < kHeader || (list->size() - kHeader) % kEntry != 0 || qFromLittleEndian<quint32>(list->constData()) != 2)
         return false;
@@ -126,14 +126,16 @@ bool narrowGroupEntry(QByteArray *list, mode_t *groupBits) {
         case Others: others = i; break;
         case NamedUser:
         case NamedGroup: named |= rights(i); break;
-        default: break;
+        case Owner: break;
+        default: return false;
         }
     }
     if (group < 0 || others < 0)
         return false;
     const quint16 had = rights(group), allowed = rights(others), most = mask < 0 ? 07 : rights(mask);
-    // What the mask takes from the group anyway isn't narrowed.
-    if (had & most & ~allowed) {
+    *narrowed = (had & most & ~allowed) != 0;
+    // Also what the mask takes from the group for now, which a wider mask would give back.
+    if (had & ~allowed) {
         setRights(group, had & allowed);
         if (mask >= 0)
             setRights(mask, most & (named | (had & allowed)));
@@ -1029,16 +1031,15 @@ public:
         bool listed = false; // the mode's group bits go with the access list as set
         bool groupNarrowed = false;
         for (const Attribute &a : attributes) {
-            // In another group, its members get no more than everybody else. A list's
-            // group entry is for the original's group, and so is a default list's
-            // where the folder hands its group on to what is made in it. Named
-            // users and groups keep their rights.
+            // In another group, its members get no more than everybody else, also
+            // through a list, nor through a folder's default list in what is made
+            // there later. Named users and groups keep their rights.
             QByteArray value = a.value;
             mode_t groupBits = 0;
-            const bool understood = !groupKept && (a.name == kAccessList || (a.name == kDefaultList && (st.st_mode & S_ISGID))) &&
-                                    narrowGroupEntry(&value, &groupBits);
+            bool narrowed = false;
+            const bool understood = !groupKept && isAccessList(a.name) && narrowGroupEntry(&value, &groupBits, &narrowed);
             if (fsetxattr(fd, a.name.constData(), value.constData(), size_t(value.size()), 0) == 0) {
-                groupNarrowed = groupNarrowed || value != a.value;
+                groupNarrowed = groupNarrowed || narrowed;
                 if (understood && a.name == kAccessList) {
                     listed = true;
                     mode = (mode & ~mode_t(S_IRWXG)) | groupBits;
