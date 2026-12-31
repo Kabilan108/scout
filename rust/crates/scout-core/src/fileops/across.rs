@@ -75,7 +75,10 @@ impl Run<'_> {
     pub fn move_across(&self, next: Move) {
         let bytes = measure(self, &next.from);
         // Measuring a large folder takes a while, and so would copying what has taken its place.
-        if !Stat::at(&next.from.folder, &next.from.name).is_ok_and(|now| self.is_as_recorded(&now)) {
+        // For any other task, a source that is gone is only that, which copying it will report.
+        if self.recorded.get().is_some()
+            && !Stat::at(&next.from.folder, &next.from.name).is_ok_and(|now| self.is_as_recorded(&now))
+        {
             self.error(&next.source, LEFT_ALONE);
             return remove_empty(&next.parents);
         }

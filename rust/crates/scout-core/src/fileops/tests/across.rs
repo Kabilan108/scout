@@ -1114,3 +1114,17 @@ fn lost_metadata_is_said_before_a_change() {
     ];
     assert_eq!(p.errors, expected);
 }
+
+/// Nothing is said about a change, as nobody looked at it before.
+#[test]
+fn a_missing_source_is_called_that_across_disks() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let gone = tree.path().join("gone");
+    let to = other.path().join("new/gone");
+    for job in [move_to(std::slice::from_ref(&gone), other.path().to_owned()), Job::Restore { moves: vec![(gone.clone(), to)] }] {
+        let p = run(job);
+        assert_eq!(p.errors, [format!("{}: No such file or directory", gone.display())]);
+        assert_eq!(names(other.path()), [""; 0]);
+    }
+}
