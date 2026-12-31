@@ -92,6 +92,7 @@ QStringList childNames(const QByteArray &dir, QString *error) {
 struct Attribute {
     QByteArray name;
     QByteArray value;
+    bool operator==(const Attribute &) const = default;
 };
 using Attributes = QList<Attribute>;
 
@@ -879,12 +880,17 @@ class Worker {
     // What a source entry looked like when it was copied. Keyed by path, so
     // hard links are judged name by name, and carrying the birth time, since
     // a deleted and recreated entry can get the same inode number at once.
+    // The mode, owner and attributes are those the copy got.
     struct Snapshot {
         quint64 dev;
         quint64 ino;
         qint64 born;
         qint64 mtimeNs;
         qint64 size;
+        mode_t mode;
+        uid_t uid;
+        gid_t gid;
+        Attributes attributes;
     };
     using Copied = QHash<QString, Snapshot>;
 
@@ -983,14 +989,14 @@ public:
         return dest;
     }
 
-    bool copyFile(const QString &src, const QString &dst, const struct stat &st) {
+    // `attributes` gets those the copy was given.
+    bool copyFile(const QString &src, const QString &dst, const struct stat &st, Attributes &attributes) {
         const QByteArray s = QFile::encodeName(src), d = QFile::encodeName(dst);
         const int in = open(s.constData(), O_RDONLY | O_CLOEXEC);
         if (in < 0) {
             error(src, errnoString());
             return false;
         }
-        Attributes attributes;
         if (const int err = readAttributes(in, &attributes)) {
             attributesError(src, err);
             close(in);
@@ -1087,7 +1093,7 @@ public:
                 return false;
             }
             noteCreated(dst);
-            noteCopied(src, st);
+            noteCopied(src, st, {});
             return true;
         }
         if (S_ISDIR(st.st_mode)) {
@@ -1130,13 +1136,14 @@ public:
             const struct timespec times[2] = {st.st_atim, st.st_mtim};
             futimens(made, times);
             close(made);
-            noteCopied(src, st);
+            noteCopied(src, st, attributes);
             return true;
         }
         if (S_ISREG(st.st_mode)) {
-            if (!copyFile(src, dst, st))
+            Attributes attributes;
+            if (!copyFile(src, dst, st, attributes))
                 return false;
-            noteCopied(src, st);
+            noteCopied(src, st, attributes);
             return true;
         }
         error(src, QStringLiteral("unsupported file type"));
@@ -1186,6 +1193,8 @@ public:
             // Removing the original would lose for good what the copy couldn't keep.
             if (kept.isEmpty() && !move.lost.isEmpty())
                 kept = QStringLiteral("the copy lacks some of its metadata");
+            if (kept.isEmpty() && changedSinceCopied(move.copied, move.src))
+                kept = QStringLiteral("it changed during the move");
             if (!kept.isEmpty()) {
                 error(move.src, QStringLiteral("copied, but the original was kept: %1").arg(kept));
                 m_update([&](Task::Progress &p) {
@@ -1380,19 +1389,55 @@ private:
         return qint64(t.tv_sec) * 1000000000 + t.tv_nsec;
     }
 
-    void noteCopied(const QString &path, const struct stat &st) {
+    void noteCopied(const QString &path, const struct stat &st, const Attributes &attributes) {
         m_copied.insert(QDir::cleanPath(path), {quint64(st.st_dev), quint64(st.st_ino),
                                                 bornNs(AT_FDCWD, QFile::encodeName(path).constData()), mtimeNs(st),
-                                                qint64(st.st_size)});
+                                                qint64(st.st_size), st.st_mode, st.st_uid, st.st_gid, attributes});
     }
 
-    // Folders change mtime as entries come and go; their contents are checked one by one instead.
+    // Folders change mtime as entries come and go; their contents are checked
+    // one by one instead. A change of mode, owner or attributes leaves an entry
+    // that the copy doesn't match.
     static bool wasCopied(const Copied &copied, const QString &path, int parentFd, const QByteArray &name, const struct stat &st) {
         const auto it = copied.constFind(QDir::cleanPath(path));
         if (it == copied.constEnd() || it->dev != quint64(st.st_dev) || it->ino != quint64(st.st_ino) ||
             it->born < 0 || it->born != bornNs(parentFd, name.constData()))
             return false;
-        return S_ISDIR(st.st_mode) || (it->mtimeNs == mtimeNs(st) && it->size == qint64(st.st_size));
+        if (it->mode != st.st_mode || it->uid != st.st_uid || it->gid != st.st_gid)
+            return false;
+        if (!S_ISDIR(st.st_mode) && (it->mtimeNs != mtimeNs(st) || it->size != qint64(st.st_size)))
+            return false;
+        // Symlinks have no attributes of their own to copy.
+        return S_ISLNK(st.st_mode) || attributesOf(parentFd, name, st) == it->attributes;
+    }
+
+    // The attributes readAttributes() finds on the entry `st` describes; none if it can't be read.
+    static std::optional<Attributes> attributesOf(int parentFd, const QByteArray &name, const struct stat &st) {
+        const int fd = openat(parentFd, name.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0)
+            return std::nullopt;
+        struct stat opened {};
+        Attributes attributes;
+        const bool same = fstat(fd, &opened) == 0 && opened.st_dev == st.st_dev && opened.st_ino == st.st_ino;
+        const int err = same ? readAttributes(fd, &attributes) : EAGAIN;
+        close(fd);
+        if (err != 0)
+            return std::nullopt;
+        return attributes;
+    }
+
+    // True if `path` itself is there but isn't what the copy took. What is in a
+    // folder is checked as it is removed.
+    static bool changedSinceCopied(const Copied &copied, const QString &path) {
+        const int parentFd = open(QFile::encodeName(parentOf(path)).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (parentFd < 0)
+            return false;
+        const QByteArray name = QFile::encodeName(baseName(path));
+        struct stat st {};
+        const bool changed = fstatat(parentFd, name.constData(), &st, AT_SYMLINK_NOFOLLOW) == 0 &&
+                             !wasCopied(copied, path, parentFd, name, st);
+        close(parentFd);
+        return changed;
     }
 
     Copied m_copied;

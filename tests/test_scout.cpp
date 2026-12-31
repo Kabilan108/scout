@@ -4478,6 +4478,84 @@ private slots:
         QVERIFY(QFile::exists(from + QStringLiteral("/pkg/other.txt")));
     }
 
+    // Another program changes some originals' modes, groups or attributes after
+    // they were copied. The copies lack those changes, so the originals stay.
+    void crossDeviceMoveKeepsOriginalsChangedAfterTheCopy() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString from = makeTree() + QStringLiteral("/from"), into = other.path();
+        auto at = [&from](const char *name) { return from + QLatin1String(name); };
+        for (const char *name : {"/chmodded.txt", "/tagged.txt", "/listed.txt", "/plain.txt", "/pkg/inner.txt", "/pkg/other.txt"}) {
+            writeFile(at(name));
+            QCOMPARE(chmod(QFile::encodeName(at(name)).constData(), 0640), 0);
+        }
+        QStringList sources = {at("/chmodded.txt"), at("/tagged.txt"), at("/listed.txt"), at("/plain.txt"), at("/pkg")};
+        gid_t groups[256];
+        const int count = getgroups(256, groups);
+        const auto another = std::find_if(groups, groups + std::max(count, 0), [](gid_t g) { return g != getegid(); });
+        const bool regroup = another != groups + std::max(count, 0);
+        if (regroup) {
+            writeFile(at("/regrouped.txt"));
+            sources << at("/regrouped.txt");
+        }
+        std::atomic_int syncs = 0, chmodError = -1, tagError = -1, listError = -1, innerError = -1, groupError = -1;
+        const auto reset = qScopeGuard([] { syncHook = {}; });
+        // Runs once everything is copied and before any original is removed.
+        syncHook = [&] {
+            ++syncs;
+            chmodError = chmod(QFile::encodeName(at("/chmodded.txt")).constData(), 0600) == 0 ? 0 : errno;
+            tagError = setAttribute(at("/tagged.txt"), "user.scout.test", "late");
+            // The mode stays 0640: the list's most for the group is its read right.
+            listError = setAttribute(at("/listed.txt"), kAccessList, accessList(getuid(), {6, 4, 0, 4, 0}));
+            innerError = chmod(QFile::encodeName(at("/pkg/inner.txt")).constData(), 0600) == 0 ? 0 : errno;
+            if (regroup)
+                groupError = chown(QFile::encodeName(at("/regrouped.txt")).constData(), uid_t(-1), *another) == 0 ? 0 : errno;
+            return 0;
+        };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, sources, into);
+        QTRY_COMPARE(finished.size(), 1);
+        syncHook = {};
+        QCOMPARE(syncs.load(), 1);
+        QCOMPARE(chmodError.load(), 0);
+        QCOMPARE(innerError.load(), 0);
+        const QString kept = QStringLiteral("%1: copied, but the original was kept: it changed during the move");
+        QStringList expected = {kept.arg(at("/chmodded.txt"))};
+        if (tagError == 0)
+            expected << kept.arg(at("/tagged.txt"));
+        if (listError == 0)
+            expected << kept.arg(at("/listed.txt"));
+        expected << QStringLiteral("%1: changed during the move, so it was left in place").arg(at("/pkg/inner.txt"))
+                 << QStringLiteral("%1: copied, but the original could not be fully removed").arg(at("/pkg"));
+        if (regroup && groupError == 0)
+            expected << kept.arg(at("/regrouped.txt"));
+        QCOMPARE(move->progress().errors, expected);
+        QCOMPARE(move->progress().state, Task::Failed);
+        // Changed originals stay as they are now, next to their copies.
+        QCOMPARE(modeOf(at("/chmodded.txt")), mode_t(0600));
+        QCOMPARE(modeOf(into + QStringLiteral("/chmodded.txt")), mode_t(0640));
+        QCOMPARE(modeOf(at("/pkg/inner.txt")), mode_t(0600));
+        QVERIFY(QFile::exists(into + QStringLiteral("/pkg/inner.txt")));
+        if (tagError == 0)
+            QCOMPARE(attribute(at("/tagged.txt"), "user.scout.test"), std::optional<QByteArray>("late"));
+        if (listError == 0)
+            QCOMPARE(attribute(at("/listed.txt"), kAccessList), std::optional<QByteArray>(accessList(getuid(), {6, 4, 0, 4, 0})));
+        for (const char *name : {"/chmodded.txt", "/tagged.txt", "/listed.txt", "/plain.txt", "/pkg/other.txt"})
+            QVERIFY2(QFile::exists(into + QLatin1String(name)), name);
+        // Unchanged ones go, as in any move.
+        QVERIFY(!QFileInfo::exists(at("/plain.txt")));
+        QVERIFY(!QFileInfo::exists(at("/pkg/other.txt")));
+        if (tagError != 0 || listError != 0 || !regroup || groupError != 0)
+            QSKIP(qPrintable(QStringLiteral("modes checked; extended attributes: %1, access lists: %2, groups: %3")
+                                 .arg(QString::fromLocal8Bit(strerror(tagError)), QString::fromLocal8Bit(strerror(listError)),
+                                      regroup ? QString::fromLocal8Bit(strerror(groupError)) : QStringLiteral("no second group"))));
+    }
+
     void crossDeviceMoveKeepsSetuidOnlyWhereTheOwnerStays() {
         struct stat shm {}, root {};
         if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
