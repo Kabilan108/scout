@@ -1394,6 +1394,11 @@ void Task::run(bool othersRan) {
         update([&](Progress &p) { p.current = src; });
         const QByteArray s = QFile::encodeName(src);
 
+        if (!m_expected.isEmpty() && fileStamp(src) != m_expected.value(index)) {
+            worker.error(src, QStringLiteral("changed since, so it was left alone"));
+            update([](Progress &p) { ++p.doneItems; });
+            continue;
+        }
         if (othersRan && m_kind != Link && fileStamp(src) != m_stamps.value(index)) {
             worker.error(src, QStringLiteral("changed while waiting for another task, so nothing was done with it"));
             update([](Progress &p) { ++p.doneItems; });
@@ -1526,11 +1531,14 @@ TaskManager::~TaskManager() {
             t->setParent(nullptr);
 }
 
-Task *TaskManager::start(Task::Kind kind, const QStringList &sources, const QString &targetDir) {
-    return launch(new Task(kind, sources, targetDir, this));
+Task *TaskManager::start(Task::Kind kind, const QStringList &sources, const QString &targetDir,
+                         const QList<FileStamp> &expected) {
+    auto *task = new Task(kind, sources, targetDir, this);
+    task->setExpected(expected);
+    return launch(task);
 }
 
-Task *TaskManager::startRestore(const QList<QPair<QString, QString>> &moves) {
+Task *TaskManager::startRestore(const QList<QPair<QString, QString>> &moves, const QList<FileStamp> &expected) {
     QStringList from, to;
     for (const auto &[a, b] : moves) {
         from << a;
@@ -1538,6 +1546,7 @@ Task *TaskManager::startRestore(const QList<QPair<QString, QString>> &moves) {
     }
     auto *task = new Task(Task::Restore, from, {}, this);
     task->setDestinations(to);
+    task->setExpected(expected);
     return launch(task);
 }
 

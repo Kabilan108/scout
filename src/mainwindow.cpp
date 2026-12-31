@@ -2893,7 +2893,7 @@ void MainWindow::undo() {
     }
     switch (step.kind) {
     case UndoStep::Moves:
-        m_undoTasks.insert(m_tasks.startRestore(back));
+        m_undoTasks.insert(m_tasks.startRestore(back, ids));
         message(QStringLiteral("undoing %1…").arg(step.description));
         break;
     case UndoStep::Renames:
@@ -2901,7 +2901,7 @@ void MainWindow::undo() {
             message(QStringLiteral("undid %1").arg(step.description), StatusBar::Level::Success);
         break;
     case UndoStep::Restored:
-        m_undoTasks.insert(m_tasks.start(Task::Trash, current));
+        m_undoTasks.insert(m_tasks.start(Task::Trash, current, {}, ids));
         message(QStringLiteral("undoing %1 (moving to the trash)…").arg(step.description));
         break;
     }

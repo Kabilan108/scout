@@ -2798,6 +2798,104 @@ private slots:
         QVERIFY(QFile::exists(base + QStringLiteral("/two.txt")));
     }
 
+    // Another program replaces the second file while undo moves the first back.
+    void undoOfAMoveLeavesWhatIsReplacedMeanwhileAlone() {
+        struct stat shm {}, root {};
+        const bool otherDisk = stat("/dev/shm", &shm) == 0 && stat(QFile::encodeName(m_root.path()).constData(), &root) == 0 &&
+                               shm.st_dev != root.st_dev && access("/dev/shm", W_OK) == 0;
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        for (const bool acrossDisks : {false, true}) {
+            if (acrossDisks && (!otherDisk || !other.isValid()))
+                QSKIP("checked on one disk; across disks needs /dev/shm on a separate, writable filesystem");
+            const QString base = makeTree(), beta = base + QStringLiteral("/beta");
+            const QString from = acrossDisks ? other.path() : base, theirs = base + QStringLiteral("/theirs.txt");
+            writeFile(from + QStringLiteral("/first.txt"), "first\n");
+            writeFile(from + QStringLiteral("/second.txt"), "second\n");
+            writeFile(theirs, "theirs\n");
+            MainWindow w(base, false);
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
+            w.tasks()->start(Task::Move, {from + QStringLiteral("/first.txt"), from + QStringLiteral("/second.txt")}, beta);
+            QTRY_COMPARE(w.undoDepth(), 1);
+            const QByteArray firstBack = QFile::encodeName(from + QStringLiteral("/first.txt"));
+            const QByteArray swapFrom = QFile::encodeName(theirs), swapTo = QFile::encodeName(beta + QStringLiteral("/second.txt"));
+            std::atomic_bool swapped = false;
+            const auto reset = qScopeGuard([] { renameHook = {}; });
+            renameHook = [&](const char *to) {
+                if (firstBack == to && !swapped.exchange(true))
+                    syscall(SYS_renameat2, AT_FDCWD, swapFrom.constData(), AT_FDCWD, swapTo.constData(), 0);
+            };
+            w.runCommandLine(QStringLiteral("undo"));
+            QTRY_COMPARE(finished.size(), 2);
+            renameHook = {};
+            QVERIFY(swapped);
+            const Task *undo = finished.last().first().value<Task *>();
+            QCOMPARE(undo->progress().errors, QStringList{beta + QStringLiteral("/second.txt: changed since, so it was left alone")});
+            QCOMPARE(undo->progress().state, Task::Failed);
+            QCOMPARE(readBytes(from + QStringLiteral("/first.txt")), QByteArray("first\n"));
+            QVERIFY(!QFileInfo::exists(beta + QStringLiteral("/first.txt")));
+            QCOMPARE(readBytes(beta + QStringLiteral("/second.txt")), QByteArray("theirs\n"));
+            QVERIFY(!QFileInfo::exists(from + QStringLiteral("/second.txt")));
+            if (!acrossDisks)
+                continue;
+
+            // Replaced while it is being copied back, it stays where it is.
+            writeFile(from + QStringLiteral("/third.txt"), "third\n");
+            writeFile(theirs, "theirs\n");
+            w.tasks()->start(Task::Move, {from + QStringLiteral("/third.txt")}, beta);
+            QTRY_COMPARE(finished.size(), 3);
+            QTRY_COMPARE(w.undoDepth(), 1);
+            const auto open = qScopeGuard([] { copyGate.closed = false; });
+            copyGate.closed = true;
+            w.runCommandLine(QStringLiteral("undo"));
+            QTRY_COMPARE(copyGate.waiting.load(), 1);
+            QCOMPARE(rename(QFile::encodeName(theirs).constData(), QFile::encodeName(beta + QStringLiteral("/third.txt")).constData()), 0);
+            copyGate.closed = false;
+            QTRY_COMPARE(finished.size(), 4);
+            const Task *across = finished.last().first().value<Task *>();
+            QVERIFY2(across->progress().errors.value(0).startsWith(beta + QStringLiteral("/third.txt: ")),
+                     qPrintable(across->progress().errors.join(u';')));
+            QCOMPARE(across->progress().state, Task::Failed);
+            QCOMPARE(readBytes(beta + QStringLiteral("/third.txt")), QByteArray("theirs\n"));
+            QCOMPARE(readBytes(from + QStringLiteral("/third.txt")), QByteArray("third\n"));
+        }
+    }
+
+    // Another program replaces the second copy while undo trashes the first.
+    void undoOfACopyLeavesWhatIsReplacedMeanwhileAlone() {
+        const QString base = makeTree(), beta = base + QStringLiteral("/beta"), theirs = base + QStringLiteral("/theirs.txt");
+        writeFile(base + QStringLiteral("/copied-first.txt"), "first\n");
+        writeFile(base + QStringLiteral("/copied-second.txt"), "second\n");
+        writeFile(theirs, "theirs\n");
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
+        w.tasks()->start(Task::Copy, {base + QStringLiteral("/copied-first.txt"), base + QStringLiteral("/copied-second.txt")}, beta);
+        QTRY_COMPARE(w.undoDepth(), 1);
+        const QByteArray trashedName = "/files/copied-first.txt";
+        const QByteArray swapFrom = QFile::encodeName(theirs), swapTo = QFile::encodeName(beta + QStringLiteral("/copied-second.txt"));
+        std::atomic_bool swapped = false;
+        const auto reset = qScopeGuard([] { renameHook = {}; });
+        renameHook = [&](const char *to) {
+            if (QByteArray(to).endsWith(trashedName) && !swapped.exchange(true))
+                syscall(SYS_renameat2, AT_FDCWD, swapFrom.constData(), AT_FDCWD, swapTo.constData(), 0);
+        };
+        w.runCommandLine(QStringLiteral("undo"));
+        QTRY_COMPARE(finished.size(), 2);
+        renameHook = {};
+        QVERIFY(swapped);
+        const Task *undo = finished.last().first().value<Task *>();
+        QCOMPARE(undo->kind(), Task::Trash);
+        QCOMPARE(undo->progress().errors, QStringList{beta + QStringLiteral("/copied-second.txt: changed since, so it was left alone")});
+        QCOMPARE(undo->progress().state, Task::Failed);
+        QCOMPARE(undo->progress().moved.size(), 1);
+        QVERIFY(!QFileInfo::exists(beta + QStringLiteral("/copied-first.txt")));
+        QCOMPARE(readBytes(beta + QStringLiteral("/copied-second.txt")), QByteArray("theirs\n"));
+        QCOMPARE(readBytes(base + QStringLiteral("/copied-second.txt")), QByteArray("second\n"));
+    }
+
     void bulkRenameKeepsCarriageReturnNames() {
         const QString base = makeTree();
         writeFile(base + QStringLiteral("/odd\r"), "odd");
