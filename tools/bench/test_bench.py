@@ -3,6 +3,7 @@
 
 import os
 import statistics
+import subprocess
 import time
 import unittest
 
@@ -161,6 +162,17 @@ class Runner(unittest.TestCase):
         count = probe.Instructions(os.getpid())
         sum(range(1_000_000))
         self.assertGreater(count.stop()["instructions"], 1_000_000)
+
+    def test_a_process_that_never_runs_has_no_instructions(self) -> None:
+        if not probe.can_count():
+            self.skipTest("perf can't count here")
+        with subprocess.Popen(["sleep", "5"]) as sleeper:
+            time.sleep(0.2)
+            window = probe.Window(sleeper.pid, os.getpid(), instructions=True)
+            time.sleep(0.2)
+            counted = window.stop()
+            sleeper.kill()
+        self.assertEqual((counted["cpu_ns"], counted["instructions"]), (0, 0))
 
     def test_names_sort_by_row(self) -> None:
         names = [material.item(row) for row in range(1200)]

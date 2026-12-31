@@ -175,7 +175,7 @@ def run_part(name: str, options: dict[str, Any], binaries: list[Binary], files: 
             reason = ""
             try:
                 part.run(parts.Turn(stage, binary, files, emit, pauses, options))
-            except (Invalid, OSError, RuntimeError, subprocess.SubprocessError) as error:
+            except Exception as error:  # Whatever it is, the other programs still get their turns.
                 reason = f"{type(error).__name__}: {error}"
                 if (picture := stage.out / "failure.png").exists():
                     picture.rename(raw.with_name(f"invalid-{name}-{binary.label}-{repeat}.png"))

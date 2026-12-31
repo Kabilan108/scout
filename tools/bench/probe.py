@@ -92,6 +92,9 @@ class Instructions:
         fields = next(line for line in self.perf.communicate()[1].splitlines() if "instructions" in line).split(";")
         os.close(self.orders)
         os.close(self.answers)
+        # What perf says of a process that never ran.
+        if fields[0] == "<not counted>":
+            return {"instructions": 0, "instructions_counted_percent": 0}
         # Below 100% another program shared the counter, and perf scaled its count up.
         return {"instructions": int(fields[0]), "instructions_counted_percent": float(fields[4])}
 
@@ -168,6 +171,9 @@ class Window:
             row = {key: now[key] - old[key] for key in ("voluntary", "involuntary", "cpu_ns", "waiting_ns")}
             rows.append({"tid": int(tid), "name": now["name"], "ended": tid not in alive, **row})
         spent = cpu - self.cpu
+        if spent and not instructions.get("instructions"):
+            # It ran, so none counted means that the count failed.
+            instructions = {}
         return instructions | {
             "wall_ns": ended - self.began,
             "cpu_ns": spent,
