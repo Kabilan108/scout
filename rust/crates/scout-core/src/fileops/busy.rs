@@ -44,11 +44,11 @@ pub fn busy_rename(renames: &[(PathBuf, PathBuf)]) -> Option<(&Path, Busy)> {
     first_busy(renames, are_busy, is_in_use)
 }
 
-pub(super) fn first_busy<'a>(
-    renames: &'a [(PathBuf, PathBuf)],
+pub(super) fn first_busy(
+    renames: &[(PathBuf, PathBuf)],
     mut are_busy: impl FnMut(&[&Path]) -> Option<Busy>,
     is_in_use: impl Fn(&[&Path]) -> bool,
-) -> Option<(&'a Path, Busy)> {
+) -> Option<(&Path, Busy)> {
     let (first, _) = renames.first()?;
     let paths: Vec<&Path> = renames.iter().flat_map(|(from, to)| [from.as_path(), to]).collect();
     loop {

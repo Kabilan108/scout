@@ -229,10 +229,10 @@ fn every_link_on_the_way_is_busy() {
 #[test]
 fn a_task_that_just_ended_blames_no_file() {
     let renames = ["a", "b"].map(|name| (PathBuf::from("/").join(name), PathBuf::from("/new").join(name)));
-    let answers = |all: &[Option<Busy>]| {
-        let mut all = all.to_vec().into_iter();
-        move |_: &[&Path]| all.next().unwrap()
-    };
+    fn answers(all: &[Option<Busy>]) -> impl FnMut(&[&Path]) -> Option<Busy> {
+        let mut all = all.iter().copied();
+        move |_| all.next().unwrap()
+    }
     let (in_use, starting) = (Some(Busy::InUse), Some(Busy::Starting));
     assert_eq!(first_busy(&renames, answers(&[in_use, None]), |_| false), None);
     assert_eq!(first_busy(&renames, answers(&[in_use, starting]), |_| false), Some((Path::new("/a"), Busy::Starting)));
