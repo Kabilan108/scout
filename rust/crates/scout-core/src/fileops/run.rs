@@ -183,6 +183,9 @@ impl Run<'_> {
         if is_same_or_inside(into, source) {
             return self.error(source, INSIDE_ITSELF);
         }
+        if !self.is_folder(source, into) {
+            return;
+        }
         let Some(from) = self.reported(source, Place::find(source)) else { return };
         let Some(staged) = stage(self, &from, into, &from.name, false) else { return };
         if let Some(to) = staged.place(self, &from, into, None) {
@@ -199,7 +202,7 @@ impl Run<'_> {
         if is_same_or_inside(into, source) {
             return self.error(source, INSIDE_ITSELF);
         }
-        if source.parent() == Some(into) {
+        if source.parent() == Some(into) || !self.is_folder(source, into) {
             return;
         }
         let Some(from) = self.reported(source, Place::find(source)) else { return };
@@ -219,7 +222,19 @@ impl Run<'_> {
         });
     }
 
+    /// Says so if there is no such folder, or `source` would seem to be what is missing.
+    fn is_folder(&self, source: &Path, into: &Path) -> bool {
+        let there = into.is_dir();
+        if !there {
+            self.error(source, &format!("no such folder: {}", into.components().collect::<PathBuf>().display()));
+        }
+        there
+    }
+
     fn link(&self, source: &Path, into: &Path) {
+        if !self.is_folder(source, into) {
+            return;
+        }
         let Some(name) = source.file_name() else { return self.os_error(source, Errno::INVAL) };
         let mut problem = Errno::EXIST;
         // Each try can lose the name to another program.

@@ -82,6 +82,13 @@ to order, since folders list their entries in none. The random digits in
 `.scout-partial-…` and `.scout-rename-…` are ignored. Files left under such names
 are matched by what they hold.
 
+Two differences that `../../rust/differences.md` lists are accepted, each by an
+exact rule. A move lists what it moved in the order of its sources in the Rust
+version, while Qt lists what stayed on its disk first (`grouped` in
+`src/fileops.rs`). And `qtfileops` removes the empty folders that Qt made for
+something it then couldn't restore, or later operations would start from different
+files. Anything else counts as a difference.
+
 An operation with `cancel_at_bytes` has to end as `cancelled` in both. If one
 finished first, the whole list is tried again, and after three tries it counts as
 broken: nothing was compared.

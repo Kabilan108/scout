@@ -534,20 +534,50 @@ fn links_point_at_the_source() {
     assert_eq!(fs::read_link(base.join("beta/notes (2).md")).unwrap(), base.join("notes.md"));
     let nameless = run(Job::Link { sources: vec!["/".into()], into: base.join("beta") });
     assert_eq!((nameless.created, nameless.errors), (vec![], vec!["/: Invalid argument".to_owned()]));
-    let failed = run(Job::Link { sources: vec![base.join("notes.md")], into: base.join("missing") });
-    assert_eq!(failed.errors, [format!("{}: No such file or directory", base.join("notes.md").display())]);
+}
+
+/// The sources are there. It is the folder that isn't.
+#[test]
+fn a_missing_destination_is_named() {
+    let tree = tree();
+    let base = tree.path();
+    let before = names(base);
+    symlink("nowhere", base.join("dangling")).unwrap();
+    for into in ["missing", "missing/", "notes.md", "dangling"].map(|name| base.join(name)) {
+        let sources = vec![base.join("file2.txt"), base.join("gone")];
+        let shown = into.components().collect::<PathBuf>();
+        let expected = sources.iter().map(|source| format!("{}: no such folder: {}", source.display(), shown.display()));
+        let expected: Vec<_> = expected.collect();
+        for job in [copy(&sources, into.clone()), move_to(&sources, into.clone()), Job::Link { sources: sources.clone(), into }] {
+            let p = run(job);
+            assert_eq!((p.errors, p.created), (expected.clone(), vec![]));
+        }
+    }
+    fs::remove_file(base.join("dangling")).unwrap();
+    assert_eq!(names(base), before);
 }
 
 /// The hidden name a copy has until it is done would mean nothing to anybody.
 #[test]
 fn errors_name_files_as_the_user_knows_them() {
     let root = tempfile::tempdir().unwrap();
-    let (source, gone) = (root.path().join("a.txt"), root.path().join("gone"));
+    let (source, target) = (root.path().join("a.txt"), root.path().join("target"));
     fs::write(&source, "a").unwrap();
     symlink("a.txt", root.path().join("link")).unwrap();
     for name in ["a.txt", "link"] {
-        let failed = run(Job::Copy { sources: vec![root.path().join(name)], into: gone.clone() });
-        assert_eq!(failed.errors, [format!("{}: No such file or directory", gone.join(name).display())]);
+        fs::create_dir(&target).unwrap();
+        // It goes away when the copy is about to be made.
+        let step = {
+            let target = target.clone();
+            move |step: Step, _: &Path, _: &Cancel| {
+                if step == Step::Copy {
+                    fs::remove_dir(&target).unwrap();
+                }
+            }
+        };
+        let error = "No such file or directory";
+        let failed = run_with(Job::Copy { sources: vec![root.path().join(name)], into: target.clone() }, step);
+        assert_eq!(failed.errors, [format!("{}: {error}", target.join(name).display())]);
     }
     let staged = |name: &str| staging::final_path(Path::new(name)).display().to_string();
     assert_eq!(staged("/x/.a.tar.gz.scout-partial-0123abcd/in/b"), "/x/a.tar.gz/in/b");

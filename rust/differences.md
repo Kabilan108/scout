@@ -42,14 +42,15 @@ Tony decides on the first section before the switch. The others are for referenc
 - Names that aren't UTF-8 work in every file operation, in tabs, dialogs and "Show in folder". The Qt build can't find such files.
   A bulk rename refuses to write such names.
 - Very deep trees, and names of up to 255 bytes, can be copied and deleted.
-- Failed copies and restores leave nothing behind: no hidden copy, no empty folders.
+- Failed copies and restores leave nothing behind: no hidden copy, no empty folders. The Qt build leaves the folders it made for
+  something it then couldn't restore.
 - Errors name the file as it will be called, not the hidden name it has while it is copied.
-- When the target folder is gone, the error says "No such file or directory" where the Qt build says "no such folder".
 - Creating something where a dangling symlink is says "already exists".
 - A symlink given with a trailing slash is copied as the symlink. A file that claims to be empty but isn't is copied whole.
 - Copying "/" is refused as copying a folder into itself.
 - Without support for renames that never replace, a rename that can't remove the old name takes the new one back.
 - Moves to another disk go in groups of up to 64 items or 3 seconds. Cancelling takes back the ones that aren't done.
+  The cursor goes to the first in the order they were given. The Qt build counts what stayed on its disk first.
 - A path given as `a/.` or `a/b/..` describes `a`. Trashing and bulk renames refuse it, as in the Qt build.
 - Digits of two scripts side by side sort by script first.
 - A folder on screen that is renamed, replaced, or reached through a changed symlink is noticed.

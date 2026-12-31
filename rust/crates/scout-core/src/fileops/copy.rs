@@ -314,6 +314,16 @@ impl Copier<'_> {
     }
 
     fn copy_folder(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Result<(OwnedFd, Stat, Attributes), ()> {
+        // Before anything is made for it, which it may not need.
+        self.run.step(Step::Open, path);
+        let opened = sys::open_folder(parent, name).and_then(|folder| Ok((Stat::of(&folder)?, folder)));
+        let (stat, source) = opened.map_err(|e| self.error(path, e))?;
+        if self.is_own(&stat) {
+            self.run.error(path, INSIDE_ITSELF);
+            return Err(());
+        }
+        let attributes = Attributes::read(&source).map_err(|e| self.attributes_error(path, e))?;
+
         // Nobody else gets in before the access list is there, and the owner's rights let entries be added.
         let (folder, copy) = self.target(name);
         mkdirat(folder, copy, Mode::RWXU).map_err(self.target_error(path))?;
@@ -324,15 +334,6 @@ impl Copier<'_> {
         self.claim(made_stat);
         let made = made.map_err(self.target_error(path))?;
         self.protect(&made).map_err(self.target_error(path))?;
-
-        self.run.step(Step::Open, path);
-        let opened = sys::open_folder(parent, name).and_then(|folder| Ok((Stat::of(&folder)?, folder)));
-        let (stat, source) = opened.map_err(|e| self.error(path, e))?;
-        if self.is_own(&stat) {
-            self.run.error(path, INSIDE_ITSELF);
-            return Err(());
-        }
-        let attributes = Attributes::read(&source).map_err(|e| self.attributes_error(path, e))?;
         self.made.push(made, made_stat);
         Ok((source, stat, attributes))
     }
