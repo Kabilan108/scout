@@ -141,7 +141,7 @@ class Sums(unittest.TestCase):
             "held_ns": 2e9,
             "hold": window,
             "settle": window | {"cpu_ns": 30e6},
-            "list_still_ms": 0,
+            "expected_rows": 65,
             "preview": preview,
         }
         return found | {"data": data}
@@ -264,7 +264,7 @@ class Runner(unittest.TestCase):
 
     def test_the_right_preview_is_the_last_one_and_stays(self) -> None:
         def final(*shown: int | None, now: int | None = 70, settled: bool = True) -> tuple[float | None, str | None]:
-            frames = [[0, 1_000_000 * (i + 1), number, False] for i, number in enumerate(shown)]
+            frames = [[0, 1_000_000 * (i + 1), number] for i, number in enumerate(shown)]
             found = parts._final_preview(
                 {"frames": frames, "before": 10, "released": 0, "settled": settled, "quiet_ms": 100}, 70, now
             )

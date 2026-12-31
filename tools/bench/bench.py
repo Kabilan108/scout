@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 
 
 # Of the raw data. report.py reads only its own.
-FORMAT = 4
+FORMAT = 5
 NVIDIA = "/run/opengl-driver/share/vulkan/icd.d/nvidia_icd.json"
 
 

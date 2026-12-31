@@ -21,9 +21,10 @@
 //!   last picture must have, or `-`.
 //! - `rows STRIP RRGGBB MICROSECONDS QUIET LIMIT PID PAUSE ARGS...` types ARGS at a fixed rate and times every move of
 //!   a band of that color along a strip. PID and PAUSE are as in `time`.
-//! - `hold LIST CLOCK DATA MS QUIET LIMIT ARGS...` holds the key that ARGS types down for MS, answers `ok released`, and
-//!   follows a list and the barcode of a preview, whose columns are at CLOCK and DATA. It has a second answer.
-//! - `code LIST CLOCK DATA` reads that barcode.
+//! - `hold CLOCK DATA MS QUIET LIMIT ARGS...` holds the key that ARGS types down for MS, answers `ok released`, and
+//!   follows the barcode of a preview, whose columns are at CLOCK and DATA within the area `preview-strip`. It has a
+//!   second answer.
+//! - `code CLOCK DATA` reads that barcode.
 //! - `changes AREA MS` counts the pictures that change an area within so many milliseconds.
 //! - `opening AREA MOST READY ACTED LIMIT ARGS...` answers `ok armed`, then times a window that opens, sends it a key
 //!   once it looks like the kept picture READY, and times when it looks like ACTED. It has a second answer.
@@ -56,6 +57,8 @@ struct Session {
     /// Named parts of the screen, and pictures to compare with.
     areas: Vec<(String, Area)>,
     kept: HashMap<String, Frame>,
+    /// Where a barcode's two columns are in a picture of its strip.
+    columns: [usize; 2],
 }
 
 fn main() -> Result<()> {
@@ -67,7 +70,7 @@ fn main() -> Result<()> {
     let server = server.to_str().and_then(|s| s.parse().ok()).ok_or("SWAY_PID is not a number")?;
     let mut screen = Screen::connect(Path::new(socket), server)?;
     let last = screen.capture()?;
-    let mut session = Session { screen, last, areas: Vec::new(), kept: HashMap::new() };
+    let mut session = Session { screen, last, areas: Vec::new(), kept: HashMap::new(), columns: [0; 2] };
     let mut stdout = std::io::stdout();
     writeln!(stdout, "ok")?;
     for line in std::io::stdin().lock().lines() {
@@ -107,12 +110,12 @@ impl Session {
                 let waits = [milliseconds(quiet)?, milliseconds(limit)?];
                 return self.rows(strip, color, interval, waits, held, &keys::parse(arguments)?);
             }
-            ["hold", list, clock, data, hold, quiet, limit, arguments @ ..] => {
+            ["hold", clock, data, hold, quiet, limit, arguments @ ..] => {
                 let waits = [milliseconds(quiet)?, milliseconds(limit)?];
                 let key = keys::parse(arguments)?.into_iter().next().ok_or("no key to hold")?;
-                return self.hold(key, milliseconds(hold)?, waits, list, [clock.parse()?, data.parse()?]);
+                return self.hold(key, milliseconds(hold)?, waits, [clock.parse()?, data.parse()?]);
             }
-            ["code", list, clock, data] => return self.code(list, [clock.parse()?, data.parse()?]),
+            ["code", clock, data] => return self.code([clock.parse()?, data.parse()?]),
             ["changes", area, time] => return self.changes(area, milliseconds(time)?),
             ["opening", area, most, ready, acted, limit, arguments @ ..] => {
                 return self.opening(area, most.parse()?, [ready, acted], milliseconds(limit)?, &keys::parse(arguments)?);

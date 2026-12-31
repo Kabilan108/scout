@@ -44,6 +44,8 @@ struct Control {
     memory: File,
     /// Two pictures, and the row that is marked in each.
     buffers: Vec<(wl_buffer::WlBuffer, i32)>,
+    /// What the buffers were made for. The compositor names the real size only once the window is there.
+    opened: (i32, i32),
     size: (i32, i32),
     row: i32,
     drawn: usize,
@@ -70,6 +72,7 @@ pub fn run() -> Result<()> {
         memory,
         buffers: Vec::new(),
         size: (1280, 800),
+        opened: (0, 0),
         row: 5,
         drawn: 0,
         number: 0,
@@ -83,7 +86,11 @@ impl Control {
     fn open(&mut self, qh: &QueueHandle<Self>) -> Result<()> {
         let (width, height) = self.size;
         let size = width * height * 4;
-        self.memory.set_len(u64::try_from(size)? * 2)?;
+        self.opened = self.size;
+        for (buffer, _) in self.buffers.drain(..) {
+            buffer.destroy();
+        }
+        self.memory.set_len(self.memory.metadata()?.len().max(u64::try_from(size)? * 2))?;
         let pool = self.shm.create_pool(self.memory.as_fd(), size * 2, qh, ());
         let picture = BACKGROUND.to_le_bytes().repeat(usize::try_from(width * height)?);
         for i in 0..2 {
@@ -208,7 +215,6 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Control {
         if let xdg_toplevel::Event::Configure { width, height, .. } = event
             && width > 0
             && height > 0
-            && control.buffers.is_empty()
         {
             control.size = (width, height);
         }
@@ -226,7 +232,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Control {
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             surface.ack_configure(serial);
-            if control.buffers.is_empty() {
+            if control.opened != control.size {
                 check(control.open(qh));
             }
         }

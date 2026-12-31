@@ -27,14 +27,14 @@ class Invalid(Exception):
 def areas(width: int, height: int) -> dict[str, tuple[int, int, int, int]]:
     """Parts of the window. The columns take 14%, 36% and 50% of it. The first two are inside the middle column and the
     preview, away from borders and the scroll bar. The strip is where a row has neither its name nor its size. The dot
-    is in the middle of the preview, and the names are what the list shows of its files."""
+    is in the middle of the preview, and its strip says from where to where a barcode may be."""
     left, right = round(width * 0.1406), width // 2
     return {
         "list": (left + 4, 34, right - left - 20, height - 70),
         "preview": (right + 4, 34, width - right - 8, height - 70),
         "strip": (left + (right - left) * 3 // 5, 34, 4, height - 70),
         "dot": ((right + width) // 2 - 8, height // 2 - 8, 16, 16),
-        "names": (left + 30, 34, 130, height - 70),
+        "preview-strip": (right, 34, 0, height - 70),
     }
 
 
@@ -114,7 +114,7 @@ class Stage:
         self.areas = areas(*(round(int(v) / scale) for v in options["size"].split("x")))
         for name, area in self.areas.items():
             # Whole pictures are in pixels, and parts of the screen are asked for in logical ones.
-            self.tell("area", name, *(area if name in ("strip", "dot", "names") else [round(v * scale) for v in area]))
+            self.tell("area", name, *(area if name in ("strip", "dot", "preview-strip") else [round(v * scale) for v in area]))
         self.tell("settle", 200, 8000)
 
     def _output(self) -> dict[str, Any]:

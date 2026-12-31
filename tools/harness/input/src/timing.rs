@@ -186,79 +186,47 @@ impl Session {
     }
 
     /// Holds a key down for `hold` and lets go: one press, one release. The programs repeat it themselves, as with a real
-    /// keyboard. Meanwhile it reads only the barcode of the preview, to know which ones came by. After the release it watches
-    /// the list and the barcode until neither has changed for `quiet`. `list` and the two columns of the code are in logical
-    /// pixels.
+    /// keyboard. All the while it follows the barcode of the preview, whose two columns are at `code` in logical pixels, and
+    /// after the release until it hasn't changed for `quiet`. It reads nothing but a strip with those columns, which takes
+    /// hardly any time, and never stops waiting for the next picture.
     /// Answers "ok released" when the key goes up, since the caller has things to count from then on.
-    pub fn hold(
-        &mut self,
-        key: Action,
-        hold: Duration,
-        [quiet, limit]: [Duration; 2],
-        list: &str,
-        code: [usize; 2],
-    ) -> Result<String> {
+    pub fn hold(&mut self, key: Action, hold: Duration, [quiet, limit]: [Duration; 2], code: [usize; 2]) -> Result<String> {
         let Action::Press(key) = key else { return Err("nothing to hold".into()) };
-        let list = self.area(list)?;
-        let [clock, data] = code.map(|x| x.saturating_sub(list.x));
-        let part = Area { width: data + 4, ..list };
-        self.screen.look_at(Some(part));
-        let mut last = self.screen.glance()?.frame;
-        // The scale of the output: the picture is in pixels.
-        let scaled = |x: usize| x * last.width / part.width;
-        let (clock, data, names) =
-            (scaled(clock), scaled(data), Area { x: 0, y: 0, width: scaled(list.width), height: usize::MAX / 2 });
-        let before = last.barcode(clock, data);
-        // A strip with both columns and nothing else, which takes hardly any time to read.
-        let from = code[0] - 2;
-        self.screen.look_at(Some(Area { x: from, width: code[1] - from + 4, ..list }));
-        let strip = self.screen.glance()?.frame;
-        let [first, second] = code.map(|x| (x - from) * strip.width / (code[1] - from + 4));
-        let (mut passing, mut seen) = (Vec::new(), before);
+        let before = self.read_code(code)?;
+        let mut shown = before;
+        let (mut passing, mut frames) = (Vec::new(), Vec::new());
         let pressed = self.screen.send(Action::Press(key))?;
         let up = Instant::now() + hold;
-        while let Some(shot) = self.screen.next_change(up)? {
-            let code = shot.frame.barcode(first, second);
-            if code != seen {
-                passing.push(format!("[{},{},{}]", shot.committed, shot.read, code.map_or("null".to_owned(), |c| c.to_string())));
-                seen = code;
-            }
-            if Instant::now() >= up {
-                break;
-            }
-        }
-        self.screen.look_at(Some(part));
-        sleep(up.saturating_duration_since(Instant::now()));
-        let released = self.screen.send(Action::Release(key))?;
-        println!("ok\treleased");
-        // What is there as the key goes up, which nothing may change afterwards.
-        let first = self.screen.glance()?;
-        let mut shown = first.frame.barcode(clock, data);
-        let line = |shot: &Shot, code: Option<u8>, moved: bool| {
-            let number = code.map_or("null".to_owned(), |c| c.to_string());
-            format!("[{},{},{number},{moved}]", shot.committed, shot.read)
-        };
-        let mut frames = vec![line(&first, shown, false)];
-        last = first.frame;
-        let mut still = Instant::now();
-        let end = still + limit;
-        loop {
+        let mut released = None;
+        let mut still = up;
+        let settled = loop {
             let now = Instant::now();
-            if now >= end || now >= still + quiet {
-                break;
+            if released.is_none() && now >= up {
+                let at = self.screen.send(Action::Release(key))?;
+                println!("ok\treleased");
+                // What is there as the key goes up.
+                frames.push(format!("[{at},{at},{}]", number(shown)));
+                (released, still) = (Some(at), Instant::now());
             }
-            let Some(shot) = self.screen.next_change(end.min(still + quiet))? else { continue };
-            let (code, moved) = (shot.frame.barcode(clock, data), shot.frame.differing(&last, names, SAME) > 0);
-            if shown != code || moved {
-                frames.push(line(&shot, code, moved));
-                still = Instant::now();
-                shown = code;
+            let deadline = if released.is_none() { up } else { (still + quiet).min(up + limit) };
+            if released.is_some() && now >= deadline {
+                break now < up + limit;
             }
-            last = shot.frame;
-        }
+            let Some(shot) = self.screen.next_change(deadline.max(now))? else { continue };
+            let found = shot.frame.barcode(self.columns[0], self.columns[1]);
+            if found != shown {
+                let line = format!("[{},{},{}]", shot.committed, shot.read, number(found));
+                // One that was put out before the release belongs to the hold, however late it was read.
+                if released.is_some_and(|at| shot.committed >= at) {
+                    frames.push(line)
+                } else {
+                    passing.push(line)
+                }
+                (shown, still) = (found, Instant::now());
+            }
+        };
         self.screen.look_at(None);
-        let before = before.map_or("null".to_owned(), |c| c.to_string());
-        let settled = Instant::now() < end;
+        let (released, before) = (released.unwrap_or_default(), number(before));
         let (frames, passing) = (frames.join(","), passing.join(","));
         Ok(format!(
             r#"{{"pressed":{pressed},"released":{released},"before":{before},"passing":[{passing}],"settled":{settled},"frames":[{frames}]}}"#
@@ -266,14 +234,21 @@ impl Session {
     }
 
     /// The number of the barcode on screen now, or nothing.
-    pub fn code(&mut self, list: &str, code: [usize; 2]) -> Result<String> {
-        let list = self.area(list)?;
-        let part = Area { width: code[1] - list.x + 4, ..list };
-        self.screen.look_at(Some(part));
-        let frame = self.screen.glance()?.frame;
+    pub fn code(&mut self, code: [usize; 2]) -> Result<String> {
+        let found = self.read_code(code)?;
         self.screen.look_at(None);
-        let [clock, data] = code.map(|x| (x - list.x) * frame.width / part.width);
-        Ok(frame.barcode(clock, data).map_or("null".to_owned(), |c| c.to_string()))
+        Ok(number(found))
+    }
+
+    /// Looks at the strip with both columns from now on, and at what it shows.
+    fn read_code(&mut self, [clock, data]: [usize; 2]) -> Result<Option<u8>> {
+        let preview = self.area("preview-strip")?;
+        let strip = Area { x: clock.saturating_sub(2), width: data.saturating_sub(clock) + 4, ..preview };
+        self.screen.look_at(Some(strip));
+        let frame = self.screen.glance()?.frame;
+        // The picture is in pixels, and may have more of them.
+        self.columns = [clock, data].map(|x| (x - strip.x) * frame.width / strip.width);
+        Ok(frame.barcode(self.columns[0], self.columns[1]))
     }
 
     /// How many pictures within `time` changed a part of the screen, which is in logical pixels.
@@ -496,6 +471,10 @@ impl Session {
         let (window, listing, end) = (pair(window), pair(listing), pair(end));
         Ok(format!(r#"{{"window":{window},"listing":{listing},"pressed":{pressed},"acted":{end}}}"#))
     }
+}
+
+fn number(code: Option<u8>) -> String {
+    code.map_or("null".to_owned(), |c| c.to_string())
 }
 
 fn rgb(color: &str) -> Result<[u8; 3]> {

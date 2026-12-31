@@ -18,7 +18,7 @@ from typing import Any
 ROUNDS = 2000
 FEWEST_REPEATS = 5
 # Of the raw data, as in bench.py.
-FORMAT = 4
+FORMAT = 5
 # The label of the reference program.
 FLOOR = "floor"
 # In ms, for the 95th percentile of the reference program. A clock that costs more can't judge a goal of 16 ms.
@@ -144,7 +144,7 @@ def measures(record: Record) -> dict[str, list[float]]:
         found |= {"CPU, % of a core": found["CPU, ms/s"] / 10, "pictures/s": data["pictures_per_second"]}
     elif part == "hold" and "rows" in data:
         rows, held, settling = data["rows"], rates(data["hold"], data["rows"], "row"), rates(data["settle"], data["rows"], "row")
-        found = {"rows moved": rows, "list still moves after the release, ms": data["list_still_ms"]}
+        found = {"rows moved": rows, "rows beyond the repeats of the hold": max(0, rows - data["expected_rows"] - 2)}
         found |= {name.replace(", ", ", held, ", 1): value for name, value in held.items()}
         # What comes after the release is one preview, however far the cursor went.
         found["CPU, settling, ms"] = settling["CPU, ms/row"] * rows

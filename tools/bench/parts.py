@@ -170,7 +170,7 @@ HOLD_CASES = (
 
 def _hold(turn: Turn, kind: str, key: str, milliseconds: int, quiet: int, released: Callable[[], None]) -> dict[str, Any]:
     """Presses a key once and lets go once. `released` runs as it goes up."""
-    if (answer := turn.stage.tell("hold", "names", *_code_columns(turn, kind), milliseconds, quiet, 20_000, key)) != "released":
+    if (answer := turn.stage.tell("hold", *_code_columns(turn, kind), milliseconds, quiet, 20_000, key)) != "released":
         raise RuntimeError(f"harness-input says {answer!r}")
     released()
     return json.loads(turn.stage.answer())
@@ -210,7 +210,7 @@ def _held_rows(turn: Turn, scout: Scout, kind: str, key: str, preview: bool) -> 
     rested = probe.drain(scout.pid, 15)
     halves.append(window.stop())
     scout.alive()
-    now = json.loads(turn.stage.tell("code", "names", *_code_columns(turn, kind)))
+    now = json.loads(turn.stage.tell("code", *_code_columns(turn, kind)))
     # Only after all else: this shows a message and redraws the window.
     name = Path(scout.cursor()).name
     row = int(name.split("-")[1].split(".")[0])
@@ -221,7 +221,6 @@ def _held_rows(turn: Turn, scout: Scout, kind: str, key: str, preview: bool) -> 
     moved = row - start if key == "j" else start - row
     if moved < 5:
         raise Invalid(f"the held key moved the cursor by {moved} rows only")
-    moves = [read for _, read, _, list_moved in result["frames"] if list_moved]
     data = {
         "rows": moved,
         # One for the press, one when the delay is over, and then one for each interval.
@@ -230,7 +229,6 @@ def _held_rows(turn: Turn, scout: Scout, kind: str, key: str, preview: bool) -> 
         "hold": halves[0],
         "settle": halves[1],
         "rested": rested,
-        "list_still_ms": (moves[-1] - result["released"]) / 1e6 if moves else 0,
         "frames": result["frames"],
         "released": result["released"],
     }
