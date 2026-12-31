@@ -25,7 +25,7 @@ use crate::window::Scout;
 use animation::Player;
 use load::{Loaded, Stamp};
 use loads::{Arrived, Loads};
-pub use text::{LONG, MARGIN, PIECE, STRIDE, Text};
+pub use text::{KEY, LONG, MARGIN, PIECE, STRIDE, Text};
 use watch::FileWatch;
 
 /// How long the cursor rests before the pane follows it.
@@ -449,6 +449,7 @@ impl Scout {
                 let old = if same { old } else { Shown::Nothing };
                 let shown = self.shown(preview, old);
                 self.replace_shown(shown, entry, stamp);
+                self.text_starts(tx);
                 if arrived == Arrived::Wanted {
                     self.turn_back(tx);
                 }
@@ -552,7 +553,7 @@ impl Scout {
             }
             Shown::Text(text) => {
                 let (x, y) = text.scrolled(0.0, by as f32 * STEP, &self.look);
-                tx.scroll_to_instant(text.key(), x, y);
+                tx.scroll_to_instant(KEY, x, y);
             }
             Shown::Image(_) => self.turn_page(by, tx),
             Shown::Nothing | Shown::Waiting { .. } | Shown::Info { .. } => {}

@@ -41,12 +41,27 @@ pub fn busy_with(path: &Path) -> Option<Busy> {
 
 /// The same for all the renames together: which of them has to wait, and why.
 pub fn busy_rename(renames: &[(PathBuf, PathBuf)]) -> Option<(&Path, Busy)> {
+    first_busy(renames, are_busy, is_in_use)
+}
+
+pub(super) fn first_busy(
+    renames: &[(PathBuf, PathBuf)],
+    mut are_busy: impl FnMut(&[&Path]) -> Option<Busy>,
+    is_in_use: impl Fn(&[&Path]) -> bool,
+) -> Option<(&Path, Busy)> {
+    let (first, _) = renames.first()?;
     let paths: Vec<&Path> = renames.iter().flat_map(|(from, to)| [from.as_path(), to]).collect();
-    let busy = are_busy(&paths)?;
-    let in_use = |(from, to): &&(PathBuf, PathBuf)| is_in_use(&[from, to]);
-    // None of them, if the task has ended by now.
-    let first = renames.iter().find(|pair| busy == Busy::InUse && in_use(pair)).or(renames.first())?;
-    Some((&first.0, busy))
+    loop {
+        match are_busy(&paths)? {
+            Busy::Starting => return Some((first, Busy::Starting)),
+            Busy::InUse => {
+                if let Some((from, _)) = renames.iter().find(|(from, to)| is_in_use(&[from, to])) {
+                    return Some((from, Busy::InUse));
+                }
+                // That task has just ended, so ask again.
+            }
+        }
+    }
 }
 
 fn are_busy(paths: &[&Path]) -> Option<Busy> {
@@ -64,7 +79,7 @@ fn is_in_use(paths: &[&Path]) -> bool {
 fn is_unfinished(paths: &[&Path]) -> bool {
     let mut folders = Folders::look_up();
     paths.iter().any(|path| {
-        let entry = folders.resolved_entry(path);
+        let entry = folders.resolved_entry(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
         (staging::looks_unfinished(&entry) || staging::is_making_any()) && staging::holds(&entry)
     })
 }

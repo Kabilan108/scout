@@ -135,8 +135,8 @@ pub fn name_color(entry: &FileEntry, kind: EntryKind, marked: bool, bg: Rgb, p: 
     if entry.is_hidden() { readable(mix(c, bg, 0.35), &[bg], c) } else { c }
 }
 
-/// The colors and the font of every row, as one number.
-fn appearance(s: &Scout, bg: Rgb) -> u64 {
+/// The colors and the font of everything drawn on `bg`, as one number.
+pub fn appearance(s: &Scout, bg: Rgb) -> u64 {
     let mut hasher = DefaultHasher::new();
     (s.look.palette(), bg, s.look.family, s.look.text_size().to_bits(), s.look.line_height().to_bits()).hash(&mut hasher);
     hasher.finish()

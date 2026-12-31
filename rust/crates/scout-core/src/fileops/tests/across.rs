@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicUsize;
 use rustix::fs::{FileType, XattrFlags, getxattr, setxattr};
 
 use super::faults::{Mount, child_root, with_mounts};
+use super::other_jobs::during;
 use super::*;
 
 /// A host whose disk answers with `sync`, which gets the number of the call.
@@ -400,9 +401,7 @@ fn copies_report_what_the_destination_cannot_keep() {
     let sources = ["tagged", "listed", "both", "plain", "folder"].map(|name| src.join(name));
     let p = run_on(refusing(b""), copy(&sources, beta.clone()));
     let lost = |name: &str, what: &str| format!("{}: copied without {what} (Operation not supported)", src.join(name).display());
-    let mut errors = p.errors;
-    // The order of a file's own attributes is up to its file system.
-    errors[2] = errors[2].replace("user.two, user.one", "user.one, user.two");
+    let errors = p.errors;
     let expected = [
         lost("tagged", "user.scout.test"),
         lost("listed", "its access control list, so only its owner has access"),
@@ -724,4 +723,116 @@ fn unreadable_attributes_stop_the_copy() {
     let get = |_: BorrowedFd<'_>, _: &[u8], _: &mut [u8]| Err(Errno::NODATA);
     let p = run_on(Host { get_attribute: Box::new(get), ..host(|_, _, _| {}) }, copy(&sources[..1], tree.path().join("beta")));
     assert_eq!(p.errors, [""; 0]);
+}
+
+/// The folder was as it had been copied when its turn came, and changed while what is in it was removed.
+#[test]
+fn a_folder_that_changes_while_it_is_emptied_stays() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    for (round, nested) in [("one", false), ("two", true)] {
+        for tagged in [false, true] {
+            let name = format!("{round} {tagged}");
+            let top = tree.path().join(&name);
+            let folder = if nested { top.join("deep/er") } else { top.clone() };
+            write(folder.join("file"), "x");
+            chmod(&folder, 0o755);
+            let changed = Arc::new(AtomicBool::new(false));
+            let step = {
+                let (folder, changed) = (folder.clone(), Arc::clone(&changed));
+                during(Step::Remove, folder.clone(), 1, move || {
+                    let done = tagged || {
+                        chmod(&folder, 0o700);
+                        true
+                    };
+                    let done = done && (!tagged || give(&folder, "user.scout.test", b"late"));
+                    changed.store(done, Ordering::Relaxed);
+                })
+            };
+            let p = run_with(move_to(std::slice::from_ref(&top), other.path().to_owned()), step);
+            if changed.load(Ordering::Relaxed) {
+                let left = "changed during the move, so it was left in place";
+                assert_eq!(p.errors[0], format!("{}: {left}", folder.display()), "{name}");
+                assert_eq!((names(&folder), mode(&folder)), (vec![], if tagged { 0o755 } else { 0o700 }));
+            }
+        }
+    }
+}
+
+/// Where the clock is coarse, a change right after the copy leaves the same time behind.
+#[test]
+fn attributes_are_compared_whatever_the_time_says() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let source = tree.path().join("tagged");
+    write(&source, "x");
+    if !give(&source, "user.scout.test", b"before") {
+        return;
+    }
+    // Stands in for the change: the file's times stay as they are.
+    let changed = Arc::new(AtomicBool::new(false));
+    let get = {
+        let (real, changed) = (Host::default().get_attribute, Arc::clone(&changed));
+        move |file: BorrowedFd<'_>, name: &[u8], buffer: &mut [u8]| {
+            let length = real(file, name, buffer)?;
+            if changed.load(Ordering::Relaxed) && !buffer.is_empty() {
+                buffer[..length].copy_from_slice(b"behind");
+            }
+            Ok(length)
+        }
+    };
+    let host = Host { get_attribute: Box::new(get), ..changing(move || changed.store(true, Ordering::Relaxed)) };
+    let p = run_on(host, move_to(std::slice::from_ref(&source), other.path().to_owned()));
+    assert_eq!(p.errors, [format!("{}: {CHANGED}", source.display())]);
+    assert!(exists(&source));
+}
+
+/// Taking an attribute away and giving it back can change where it is in the list.
+#[test]
+fn the_order_of_attributes_is_no_change() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let source = tree.path().join("tagged");
+    write(&source, "x");
+    if !give(&source, "user.one", b"1") || !give(&source, "user.two", b"2") {
+        return;
+    }
+    let host = {
+        let source = source.clone();
+        changing(move || {
+            rustix::fs::removexattr(&source, "user.one").unwrap();
+            assert!(give(&source, "user.one", b"1"));
+        })
+    };
+    let p = run_on(host, move_to(std::slice::from_ref(&source), other.path().to_owned()));
+    assert_eq!((p.errors, exists(&source)), (vec![], false));
+}
+
+/// There the only time that could tell one file from the next changes when another name of the file goes, and for a
+/// folder when something in it does.
+#[test]
+fn moves_from_a_disk_without_birth_times_are_complete() {
+    if let Some(root) = child_root() {
+        let near = tempfile::tempdir_in(&root).unwrap();
+        let Some(other) = other_device(&near) else { return };
+        let bare = root.join("bare");
+        write(bare.join("pkg/deep/one"), "x");
+        assert!(bare.metadata().unwrap().created().is_err(), "it has birth times");
+        for name in ["pkg/deep/two", "pkg/three", "beside"] {
+            fs::hard_link(bare.join("pkg/deep/one"), bare.join(name)).unwrap();
+        }
+        let slowly = host(|step, _, _| {
+            if step == Step::Remove {
+                super::random::let_a_tick_pass();
+            }
+        });
+        let p = run_on(slowly, move_to(&[bare.join("pkg"), bare.join("beside")], other.path().to_owned()));
+        assert_eq!((p.errors, p.moved.len()), (vec![], 2));
+        assert_eq!(names(&bare), [""; 0]);
+        return assert_eq!(names(other.path().join("pkg/deep")), ["one", "two"]);
+    }
+    let tree = tree();
+    let bare = tree.path().join("bare");
+    fs::create_dir(&bare).unwrap();
+    with_mounts("across::moves_from_a_disk_without_birth_times_are_complete", tree.path(), &[(Mount::Bare, &bare)]);
 }
