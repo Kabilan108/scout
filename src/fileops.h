@@ -85,8 +85,9 @@ private:
     std::atomic_bool m_cancel{false};
 };
 
-// True if one task takes, or is going to create, something that is the same as
-// or inside something of the other's. Such tasks run one after the other.
+// True if one task takes, or is going to create, something that is the same as,
+// inside, or reached through something of the other's. Such tasks run one after
+// the other.
 bool tasksOverlap(const Task &a, const Task &b);
 
 // Tasks of all managers share one queue, since every window works on the same files.
@@ -109,9 +110,9 @@ public:
         explicit operator bool() const { return reason != No; }
     };
     // Whether an unfinished task of any manager takes or makes one of `paths`,
-    // something inside one, or a folder one is in. Renames and new files check
-    // this first, as they don't wait in the queue. May wait a moment for tasks
-    // that are about to look up their paths.
+    // something inside or reached through one, or a folder one is in. Renames
+    // and new files check this first, as they don't wait in the queue. May wait
+    // a moment for tasks that are about to look up their paths.
     static Busy busyWith(const QStringList &paths);
     int activeCount() const;
     void clearFinished();
