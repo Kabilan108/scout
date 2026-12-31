@@ -128,7 +128,7 @@ fn narrowed_list(list: &[u8]) -> Vec<u8> {
     const ENTRY: usize = 8;
     let mut list = list.to_vec();
     let number = |entry: &[u8], at: usize| u16::from_le_bytes([entry[at], entry[at + 1]]);
-    let entries = || list.get(VERSION..).unwrap_or_default().chunks_exact(ENTRY);
+    let entries = || list.get(VERSION..).unwrap_or_default().as_chunks::<ENTRY>().0.iter();
     let place = |tag: u16| entries().position(|entry| number(entry, 0) == tag);
     if let Some((others, group)) = place(OTHERS).zip(place(MOST).or_else(|| place(GROUP))) {
         let rights = |index: usize| VERSION + index * ENTRY + 2;

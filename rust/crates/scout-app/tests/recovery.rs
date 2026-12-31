@@ -41,7 +41,7 @@ fn a_failed_rollback_shows_the_start_of_its_list_and_logs_all_of_it() {
     fail(&mut w, &stranded[..2]);
     assert_eq!(card(&w)[1..4], [&["2 files".to_owned()], &stranded[..2]].concat());
     let height = w.rt.viewport().1;
-    let short = (1..40).map(|i| height - 10.0 * i as f32).find(|&height| {
+    let short = (10..=height as u16).rev().step_by(10).map(f32::from).find(|&height| {
         w.resize(1280.0, height);
         card(&w).iter().filter(|text| text.starts_with("recovery")).count() < 2
     });
