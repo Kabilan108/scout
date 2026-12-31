@@ -33,7 +33,7 @@ const WENT: WatchFlags =
 /// For folders holding a name that matters.
 const NAMES: WatchFlags = WENT.union(WatchFlags::CREATE).union(WatchFlags::DELETE).union(WatchFlags::MOVE);
 /// For the watched folder.
-const ENTRIES: WatchFlags = NAMES.union(WatchFlags::ATTRIB);
+pub(super) const ENTRIES: WatchFlags = NAMES.union(WatchFlags::ATTRIB);
 
 /// Watches a changing set of folders and calls back, debounced, with the ones that changed.
 ///
@@ -160,7 +160,7 @@ impl Service {
     }
 }
 
-fn open_inotify() -> rustix::io::Result<OwnedFd> {
+pub(super) fn open_inotify() -> rustix::io::Result<OwnedFd> {
     inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
 }
 
