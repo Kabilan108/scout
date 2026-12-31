@@ -137,6 +137,8 @@ Tony decides on the first section before the switch. The others are for referenc
 - Trashing never copies. A file on a disk where the user can't create a trash stays, with "can't trash it on this disk".
 - Where a file system keeps no creation times (NFS, sshfs, ext3), a task that waited for another one leaves alone any file or folder
   that changed in between, even if it is still the same one.
+- On overlayfs, a folder moved to another disk can stay behind empty, with an error: it gets a new creation time when what is in
+  it goes.
 - Undo can't tell a file from one that replaced it within the same few milliseconds.
 - Names longer than 245 bytes can't be trashed.
 - Programs started from scout get no activation token, so the compositor may not give them the focus.
