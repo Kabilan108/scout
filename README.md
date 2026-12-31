@@ -120,6 +120,12 @@ leaves it alone. A move to another disk removes the originals once the copies ar
 written to that disk. Deleting stops at a file system mounted inside the folder
 and leaves its contents alone.
 
+Copies keep modes, times, extended attributes (`user.*`) and access control
+lists. A file's setuid and setgid bits survive only a move, and only where the
+copy has the same owner or group. Nobody else can open a copy before it is
+finished. If the destination can't store something, scout says so, and a move
+to another disk then keeps the original.
+
 ## Undo, trash, and bulk rename
 
 Undo (`uu`) walks back through trashing, moves, renames, bulk renames, and
