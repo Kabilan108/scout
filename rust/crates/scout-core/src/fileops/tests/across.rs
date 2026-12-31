@@ -602,7 +602,8 @@ fn an_original_whose_metadata_changed_is_kept() {
     let tree = tree();
     let Some(other) = other_device(&tree) else { return };
     let from = tree.path().join("from");
-    let changes: [(&str, fn(&Path) -> bool); 3] = [
+    type Change = fn(&Path) -> bool;
+    let changes: [(&str, Change); 3] = [
         ("mode", |path| {
             chmod(path, 0o700);
             true
