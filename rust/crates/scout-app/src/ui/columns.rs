@@ -228,7 +228,7 @@ fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, state: RowState
 
 impl Scout {
     fn pressed(&mut self, slot: Slot, i: usize, tx: &mut Tx) {
-        self.no_drag(tx);
+        self.no_drag();
         self.settle(tx);
         let Some(entry) = folder(self, slot).entry(i).cloned() else { return };
         let twice = tx.press_clicks() == 2;

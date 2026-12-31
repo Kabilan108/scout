@@ -83,9 +83,10 @@ Tony decides on the first section before the switch. The others are for referenc
 
 - HEIC, AVIF, JPEG XL, WebP, PNG, JPEG, GIF, BMP, TIFF, TGA and SVG show. JPEG 2000, WBMP, MNG, old ICNS and formats only
   KImageFormats reads show the info card. XBM and XPM show as text.
-- An image shows the info card over 200 megapixels, 256 MB of file, or 512 MB to decode: about 57 megapixels for HEIC, 43 for AVIF,
-  80 for a progressive JPEG with full color detail, 125 for a lossless one, 74 for a WebP that is lossless or has an alpha channel. JPEG XL in CMYK over 7 megapixels ignores its color
-  profile. A BMP or GIF that was cut short shows the card; JPEGs still show what is there.
+- An image shows the info card over 200 megapixels, 256 MB of file, or 512 MB to decode: about 57 megapixels for HEIC, 43 for
+  AVIF, 80 for a progressive JPEG with full color detail, 125 for a lossless one, 74 for a WebP that is lossless or has an alpha
+  channel. JPEG XL in CMYK over 7 megapixels ignores its color profile. A BMP or GIF that was cut short shows the card; JPEGs
+  still show what is there.
 - Animations are decoded before they play, in 192 MB and 5 seconds at most; longer ones are shrunk and skip frames. Over 24
   megapixels a frame, only the first shows.
 - An image is drawn again when the pane or the display's scale grows. Icons of actions follow a photo's rotation.

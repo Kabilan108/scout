@@ -54,8 +54,9 @@ pub struct Text {
     pub columns: usize,
     pub has_long_lines: bool,
     pub scrolled: Rc<Scrolled>,
-    /// How many times [`STRIDE`] it is scrolled sideways, which decides the pieces of long lines to draw.
-    pub stride: usize,
+    /// How many times [`STRIDE`] it is scrolled sideways, which decides the pieces of long lines to draw. Drawing sets it
+    /// back when the text fits the pane, where nothing scrolls and so nothing would.
+    pub stride: Cell<usize>,
 }
 
 impl Text {
@@ -70,7 +71,7 @@ impl Text {
             tokens,
             is_file_text,
             scrolled: Rc::default(),
-            stride: 0,
+            stride: Cell::new(0),
         }
     }
 

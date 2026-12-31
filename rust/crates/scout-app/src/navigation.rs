@@ -335,9 +335,9 @@ impl Scout {
     }
 
     /// From the watcher: some folders on screen changed.
-    pub(crate) fn folders_changed(&mut self, folders: &[PathBuf], tx: &mut Tx) -> bool {
+    pub(crate) fn folders_changed(&mut self, folders: &[PathBuf]) -> bool {
         for slot in [Slot::Parent, Slot::Current, Slot::Inside] {
-            if folders.contains(&self.folder(slot).path) && !(slot == Slot::Inside && self.watch_of_inside_began(tx)) {
+            if folders.contains(&self.folder(slot).path) {
                 self.look_again(slot);
             }
         }
@@ -504,12 +504,12 @@ mod tests {
             s.listings += 1;
             s.current.asked = s.listings;
             if reported_early {
-                s.folders_changed(&[folder.into()], tx);
+                s.folders_changed(&[folder.into()]);
                 assert!(!s.is_idle());
             }
             s.take_listing(s.listings, Slot::Current, folder, found, tx);
             if !reported_early {
-                s.folders_changed(&[folder.into()], tx);
+                s.folders_changed(&[folder.into()]);
             }
         });
         draw_until_idle(&mut window);
