@@ -35,7 +35,7 @@ fn field(look: &Look, prompt: &Prompt) -> El {
         .caret_style(CaretStyle::new().width(1.0))
         .selection_style(selection)
         .on_edit_opt(|s: &mut Scout| s.prompt.as_mut().map(|p| &mut p.edit))
-        .on_input_key(|s: &mut Scout, event: &KeyEvent, tx: &mut Tx| s.prompt_key(event, tx))
+        .on_input_key(|s: &mut Scout, event: &KeyEvent, tx: &mut Tx| s.ignore_repeat(event, tx) || s.prompt_key(event, tx))
         .on_input_change(|s: &mut Scout, tx: &mut Tx| s.prompt_changed(tx))
         .on_focus_change(|s: &mut Scout, focused, tx: &mut Tx| {
             if !focused && s.prompt.as_ref().is_some_and(|p| p.style() != Style::Confirm) {

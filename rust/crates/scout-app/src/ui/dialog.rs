@@ -140,7 +140,7 @@ fn name_field(look: &Look, dialog: &Dialog, name: &rune::TextEdit) -> El {
         .caret_style(CaretStyle::new().width(1.0))
         .selection_style(SelectionStyle::new(color(p.accent)).ink(color(p.base)))
         .on_edit_opt(|s: &mut Scout| s.dialog.as_mut().and_then(|d| d.name.as_mut()))
-        .on_input_key(|s: &mut Scout, event: &KeyEvent, tx: &mut Tx| s.name_key(event, tx))
+        .on_input_key(|s: &mut Scout, event: &KeyEvent, tx: &mut Tx| s.ignore_repeat(event, tx) || s.name_key(event, tx))
         .on_input_press(|s: &mut Scout, _: &InputPress, _: &mut Tx| {
             s.name_pressed();
             false

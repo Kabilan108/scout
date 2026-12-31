@@ -230,6 +230,36 @@ pub fn find(name: &str) -> Option<&'static CommandDef> {
     COMMANDS.iter().find(|c| c.name == name)
 }
 
+/// Whether a key that is held down runs it again and again. The rest needs a press each time, as the system can also
+/// repeat a key that was let go: the release can reach the window late.
+pub fn runs_while_held(line: &str) -> bool {
+    use CommandId::*;
+    find(line).is_some_and(|command| {
+        matches!(
+            command.id,
+            Up | Down
+                | PageUp
+                | PageDown
+                | HalfPageUp
+                | HalfPageDown
+                | Top
+                | Bottom
+                | PreviewUp
+                | PreviewDown
+                | SearchNext
+                | SearchPrev
+                | Leave
+                | Back
+                | Forward
+                | NextTab
+                | PrevTab
+                | ZoomIn
+                | ZoomOut
+                | ToggleMark
+        )
+    })
+}
+
 /// Splits a command line with shell-like quoting: 'single', "double", \escapes. `#` is an ordinary character.
 pub fn split(line: &str) -> Vec<String> {
     let mut words = Vec::new();
