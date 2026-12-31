@@ -19,6 +19,8 @@ const OCTET_STREAM: &str = "application/octet-stream";
 const PLAIN_TEXT: &str = "text/plain";
 const MAGIC_BYTES: u64 = 16 * 1024;
 const BETWEEN_CHECKS: Duration = Duration::from_secs(5);
+/// Answers of [`MimeDatabase::inherits`] that are kept. Every preview asks the same few questions.
+const MOST_ANSWERS: usize = 10_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MimeType {
@@ -62,6 +64,8 @@ pub struct MimeDatabase {
     /// For comments, the preferred one first. Empty for English.
     languages: Vec<String>,
     comments: RwLock<HashMap<String, String>>,
+    /// By type and ancestor. A database that changed on disk is loaded as a new one.
+    inherited: RwLock<HashMap<String, HashMap<String, bool>>>,
 }
 
 #[derive(Debug)]
@@ -201,6 +205,20 @@ impl MimeDatabase {
 
     /// `name` is `ancestor`, or one of its ancestors is.
     pub fn inherits(&self, name: &str, ancestor: &str) -> bool {
+        let known = self.inherited.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some(&answer) = known.get(name).and_then(|answers| answers.get(ancestor)) {
+            return answer;
+        }
+        drop(known);
+        let answer = self.is_below(name, ancestor);
+        let mut known = self.inherited.write().unwrap_or_else(PoisonError::into_inner);
+        if known.values().map(HashMap::len).sum::<usize>() < MOST_ANSWERS {
+            known.entry(name.to_owned()).or_default().insert(ancestor.to_owned(), answer);
+        }
+        answer
+    }
+
+    fn is_below(&self, name: &str, ancestor: &str) -> bool {
         let ancestor = self.resolve(ancestor);
         let mut seen = HashSet::new();
         let mut open = vec![self.resolve(name)];
@@ -654,7 +672,10 @@ struct MagicRule<'a> {
 impl MagicRule<'_> {
     fn matches(&self, data: &[u8]) -> bool {
         let Some(data) = data.get(self.start..).filter(|_| !self.value.is_empty()) else { return false };
-        data.windows(self.value.len()).take(self.range).any(|window| match self.mask {
+        // Nearly every place is ruled out by its first byte, long before a comparison would have begun.
+        let first = (self.value[0], self.mask.map_or(0xFF, |mask| mask[0]));
+        let may_match = |window: &&[u8]| window[0] & first.1 == first.0 & first.1;
+        data.windows(self.value.len()).take(self.range).filter(may_match).any(|window| match self.mask {
             None => window == self.value,
             Some(mask) => window.iter().zip(self.value).zip(mask).all(|((d, v), m)| d & m == v & m),
         })
@@ -897,6 +918,56 @@ mod tests {
 
     fn installed() -> PathBuf {
         std::env::var_os("SCOUT_MIME_DIR").expect("SCOUT_MIME_DIR names shared-mime-info's share folder").into()
+    }
+
+    #[test]
+    fn answers_that_are_kept_are_those_worked_out() {
+        let db = MimeDatabase::load(&[installed()]);
+        let types: Vec<&String> = db.layers[0].types().iter().collect();
+        let asked =
+            ["text/plain", "application/zip", "application/x-zip-compressed", "application/xml", "text/xml", "no/type", ""];
+        for round in 0..2 {
+            for name in types.iter().map(|name| name.as_str()).chain(asked) {
+                for ancestor in asked {
+                    assert_eq!(db.inherits(name, ancestor), db.is_below(name, ancestor), "{round}: {name} and {ancestor}");
+                }
+            }
+        }
+        assert!(db.inherits("text/x-csrc", "text/plain") && !db.inherits("image/png", "text/plain"));
+        // Other programs can name any type. They can't fill the memory with that.
+        let many = MimeDatabase::default();
+        (0..MOST_ANSWERS + 500).for_each(|i| assert!(!many.inherits("image/png", &format!("a/{i}"))));
+        assert_eq!(many.inherited.read().unwrap()["image/png"].len(), MOST_ANSWERS);
+    }
+
+    #[test]
+    fn rules_match_wherever_their_bytes_are() {
+        let mut x = 7u32;
+        let mut next = |below: u32| {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (x >> 16) % below
+        };
+        let (mut matched, mut masked) = (0, 0);
+        for _ in 0..20_000 {
+            let mut bytes = |count: u32, below: u32| (0..count).map(|_| next(below) as u8).collect::<Vec<_>>();
+            let (data, value, mask) = (bytes(12, 3), bytes(3, 3), bytes(3, 4));
+            let length = 1 + next(3) as usize;
+            let (start, range) = (next(14) as usize, next(14) as usize);
+            let mask = (next(2) == 0).then_some(&mask[..length]);
+            let rule = MagicRule { start, range, value: &value[..length], mask, children: 0, first_child: 0 };
+            let is_there = |at: usize| {
+                (0..length).all(|i| {
+                    let bits = mask.map_or(0xFF, |mask| mask[i]);
+                    data.get(at + i).is_some_and(|byte| byte & bits == value[i] & bits)
+                })
+            };
+            let expected = (start..start + range).any(is_there);
+            assert_eq!(rule.matches(&data), expected);
+            matched += usize::from(expected);
+            masked += usize::from(expected && mask.is_some());
+        }
+        assert!(matched > 2000 && masked > 1000, "{matched}, {masked}");
+        assert!(!MagicRule { start: 0, range: 9, value: &[], mask: None, children: 0, first_child: 0 }.matches(b"any"));
     }
 
     /// A database made of a mime.cache and the types it knows.
