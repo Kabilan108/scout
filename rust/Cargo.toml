@@ -34,5 +34,7 @@ debug = false
 
 [profile.release]
 debug = "line-tables-only"
+# A quarter off the program. LTO adds little to that, and would run for every test program too.
+codegen-units = 1
 [profile.release.package."*"]
 debug = false
