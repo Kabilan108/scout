@@ -197,17 +197,20 @@ int readAttributes(int fd, Attributes *attributes, bool *capabilities = nullptr)
 }
 
 // fchmod(), and then whether the disk took the mode: 0, the errno, or
-// EOPNOTSUPP where it reports success and shows another. vfat makes modes up
-// from how it was mounted, and quietly ignores most changes.
+// EOPNOTSUPP where it reports success and shows another. vfat and exFAT make
+// modes up from how they were mounted. They quietly ignore what they can't
+// show, and refuse setuid, setgid and sticky bits, so the mode is then set without those.
 int setMode(int fd, mode_t mode) {
-    if (fchmod(fd, mode) != 0)
-        return errno;
+    if (fchmod(fd, mode) != 0) {
+        if ((mode & 07000) == 0 || (errno != EPERM && errno != EOPNOTSUPP) || fchmod(fd, mode & 0777) != 0)
+            return errno;
+    }
     struct stat st {};
     return fstat(fd, &st) != 0 || (st.st_mode & 0777) == (mode & 0777) ? 0 : EOPNOTSUPP;
 }
 
 // What a disk that doesn't keep modes answers, unlike one that fails.
-bool modesUnsupported(int err) { return err == EPERM || err == EOPNOTSUPP || err == ENOSYS; }
+bool modesUnsupported(int err) { return err == EOPNOTSUPP || err == ENOSYS; }
 
 QString groupName(gid_t gid) {
     struct group entry {};
@@ -1091,16 +1094,19 @@ public:
         // A disk that doesn't keep modes, such as vfat, gives every file the access
         // its mount options give, so the group bits mean nothing there. The mode
         // it shows may happen to be the one asked for, so it is first asked for
-        // one that differs only in the owner's execute bit.
-        const bool modesIgnored = groupNarrowed && modesUnsupported(setMode(fd, mode ^ S_IXUSR));
+        // one that differs in a read or execute bit and gives nobody more.
+        const int probed = groupNarrowed ? setMode(fd, (mode & 0555) ? mode & S_IWUSR : (mode & S_IWUSR) | S_IRUSR) : 0;
         // After the list, whose write rewrites the mode. The mode agrees with the
         // list as set, so this changes the list only where the mode was narrowed
         // without a list this understands.
         // Some file systems have no modes to set; the copy is complete without one.
-        if (const int err = setMode(fd, mode); err != 0 && !modesUnsupported(err)) {
+        const int set = setMode(fd, mode);
+        if (set != 0 && !modesUnsupported(set)) {
             lost << QStringLiteral("its mode");
-            why = why ? why : err;
+            why = why ? why : set;
         }
+        const bool failed = (probed != 0 && !modesUnsupported(probed)) || (set != 0 && !modesUnsupported(set));
+        const bool modesIgnored = groupNarrowed && !failed && (modesUnsupported(probed) || modesUnsupported(set));
         if (m_moving && (st.st_mode & (S_ISUID | S_ISGID))) {
             const mode_t missing = st.st_mode & (S_ISUID | S_ISGID) & ~(fstat(fd, &made) == 0 ? made.st_mode : 0);
             if (missing & S_ISUID)
