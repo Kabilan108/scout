@@ -39,7 +39,7 @@ Times are for one program and one repeat. Each hold first starts every program o
 | `validate` | 22 | shows that the clock sees delays of 5, 10 and 25 ms |
 | `latency` | 18 | one key until its row is on screen, 45 times at uneven intervals |
 | `held` | 13 | the same for each of 80 keys at 30 a second, up and down 20 rows |
-| `hold` | 52 | a key really held down for 2.5 s in folders of text, PNGs and JPEGs, with and without previews |
+| `hold` | 76 | `j` and `k` really held down for 2.5 s over text, small PNGs, and PNGs and JPEGs of 6 megapixels; and without previews |
 | `idle` | 12 | 5 s without input: processor time, context switches of every thread, PSS, RSS, USS. The warm-up has figures of its own |
 | `nav-small`, `nav-medium`, `nav-large` | 21 | `j` and `k` through 200, 5,000 or 100,000 files, never at an edge, at 30 and 120 keys a second, with and without the preview |
 | `browse` | 13 | folders, `G`, `gg`, a search and tabs |
@@ -93,10 +93,11 @@ pictures, and only that of the row under the cursor counts, from when it came to
 stays, or none, or that never settles, is a failure: the report lists it, fails the goal, and counts it as "never" in the median.
 The reference program draws a barcode as soon as the key goes up, which gives this clock its own floor, error and delay check.
 
-**Work that a preview policy skips** is not speed. A build with the same code but the old policy goes in as a program like any
-other, named after its default: `after-same-policy-cpu` for `after-cpu` (or `report.py --same-policy after-cpu=LABEL`). The report
-then puts the default against Qt beside the control against Qt, and calls the difference between the two skipped preview work.
-Without previews there should be none.
+**Previews on the way** are those of other files that came by while the key was down. The barcode names each, and the raw data has
+them with their times (`came`). The report sets processor time beside them: in all, per row, and per preview shown. A program
+that shows under 80% of the reference's previews is marked, and can't pass the CPU goal with that: it did less and wasn't
+faster. Over small PNGs at least 5 have to come by, for the user to skim them, or the hold is a failure. What moving the cursor
+costs alone is in the holds without previews (`plain`).
 
 **CPU goals** are judged on processor time. The row of instructions below each passes and fails nothing. It says whether the
 instructions are on the same side of the limit, and the report lists where they aren't.

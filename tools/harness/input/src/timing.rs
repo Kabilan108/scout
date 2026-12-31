@@ -186,8 +186,9 @@ impl Session {
     }
 
     /// Holds a key down for `hold` and lets go: one press, one release. The programs repeat it themselves, as with a real
-    /// keyboard. Then watches the list and the barcode of the preview until neither has changed for `quiet`. `list` and the
-    /// two columns of the code are in logical pixels, and all of it is read back as one part of the screen.
+    /// keyboard. Meanwhile it reads only the barcode of the preview, to know which ones came by. After the release it watches
+    /// the list and the barcode until neither has changed for `quiet`. `list` and the two columns of the code are in logical
+    /// pixels.
     /// Answers "ok released" when the key goes up, since the caller has things to count from then on.
     pub fn hold(
         &mut self,
@@ -208,8 +209,26 @@ impl Session {
         let (clock, data, names) =
             (scaled(clock), scaled(data), Area { x: 0, y: 0, width: scaled(list.width), height: usize::MAX / 2 });
         let before = last.barcode(clock, data);
+        // A strip with both columns and nothing else, which takes hardly any time to read.
+        let from = code[0] - 2;
+        self.screen.look_at(Some(Area { x: from, width: code[1] - from + 4, ..list }));
+        let strip = self.screen.glance()?.frame;
+        let [first, second] = code.map(|x| (x - from) * strip.width / (code[1] - from + 4));
+        let (mut passing, mut seen) = (Vec::new(), before);
         let pressed = self.screen.send(Action::Press(key))?;
-        sleep(hold);
+        let up = Instant::now() + hold;
+        while let Some(shot) = self.screen.next_change(up)? {
+            let code = shot.frame.barcode(first, second);
+            if code != seen {
+                passing.push(format!("[{},{},{}]", shot.committed, shot.read, code.map_or("null".to_owned(), |c| c.to_string())));
+                seen = code;
+            }
+            if Instant::now() >= up {
+                break;
+            }
+        }
+        self.screen.look_at(Some(part));
+        sleep(up.saturating_duration_since(Instant::now()));
         let released = self.screen.send(Action::Release(key))?;
         println!("ok\treleased");
         // What is there as the key goes up, which nothing may change afterwards.
@@ -240,8 +259,10 @@ impl Session {
         self.screen.look_at(None);
         let before = before.map_or("null".to_owned(), |c| c.to_string());
         let settled = Instant::now() < end;
-        let frames = frames.join(",");
-        Ok(format!(r#"{{"pressed":{pressed},"released":{released},"before":{before},"settled":{settled},"frames":[{frames}]}}"#))
+        let (frames, passing) = (frames.join(","), passing.join(","));
+        Ok(format!(
+            r#"{{"pressed":{pressed},"released":{released},"before":{before},"passing":[{passing}],"settled":{settled},"frames":[{frames}]}}"#
+        ))
     }
 
     /// The number of the barcode on screen now, or nothing.

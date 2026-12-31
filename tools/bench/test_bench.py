@@ -130,11 +130,12 @@ class Sums(unittest.TestCase):
         self.assertEqual(judged(9, 1), ("fail", "DISAGREES", 1))
 
     def held(
-        self, label: str, repeat: int, cpu_ms: float, rows: int, visible: float | None, wrong: str | None = None
+        self, label: str, repeat: int, cpu_ms: float, rows: int, visible: float | None, wrong: str | None = None, passed: int = 29
     ) -> report.Record:
         window = {"cpu_ns": cpu_ms * 1e6, "children_cpu_ms": 0, "voluntary": 0, "involuntary": 0, "compositor_cpu_ns": 0}
         preview = {"visible": visible and {"read": visible, "committed": visible}, "failure": wrong}
-        found = record(label, repeat, 0, part="hold", case="png-preview")
+        preview |= {"on_the_way": passed, "from_elsewhere": []}
+        found = record(label, repeat, 0, part="hold", case="small-png-j-preview")
         data = {
             "rows": rows,
             "held_ns": 2e9,
@@ -148,6 +149,7 @@ class Sums(unittest.TestCase):
     def test_a_hold_counts_what_was_put_off(self) -> None:
         found = report.measures(self.held("qt", 0, 90, 60, 25))
         self.assertEqual((found[report.IN_ALL], found["CPU, settling, ms"], found[report.FINAL]), ([2], [30], [25]))
+        self.assertEqual((found[report.TOTAL], found[report.PER_PREVIEW]), ([120], [4]))
         self.assertEqual((found["CPU, held, ms/row"], found["CPU while held, % of a core"]), ([1.5], [4.5]))
 
     def test_a_wrong_preview_is_a_failure_and_not_a_gap(self) -> None:
@@ -155,27 +157,36 @@ class Sums(unittest.TestCase):
         records.append(self.held("after", 6, 90, 60, None, "at rest it shows the preview of row 12, and the cursor is on row 70"))
         table = report.collect(records)
         rows = {row[1]: row for row in report.goals(table, "after", "qt", "before")[0]}
-        self.assertEqual(rows["holds without the right preview at rest: png"][2:], ["1 of 7", "0", "fail"])
-        self.assertEqual(max(report.pooled(table["hold", "png-preview", report.FINAL, "after"], range(7))), report.NEVER)
+        self.assertEqual(rows["holds without the right preview at rest: small-png-j-preview"][2:], ["1 of 7", "0", "fail"])
+        self.assertEqual(max(report.pooled(table["hold", "small-png-j-preview", report.FINAL, "after"], range(7))), report.NEVER)
         self.assertIn("row 12", report.hold_failures(records))
         self.assertIn("never", report.figures(table, "qt", "before"))
+
+    def test_skipped_previews_never_look_like_speed(self) -> None:
+        def judged(passed: int) -> tuple[str, str, str]:
+            records = [self.held("qt", i, 90, 60, 25) for i in range(7)]
+            records += [self.held("after", i, 6, 60, 25, passed=passed) for i in range(7)]
+            table = report.collect(records)
+            rows = {row[1]: row[4] for row in report.goals(table, "after", "qt", "before")[0]}
+            case = "small-png-j-preview"
+            cost = rows[f"CPU per row of a held key, times qt: {case}"]
+            return (
+                cost,
+                rows[f"holds with under 5 previews on the way: {case}"],
+                report.skimming(table, "qt") + report.hold_failures(records),
+            )
+
+        self.assertEqual(judged(28)[:2], ("pass", "pass"))
+        self.assertNotIn("FEWER", judged(28)[2])
+        self.assertEqual(judged(10)[:2], ("no pass. FEWER PREVIEWS: 10 against 29", "pass"))
+        self.assertEqual(judged(1)[1], "fail")
+        self.assertIn("FEWER PREVIEWS: 1 against 29", judged(1)[2])
+        self.assertIn("only 1 previews on the way over 60 rows", judged(1)[2])
 
     def test_different_distances_are_pointed_out(self) -> None:
         records = [self.held("qt", 0, 90, 66, 25), self.held("after", 0, 90, 60, 25)]
         self.assertIn("10%, so compare per row only", report.distances(records))
         self.assertNotIn("only", report.distances([self.held("qt", 0, 90, 60, 25), self.held("after", 0, 90, 61, 25)]))
-
-    def test_the_same_policy_control_tells_skipped_work_from_speed(self) -> None:
-        labels = {"after-cpu", "after-same-policy-cpu", "qt", "x", "y"}
-        self.assertEqual(report.same_policy_pairs(labels, ["x=y", "x2=y2"]), {"after-cpu": "after-same-policy-cpu", "x": "y"})
-        records = [
-            self.held(l, i, ms, 60, 25)
-            for i in range(5)
-            for l, ms in (("qt", 570), ("after-cpu", 30), ("after-same-policy-cpu", 270))
-        ]
-        text = report.skipped_work(report.collect(records), {"after-cpu": "after-same-policy-cpu"}, "qt")
-        [line] = [[c.strip() for c in row.split("|")[5:-1]] for row in text.splitlines() if report.IN_ALL in row]
-        self.assertEqual(line, ["0.1 [0.1, 0.1]", "0.5 [0.5, 0.5]", "1", "5", "4 [4, 4]"])
 
     def test_never_is_worse_than_any_number(self) -> None:
         self.assertEqual(report.percentile([1, 2, report.NEVER], 50), 2)
@@ -266,6 +277,12 @@ class Runner(unittest.TestCase):
         self.assertIn("no file's preview", str(final(None, now=None)[1]))
         self.assertIn("came later", str(final(12)[1]))
         self.assertIn("never settled", str(final(12, 70, settled=False)[1]))
+
+    def test_the_previews_that_came_by_are_named(self) -> None:
+        passing = [[0, n * 1_000_000, number] for n, number in enumerate((12, None, 14, 14, 99, 20))]
+        found = parts._passed_previews({"passing": passing, "pressed": 0}, 10, 20)
+        self.assertEqual((found["on_the_way"], found["from_elsewhere"]), (2, [99]))
+        self.assertEqual(found["came"][0], [12, 0])
 
     def test_barcodes_tell_their_numbers_apart(self) -> None:
         codes = [tuple(material.barcode(number)) for number in range(256)]

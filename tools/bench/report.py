@@ -18,7 +18,7 @@ from typing import Any
 ROUNDS = 2000
 FEWEST_REPEATS = 5
 # Of the raw data, as in bench.py.
-FORMAT = 3
+FORMAT = 4
 # The label of the reference program.
 FLOOR = "floor"
 # In ms, for the 95th percentile of the reference program. A clock that costs more can't judge a goal of 16 ms.
@@ -31,8 +31,14 @@ DELAYED = "really delayed, ms"
 FINAL = "release until the final preview, ms"
 IN_ALL = "CPU, held and settling, ms/row"
 INSTRUCTIONS_IN_ALL = "instructions, held and settling, million/row"
-# In the label of a build that is the default in all but its preview policy.
-SAME_POLICY = "-same-policy"
+ON_THE_WAY = "previews on the way"
+TOTAL = "CPU, held and settling, ms"
+PER_PREVIEW = "CPU, held and settling, ms/preview shown"
+# So many files' previews have to come by while a key is held over small pictures, for the user to skim them.
+FEWEST_PREVIEWS = 5
+SKIMMED = "small-png"
+# A program that shows less than this part of the reference's previews does other work, and its cost can't pass a goal.
+COMPARABLE = 0.8
 NEVER = float("inf")
 
 Record = dict[str, Any]
@@ -143,12 +149,16 @@ def measures(record: Record) -> dict[str, list[float]]:
         # What comes after the release is one preview, however far the cursor went.
         found["CPU, settling, ms"] = settling["CPU, ms/row"] * rows
         found[IN_ALL] = held["CPU, ms/row"] + settling["CPU, ms/row"]
+        found[TOTAL] = found[IN_ALL] * rows
         found["CPU while held, % of a core"] = held["CPU, ms/row"] * rows / (data["held_ns"] / 1e6) * 100
         if (name := "instructions, million/row") in held and name in settling:
             found[INSTRUCTIONS_IN_ALL] = held[name] + settling[name]
         if preview := data.get("preview"):
             # A failure counts as never, so that it can't make a median look better.
             found[FINAL] = preview["visible"]["read"] if preview["visible"] else NEVER
+            found[ON_THE_WAY] = preview["on_the_way"]
+            shown = preview["on_the_way"] + bool(preview["visible"])
+            found[PER_PREVIEW] = found[IN_ALL] * rows / shown if shown else NEVER
     elif part in ("latency", "held", "validate", "hold"):
         samples = data["samples"]
         found = {VISIBLE: [s["visible"]["read"] for s in samples], COMMITTED: [s["visible"]["committed"] for s in samples]}
@@ -314,7 +324,9 @@ def _difference_of_medians(tagged: list[Any]) -> float:
     return median(v for with_delay, v in tagged if with_delay) - median(v for with_delay, v in tagged if not with_delay)
 
 
-HELD_KINDS = ("text", "png", "jpeg")
+HELD_KINDS = ("text", "small-png", "photo-png", "photo-jpeg")
+HELD_CASES = tuple(f"{kind}-{key}-preview" for kind in HELD_KINDS for key in "jk")
+PLAIN_CASES = tuple(f"{SKIMMED}-{key}-plain" for key in "jk")
 
 
 def goals(table: dict[Key, Samples], label: str, reference: str, before: str) -> tuple[list[list[str]], list[str]]:
@@ -341,7 +353,10 @@ def goals(table: dict[Key, Samples], label: str, reference: str, before: str) ->
         """Processor time is what the goal is about. Instructions stand beside it and pass or fail nothing."""
         cpu, instructions = (find((part, case, measure), median, base) for measure in measures)
         goal = f"{what}, times {base}: {case}"
-        row(f"CPU {goal}", cpu, limit, verdict(cpu, limit) if cpu else "unknown")
+        says = verdict(cpu, limit) if cpu else "unknown"
+        if part == "hold" and says != "fail" and (fewer := shows_fewer(table, case, label, base)):
+            says = f"no pass. {fewer}"
+        row(f"CPU {goal}", cpu, limit, says)
         says = "-"
         if cpu and instructions:
             same = (cpu.value <= limit) == (instructions.value <= limit)
@@ -353,9 +368,8 @@ def goals(table: dict[Key, Samples], label: str, reference: str, before: str) ->
 
     judge("steady idle CPU, % of a core", 0.5, ("idle", "idle", "CPU, % of a core"))
     judge("idle PSS, MiB (preferred)", 150, ("idle", "idle", "PSS, MiB"))
-    for preview in ("preview", "plain"):
-        for kind in HELD_KINDS:
-            judge_cost("per row of a held key", 2, "hold", f"{kind}-{preview}", reference, (IN_ALL, INSTRUCTIONS_IN_ALL))
+    for case in (*HELD_CASES, *PLAIN_CASES):
+        judge_cost("per row of a held key", 2, "hold", case, reference, (IN_ALL, INSTRUCTIONS_IN_ALL))
     for folder in ("small", "medium", "large"):
         for rate in ("repeat", "fast"):
             for preview in ("preview", "plain"):
@@ -368,21 +382,18 @@ def goals(table: dict[Key, Samples], label: str, reference: str, before: str) ->
         for p, limit in ((95, 16), (99, 33)):
             judge(f"{what} to visible, p{p}, ms", limit, (part, case, VISIBLE), lambda v, p=p: percentile(v, p))
     judge(f"start until a key works, times {reference}", 1.25, ("startup", "start", "first key acted on, ms"), base=reference)
-    for kind in HELD_KINDS:
-        case = f"{kind}-preview"
-        samples = table.get(("hold", case, FINAL, label))
-        wrong = [value == NEVER for value in pooled(samples, samples)] if samples else []
-        says = "unknown" if not samples else "fail" if any(wrong) else "pass" if len(samples) >= FEWEST_REPEATS else "unknown"
-        rows.append(
-            [
-                label,
-                f"holds without the right preview at rest: {kind}",
-                f"{sum(wrong)} of {len(wrong)}" if wrong else "-",
-                "0",
-                says,
-            ]
-        )
-        judge(f"release until the final preview, times {reference}: {kind}", 1, ("hold", case, FINAL), base=reference)
+    for case in HELD_CASES:
+        final, passed = (table.get(("hold", case, measure, label)) for measure in (FINAL, ON_THE_WAY))
+        wrong = [value == NEVER for value in pooled(final, final)] if final else []
+        goals_of_case = [(f"holds without the right preview at rest: {case}", wrong)]
+        if case.startswith(SKIMMED):
+            few = [value < FEWEST_PREVIEWS for value in pooled(passed, passed)] if passed else []
+            goals_of_case.append((f"holds with under {FEWEST_PREVIEWS} previews on the way: {case}", few))
+        for goal, failed in goals_of_case:
+            enough = final and len(final) >= FEWEST_REPEATS
+            says = "fail" if any(failed) else "pass" if enough else "unknown"
+            rows.append([label, goal, f"{sum(failed)} of {len(failed)}" if failed else "-", "0", says])
+        judge(f"release until the final preview, times {reference}: {case}", 1, ("hold", case, FINAL), base=reference)
     for kind in ("png", "jpeg", "webp", "pdf", "source", "archive"):
         judge(f"preview, times {reference}: {kind}", 1, ("previews", kind, "finished, ms"), base=reference)
     judge("memory growth, MiB/round", 0.1, ("memory", "rounds", "PSS slope, MiB/round, 2nd half"))
@@ -396,36 +407,55 @@ def goals(table: dict[Key, Samples], label: str, reference: str, before: str) ->
     return rows, disagree
 
 
-def skipped_work(table: dict[Key, Samples], pairs: dict[str, str], reference: str) -> str:
-    """The default beside the build that is the same but for its preview policy. What the policy saves is work that isn't
-    done, and not the same work done faster."""
-    rows = []
-    wanted = {IN_ALL, INSTRUCTIONS_IN_ALL, "CPU, settling, ms", FINAL, *COSTS}
-    for default, control in pairs.items():
-        for (part, case, name, label), samples in table.items():
-            other = table.get((part, case, name, control))
-            if label != default or name not in wanted or not other:
-                continue
-            key = (part, case, name)
-            tagged: dict[int, list[Any]] = {
-                r: [(True, v) for v in other[r]] + [(False, v) for v in samples[r]] for r in samples.keys() & other.keys()
-            }
-            less = estimate(tagged, _difference_of_medians)
-            none = " (no previews: expect none)" if case.endswith("plain") else ""
-            row = [part, case + none, name, times(table, key, default, reference), times(table, key, control, reference)]
-            row += [number(median(pooled(samples, samples))), number(median(pooled(other, other)))]
-            rows.append([default, *row, f"{number(less.value)} [{number(less.low)}, {number(less.high)}]"])
-    if not rows:
-        return ""
-    header = ["program", "part", "case", "measure", f"default, times {reference}", f"same policy, times {reference}"]
-    return grid([*header, "default", "same policy", "skipped preview work (same policy less default) [95%]"], sorted(rows))
+def hold_problems(record: Record) -> list[str]:
+    """What went wrong with the previews of a hold. Each counts against the program."""
+    preview = record["data"].get("preview")
+    if not record["valid"] or not preview:
+        return []
+    problems = [preview["failure"]] if preview["failure"] else []
+    if record["case"].startswith(SKIMMED) and preview["on_the_way"] < FEWEST_PREVIEWS:
+        problems.append(
+            f"only {preview['on_the_way']} previews on the way over {record['data']['rows']} rows, not {FEWEST_PREVIEWS}"
+        )
+    if preview["from_elsewhere"]:
+        problems.append(f"previews of rows that the cursor never was on: {preview['from_elsewhere']}")
+    return problems
 
 
 def hold_failures(records: list[Record]) -> str:
-    """Holds after which the pane didn't come to show the file under the cursor. Each is in the figures as never."""
-    failed = [r for r in records if r["valid"] and (r["data"].get("preview") or {}).get("failure")]
-    rows = [[r["binary"]["label"], r["case"], str(r["repeat"]), r["data"]["preview"]["failure"]] for r in failed]
+    rows = [[r["binary"]["label"], r["case"], str(r["repeat"]), problem] for r in records for problem in hold_problems(r)]
     return grid(["program", "case", "repeat", "failure"], rows) if rows else "None."
+
+
+def shows_fewer(table: dict[Key, Samples], case: str, label: str, reference: str) -> str:
+    """Says so if a program shows clearly fewer previews than the reference while a key is held. Less work isn't speed."""
+    own, other = (table.get(("hold", case, ON_THE_WAY, name)) for name in (label, reference))
+    if not own or not other or label == reference:
+        return ""
+    shown, wanted = median(pooled(own, own)), median(pooled(other, other))
+    return f"FEWER PREVIEWS: {number(shown)} against {number(wanted)}" if shown < COMPARABLE * wanted else ""
+
+
+def skimming(table: dict[Key, Samples], reference: str) -> str:
+    """What a held key costs, beside what it shows for it."""
+    rows = []
+    for (part, case, name, label), samples in sorted(
+        table.items(), key=lambda item: (item[0][1], item[0][3] != reference, item[0][3])
+    ):
+        if part != "hold" or name != "rows moved":
+            continue
+
+        def middle(measure: str, case: str = case, label: str = label) -> float | None:
+            found = table.get(("hold", case, measure, label))
+            return median(pooled(found, found)) if found else None
+
+        moved, shown = median(pooled(samples, samples)), middle(ON_THE_WAY)
+        cells = [middle(measure) for measure in (TOTAL, IN_ALL, PER_PREVIEW, INSTRUCTIONS_IN_ALL)]
+        part_shown = f"{number(shown)} ({shown / moved:.0%} of rows)" if shown is not None else "none: off"
+        rows.append([case, label, number(moved), part_shown, *("-" if c is None else number(c) for c in cells)])
+        rows[-1].append(shows_fewer(table, case, label, reference))
+    header = ["case", "program", "rows", ON_THE_WAY, "CPU ms in all", "ms/row", "ms/preview shown", "million instructions/row"]
+    return grid([*header, f"beside {reference}"], rows)
 
 
 def distances(records: list[Record]) -> str:
@@ -522,13 +552,6 @@ def load(paths: list[Path]) -> list[Record]:
     return sorted(records, key=lambda r: r["time"])
 
 
-def same_policy_pairs(labels: set[str], given: list[str]) -> dict[str, str]:
-    """Which build is the same-policy control of which default: `after-same-policy-cpu` of `after-cpu`, or as given."""
-    pairs = {label.replace(SAME_POLICY, ""): label for label in sorted(labels) if SAME_POLICY in label}
-    pairs |= dict(pair.split("=", 1) for pair in given)
-    return {default: control for default, control in pairs.items() if {default, control} <= labels}
-
-
 def section(records: list[Record], title: str, chosen: argparse.Namespace) -> None:
     """Everything about one output size. Sizes are never mixed."""
     table = collect(records)
@@ -539,16 +562,12 @@ def section(records: list[Record], title: str, chosen: argparse.Namespace) -> No
     if any(part in ("latency", "held") for part, *_ in table):
         print("\n## Latency\n\nRaw values. The floor is a row of its own and taken off nothing.\n\n" + percentiles(table))
     if moved := distances(records):
-        print("\n## A key held down\n\n" + moved)
-        print("\nHolds after which the right preview was not there (counted as never):\n\n" + hold_failures(records))
-    if skipped := skipped_work(table, same_policy_pairs(labels, chosen.same_policy), chosen.reference):
         print(
-            "\n## Skipped preview work\n\nThe default leaves out previews that a held key passes. The control has the same code but for that."
+            "\n## A key held down\n\nWhat it costs, and what it shows for that. The one on which the hold ends is shown too, and counts per preview.\n"
         )
-        print(
-            "So its column against the reference is speed with the same behavior, and the last one is work not done.\n\n"
-            + skipped
-        )
+        print(skimming(table, chosen.reference))
+        print("\nFailures with previews (one that never came right counts as never in the figures):\n\n" + hold_failures(records))
+        print("\nHow far the cursor went:\n\n" + moved)
     print(
         "\n## Goals\n\nPass or fail needs the whole 95% interval on one side, and 5 repeats. CPU goals are judged on processor time."
     )
@@ -568,13 +587,6 @@ def main() -> int:
     parser.add_argument("raw", nargs="+", type=Path)
     parser.add_argument("--reference", default="qt")
     parser.add_argument("--before", default="before")
-    parser.add_argument(
-        "--same-policy",
-        action="append",
-        default=[],
-        metavar="DEFAULT=CONTROL",
-        help=f"a pair whose labels don't follow {SAME_POLICY}",
-    )
     parser.add_argument("--quiet-load", type=float, default=2)
     chosen = parser.parse_args()
     records = load(chosen.raw)

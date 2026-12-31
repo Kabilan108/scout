@@ -17,9 +17,11 @@ VARIANTS = 400
 IMAGES = 24
 GIF = "11-moving.gif"
 # Raised whenever what `build` makes changes, so that old files are not taken for new ones.
-VERSION = 3
+VERSION = 4
 # Folders to hold a key in. Every file's preview shows the file's row as a barcode, which harness-input reads.
-HELD = {"text": "txt", "png": "png", "jpeg": "jpg"}
+HELD = ("text", "small-png", "photo-png", "photo-jpeg")
+# Their pictures. The small ones are drawn at their own size, the photos have to be shrunk.
+HELD_SIZES = {"small-png": (640, 426), "photo-png": (3000, 2000), "photo-jpeg": (3000, 2000)}
 HELD_FILES = 160
 # Where the barcode's two columns are in a picture, as parts of its width: what they fill, and where to read them.
 BAR_COLUMNS = (0.11, 0.21)
@@ -78,7 +80,7 @@ def barcode(number: int) -> list[bool]:
 
 
 def held_item(kind: str, row: int) -> str:
-    extension = EXTENSIONS[row % len(EXTENSIONS)] if kind == "text" else HELD[kind]
+    extension = EXTENSIONS[row % len(EXTENSIONS)] if kind == "text" else {"png": "png", "jpeg": "jpg"}[kind.split("-")[1]]
     return f"item-{row:06}.{extension}"
 
 
@@ -107,9 +109,16 @@ def _held_folder(folder: Path, kind: str) -> None:
             lines = [line for bit in barcode(row) for line in ("█" * (8 if bit else 4), "")]
             path.write_text("\n".join(lines) + "\n" + _text(row, EXTENSIONS[row % len(EXTENSIONS)]))
         return
-    size = (1200, 800) if kind == "png" else (2400, 1600)
+    size = HELD_SIZES[kind]
     grain = folder.with_name(f"{kind}.miff")
-    _picture(grain, size)
+    # A PNG keeps every bit of grain, and 160 photos of it would be gigabytes. So theirs is coarser.
+    coarse = 3 if kind == "photo-png" else 1
+    noise = ["-attenuate", "0.3", "+noise", "gaussian"] if kind == "photo-jpeg" else []
+    subprocess.run(
+        ["magick", "-seed", "7", "-size", f"{size[0] // coarse}x{size[1] // coarse}", "plasma:fractal", *noise]
+        + ["-resize", f"{size[0]}x{size[1]}!", "-depth", "8", str(grain)],
+        check=True,
+    )
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda row: _held_picture(paths[row], grain, size, row), range(HELD_FILES)))
     grain.unlink()
