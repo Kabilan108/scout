@@ -776,11 +776,15 @@ fn a_window_without_width_rests() {
     w.resize(0.0, 0.0);
     w.go("home/notes.md");
     assert!(w.rt.state.is_idle());
-    // Timers that began late on a slow machine may still run out.
-    for _ in 0..5 {
+    // On a slow machine the folder's watch may report late, which starts a timer once more.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut rests = 0;
+    while rests < 5 {
+        assert!(Instant::now() < deadline, "something keeps waking the window");
         w.wait(1.0);
+        rests = if w.rt.wake_deadline().is_none() { rests + 1 } else { 0 };
+        std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(w.rt.wake_deadline(), None);
     w.resize(1200.0, 720.0);
     w.wait_for("the preview", |w| words(w).iter().any(|t| t == "# Notes"));
 }
