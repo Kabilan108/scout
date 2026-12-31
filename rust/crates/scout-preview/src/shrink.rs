@@ -91,15 +91,22 @@ impl Shrinker {
         if self.taken == self.from.1 {
             return;
         }
-        self.line.fill([0.0; 4]);
+        // Summed up here and not in `line`, where each pixel would wait for the one before it to be written.
+        let (mut at, mut sum) = (0, [0.0; 4]);
         for (pixel, &(column, share)) in row.iter().zip(&self.columns) {
             let color = weighted(pixel);
             let column = column as usize;
-            add(&mut self.line[column], color, share);
+            if column != at {
+                self.line[at] = sum;
+                (at, sum) = (column, [0.0; 4]);
+            }
+            add(&mut sum, color, share);
             if share < 1.0 {
-                add(&mut self.line[column + 1], color, 1.0 - share);
+                self.line[at] = sum;
+                (at, sum) = (at + 1, color.map(|c| c * (1.0 - share)));
             }
         }
+        self.line[at] = sum;
         let (_, share, ends) = place(self.taken, self.from.1, self.to.1);
         for (sum, &color) in self.current.iter_mut().zip(&self.line) {
             add(sum, color, share);
