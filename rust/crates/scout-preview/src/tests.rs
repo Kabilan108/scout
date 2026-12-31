@@ -187,6 +187,61 @@ fn pdf_pages_that_fail_say_so() {
 }
 
 #[test]
+fn pages_come_as_plain_pixels() {
+    let dir = folder();
+    let path = write(&dir, "doc.pdf", pdf(1));
+    let page = write(&dir, "page.ppm", [&b"P6\n2 1\n255\n"[..], &RED[..3], &BLUE[..3]].concat());
+    let arguments = dir.path().join("arguments");
+    let script = format!("printf '%s\\n' \"$@\" > '{}'\ncat '{}'", arguments.display(), page.display());
+    let helpers = Helpers { pdftoppm: Some(stand_in(&dir, "pdftoppm", &script)), ..Helpers::default() };
+    let Some(Preview::Pdf { image, .. }) = show_with(&path, 1, None, &helpers, &Cancel::default()) else { panic!("no page") };
+    let frame = &image.frames[0];
+    assert_eq!((frame.width, frame.height, &frame.rgba[..]), (2, 1, &[RED, BLUE].concat()[..]));
+    assert!(!image.has_alpha);
+    let asked = fs::read_to_string(&arguments).expect("the stand-in ran");
+    assert_eq!(asked, format!("-f\n1\n-l\n1\n-scale-to\n600\n-singlefile\n--\n{}\n", path.display()));
+}
+
+#[test]
+fn pages_that_are_not_what_was_asked_for_are_refused() {
+    let none = Cancel::default();
+    let page = |header: &str, pixels: usize| [header.as_bytes(), &vec![9; pixels]].concat();
+    let decoded = |data: &[u8]| images::decode_page(data, 600, &none).expect("not cancelled");
+    assert_eq!(decoded(&page("P6\n600 400\n255\n", 600 * 400 * 3)).map(|f| (f.width, f.height)), Some((600, 400)));
+    for (header, pixels) in [
+        ("", 0),
+        ("P6", 0),
+        ("P6\n", 0),
+        ("P6\n2 2\n255", 0),
+        ("P5\n2 2\n255\n", 12),
+        ("P62 2\n255\n", 12),
+        ("P6\n2\n255\n", 12),
+        ("P6\n-2 2\n255\n", 12),
+        ("P6\n2 2\n65535\n", 24),
+        ("P6\n0 2\n255\n", 0),
+        ("P6\n2 0\n255\n", 0),
+        ("P6\n2 2\n255\n", 11),
+        ("P6\n2 2\n255\n", 13),
+        ("P6\n700 1\n255\n", 2100),
+        ("P6\n4294967295 4294967295\n255\n", 12),
+        ("P6\n99999999999999999999 1\n255\n", 12),
+    ] {
+        assert!(decoded(&page(header, pixels)).is_none(), "{header:?} and {pixels} bytes");
+    }
+    let cancelled = Cancel::default();
+    cancelled.cancel();
+    assert!(images::decode_page(&page("P6\n2 2\n255\n", 12), 600, &cancelled).is_none());
+
+    // More than a page can take isn't even read.
+    let dir = folder();
+    let path = write(&dir, "doc.pdf", pdf(1));
+    let flood = stand_in(&dir, "flood", "printf 'P6\\n600 600\\n255\\n'\nexec cat /dev/zero");
+    let endless = Helpers { pdftoppm: Some(flood), ..Helpers::default() };
+    let shown = show_with(&path, 1, None, &endless, &none).expect("not cancelled");
+    assert_eq!(card(&shown).1, "no preview available");
+}
+
+#[test]
 fn cancelling_kills_the_helper() {
     let dir = folder();
     let path = write(&dir, "doc.pdf", pdf(1));
@@ -292,7 +347,7 @@ fn helpers_that_hang_or_flood_are_stopped() {
     let flood = stand_in(&dir, "flood", &format!("exec head -c {} /dev/zero", helper::MOST_OUTPUT + 1));
     let args = [];
     let none = Cancel::default();
-    assert_eq!(helper::run(&flood, &args, Duration::from_secs(20), &none, &none), Some(None));
+    assert_eq!(helper::run(&flood, &args, Duration::from_secs(20), helper::MOST_OUTPUT, &none, &none), Some(None));
 }
 
 #[test]

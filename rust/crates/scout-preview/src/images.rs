@@ -241,6 +241,47 @@ pub fn decode_png(bytes: Vec<u8>, cancel: &Cancel) -> Option<Option<Frame>> {
     Some(decoded)
 }
 
+/// The most bytes a page takes that fits a square of `side`: its pixels and a short header.
+pub fn page_bytes(side: u32) -> usize {
+    let side = side as usize + 1;
+    side * side * 3 + 64
+}
+
+/// A page as pdftoppm prints it, a binary PPM that fits a square of `side`. `None` once cancelled, `Some(None)` for
+/// anything else.
+pub fn decode_page(ppm: &[u8], side: u32, cancel: &Cancel) -> Option<Option<Frame>> {
+    // Rounding may add a pixel.
+    let Some((width, height, rgb)) = read_ppm(ppm).filter(|&(width, height, _)| width.max(height) <= side + 1) else {
+        return Some(None);
+    };
+    let mut rgba: Arc<[u8]> = std::iter::repeat_n(0, rgb.len() / 3 * 4).collect();
+    let rows = Arc::get_mut(&mut rgba)?.chunks_exact_mut(width as usize * 4);
+    for (y, (row, rgb)) in rows.zip(rgb.chunks_exact(width as usize * 3)).enumerate() {
+        if y % raster::ROWS == 0 && cancel.is_cancelled() {
+            return None;
+        }
+        for (to, &[r, g, b]) in row.as_chunks_mut::<4>().0.iter_mut().zip(rgb.as_chunks::<3>().0) {
+            *to = [r, g, b, 255];
+        }
+    }
+    Some(Some(Frame { rgba, width, height, delay_ms: 0 }))
+}
+
+/// The size, and the samples of exactly that many pixels.
+fn read_ppm(data: &[u8]) -> Option<(u32, u32, &[u8])> {
+    let mut rest = data.strip_prefix(b"P6")?;
+    let mut number = || {
+        let (space, after) = rest.split_first()?;
+        let end = after.iter().position(|byte| !byte.is_ascii_digit())?;
+        rest = &after[end..];
+        space.is_ascii_whitespace().then(|| str::from_utf8(&after[..end]).ok()?.parse::<u32>().ok())?
+    };
+    let (width, height, most) = (number()?, number()?, number()?);
+    let pixels = rest.split_first().filter(|(space, _)| space.is_ascii_whitespace())?.1;
+    let expected = u64::from(width).checked_mul(u64::from(height))?.checked_mul(3)?;
+    (most == 255 && expected > 0 && pixels.len() as u64 == expected).then_some((width, height, pixels))
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Fit {
     Pane(Target),
