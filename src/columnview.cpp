@@ -189,7 +189,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         painter->drawRoundedRect(row.adjusted(0.75, 0.75, -0.75, -0.75), 4, 4);
     } else if (isCurrent) {
         painter->setBrush(pal.surface);
-        painter->setPen(active ? QPen(pal.accent, 1.2) : Qt::NoPen);
+        painter->setPen(active && pal.cursorRing ? QPen(pal.accent, 1.2) : Qt::NoPen);
         painter->drawRoundedRect(row.adjusted(0.6, 0.6, -0.6, -0.6), 4, 4);
     }
     if (marked) {
@@ -214,7 +214,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     if (marked)
         nameColor = pal.yellow;
     else if (kind == EntryKind::Directory)
-        nameColor = pal.accent;
+        nameColor = pal.directory;
     else if (kind == EntryKind::Executable)
         nameColor = pal.green;
     else if (kind == EntryKind::Broken)

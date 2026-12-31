@@ -35,6 +35,10 @@ void paintSelection(QPainter &p, const QRectF &row);
 // "↑↓ move · Enter run · Esc close": the first word of each part is its key.
 void paintHint(QPainter &p, const QRect &row, const QString &hint, Qt::Alignment align = Qt::AlignLeft);
 int hintWidth(const QString &hint);
+// Keys from keyLabel, two spaces between alternatives: bare text, or keycaps
+// when the theme has a keyFill.
+void paintKeys(QPainter &p, const QRectF &row, const QString &keys, Qt::Alignment align = Qt::AlignLeft);
+int keysWidth(const QString &keys);
 // Keys as people write them: "Ctrl-k", "Enter", "←".
 QString keyLabel(const QStringList &keys);
 } // namespace card

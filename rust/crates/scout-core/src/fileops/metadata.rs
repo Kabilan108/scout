@@ -1,9 +1,15 @@
 //! Extended attributes, access lists and modes of copies.
 
+use std::ffi::OsStr;
 use std::os::fd::AsFd;
+use std::os::unix::ffi::OsStrExt;
 
-use rustix::fs::{Mode, XattrFlags, fchmod, fgetxattr, flistxattr, fsetxattr};
+use rustix::fs::{FileType, Mode, fchmod, fgetxattr, flistxattr};
 use rustix::io::{Errno, Result};
+
+use super::run::SetAttribute;
+use super::sys::Stat;
+use crate::{display_name, os_message};
 
 const ACCESS_LIST: &[u8] = b"system.posix_acl_access";
 const ACCESS_LISTS: &[u8] = b"system.posix_acl_";
@@ -35,22 +41,58 @@ impl Attributes {
         Ok(Self(attributes))
     }
 
-    /// Gives a finished copy its attributes and exactly this mode. What its file system doesn't know is left out.
-    pub fn apply(&self, copy: impl AsFd, mut mode: Mode) -> Result<()> {
+    /// Gives a finished copy of `source` its attributes and then exactly its mode. Returns what the copy can't take:
+    /// "copied without user.tag (Operation not supported)". `moving` is for a copy that replaces its source.
+    pub fn finish(&self, set: &SetAttribute, copy: impl AsFd, source: &Stat, moving: bool) -> Option<String> {
+        let mut lost = Vec::new();
+        let mut why = None;
+        let mut list_lost = false;
         for (name, value) in &self.0 {
-            match fsetxattr(&copy, name.as_slice(), value, XattrFlags::empty()) {
-                Ok(()) => {}
-                // Without its list, the mode alone could let in the group, and anyone the list was there to keep out.
-                Err(Errno::OPNOTSUPP | Errno::NOSYS | Errno::INVAL) if name == ACCESS_LIST => mode -= Mode::RWXG | Mode::RWXO,
-                Err(Errno::OPNOTSUPP | Errno::NOSYS) => {}
-                // In a container, a list can name users that don't exist there.
-                Err(Errno::INVAL) if name.starts_with(ACCESS_LISTS) => {}
-                Err(error) => return Err(error),
+            if let Err(error) = set(copy.as_fd(), name, value) {
+                why.get_or_insert(error);
+                lost.push(described(name));
+                list_lost |= name == ACCESS_LIST;
             }
         }
-        // Some file systems have no modes to set. The copy is complete without them.
+        let mut mode = source.mode;
+        // Without its list, the group bits would let in everyone the list kept out.
+        if list_lost {
+            mode -= Mode::RWXG | Mode::RWXO;
+        }
+        // A copy belongs to whoever made it, and must not lend that user's rights to others. A move keeps them where the
+        // owner or the group stays.
+        let made = Stat::of(&copy).ok().filter(|_| moving);
+        if source.kind == FileType::RegularFile {
+            if made.is_none_or(|made| made.uid != source.uid) {
+                mode -= Mode::SUID;
+            }
+            if made.is_none_or(|made| made.gid != source.gid) {
+                mode -= Mode::SGID;
+            }
+        }
+        // After the list, whose write changes the mode. The source's mode agrees with its list, so this leaves the list as
+        // it was. Some file systems have no modes to set, and the copy is complete without one.
         let _ = fchmod(&copy, mode);
-        Ok(())
+        if moving {
+            let kept = Stat::of(&copy).map_or(Mode::empty(), |made| made.mode);
+            for (bit, name) in [(Mode::SUID, "its setuid bit"), (Mode::SGID, "its setgid bit")] {
+                if source.mode.contains(bit) && !kept.contains(bit) {
+                    why.get_or_insert(Errno::PERM);
+                    lost.push(name.into());
+                }
+            }
+        }
+        let why = os_message(&why?.into());
+        let alone = if list_lost { ", so only its owner has access" } else { "" };
+        Some(format!("copied without {}{alone} ({why})", lost.join(", ")))
+    }
+}
+
+fn described(name: &[u8]) -> String {
+    match name {
+        ACCESS_LIST => "its access control list".into(),
+        name if name.starts_with(ACCESS_LISTS) => "its default access control list".into(),
+        name => display_name(OsStr::from_bytes(name)),
     }
 }
 

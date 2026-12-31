@@ -6,13 +6,25 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use scout_core::entry::FileEntry;
-use scout_core::listing::{ViewOptions, sort_entries};
+use scout_core::listing::{ViewOptions, Vigil, sort_entries};
 use scout_core::matcher::NameMatcher;
+
+use crate::memory;
+
+/// More entries than this are freed on another thread, and their memory goes back to the system.
+const LARGE: usize = 10_000;
 
 type Accept = Rc<dyn Fn(&FileEntry) -> bool>;
 
 /// What listing a folder gave.
 pub type Listing = Result<Vec<FileEntry>, String>;
+
+/// For a listing nobody needs any more.
+pub(crate) fn let_go(entries: Vec<FileEntry>) {
+    if entries.len() > LARGE {
+        memory::release(entries);
+    }
+}
 
 /// Written while drawing, read by the next key: how big the list is and how far it is scrolled.
 #[derive(Default)]
@@ -22,6 +34,21 @@ pub struct Viewport {
     pub offset: Cell<f32>,
 }
 
+/// What a report that the folder changed is measured against. The first one only says that watching it began.
+#[derive(Default)]
+pub(crate) enum Since {
+    /// Only listing it again tells.
+    #[default]
+    Unknown,
+    /// Its first listing is under way. True once a report came in the meantime.
+    Listing(bool),
+    Listed(Vigil),
+}
+
+/// How high a list is taken to be until it is laid out: as in a window of the usual size. The first picture is right
+/// then, and in a smaller window the second.
+const ASSUMED_HEIGHT: f32 = 660.0;
+
 #[derive(Default)]
 pub struct Folder {
     pub path: PathBuf,
@@ -29,7 +56,11 @@ pub struct Folder {
     pub error: Option<String>,
     pub cursor: usize,
     pub viewport: Rc<Viewport>,
+    /// The cursor was scrolled to before the list was laid out for the first time, so its real height is still to count.
+    pub(crate) scroll_waits: bool,
     all: Vec<FileEntry>,
+    /// The options `all` was last sorted by.
+    sorted_by: ViewOptions,
     rows: Vec<usize>,
     filter: String,
     accept: Option<Accept>,
@@ -37,6 +68,7 @@ pub struct Folder {
     pub asked: u64,
     /// The number of the listing it shows. Those started before come too late.
     pub listed: u64,
+    pub(crate) since: Since,
     /// Goes up with every change of the rows.
     pub version: u64,
 }
@@ -54,6 +86,7 @@ impl Folder {
     pub fn open(&mut self, path: &Path) {
         if self.path != path {
             self.path = path.into();
+            self.since = Since::Unknown;
             self.clear_rows();
             self.filter.clear();
         }
@@ -61,6 +94,7 @@ impl Folder {
 
     pub fn close(&mut self) {
         self.path = PathBuf::new();
+        self.since = Since::Unknown;
         self.clear_rows();
         self.filter.clear();
     }
@@ -68,8 +102,8 @@ impl Folder {
     fn clear_rows(&mut self) {
         self.loaded = false;
         self.error = None;
-        self.all.clear();
-        self.rows.clear();
+        let_go(std::mem::take(&mut self.all));
+        self.rows = Vec::new();
         self.cursor = 0;
         self.version += 1;
     }
@@ -91,6 +125,16 @@ impl Folder {
         if let Ok(entries) = &mut listed {
             sort_entries(entries, options);
         }
+        self.fill_sorted(listed, options, options)
+    }
+
+    /// As [`Folder::fill`], for a listing that [`sort_entries`] sorted by `sorted_by` already.
+    pub fn fill_sorted(&mut self, mut listed: Listing, sorted_by: ViewOptions, options: ViewOptions) -> bool {
+        if let Ok(entries) = &mut listed
+            && !sorted_by.sorts_as(options)
+        {
+            sort_entries(entries, options);
+        }
         let same = match &listed {
             Ok(entries) => self.error.is_none() && self.all == *entries,
             Err(error) => self.error.as_ref() == Some(error),
@@ -102,10 +146,11 @@ impl Folder {
         match listed {
             Ok(entries) => {
                 self.all = entries;
+                self.sorted_by = options;
                 self.error = None;
             }
             Err(error) => {
-                self.all.clear();
+                self.all = Vec::new();
                 self.error = Some(error);
             }
         }
@@ -113,9 +158,12 @@ impl Folder {
         true
     }
 
-    /// Sorts and filters again.
+    /// Sorts, if the order changed, and filters again.
     pub fn arrange(&mut self, options: ViewOptions) {
-        sort_entries(&mut self.all, options);
+        if !self.sorted_by.sorts_as(options) {
+            sort_entries(&mut self.all, options);
+            self.sorted_by = options;
+        }
         let matcher = NameMatcher::new(&self.filter);
         self.rows = (0..self.all.len())
             .filter(|&i| {
@@ -188,8 +236,9 @@ impl Folder {
 
     /// Where to scroll so the cursor keeps some rows of context, or `None` if it already does.
     pub fn scroll_for_cursor(&self, row_height: f32) -> Option<f32> {
-        let height = self.viewport.height.get();
-        if height <= 0.0 || self.rows.is_empty() {
+        let known = self.viewport.height.get();
+        let height = if known > 0.0 { known } else { ASSUMED_HEIGHT };
+        if self.rows.is_empty() {
             return None;
         }
         let margin = (3.0 * row_height).min(height / 4.0);

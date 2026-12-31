@@ -76,7 +76,7 @@ impl Run<'_> {
         let bytes = measure(self, &next.from);
         self.update(|p| p.total_bytes += bytes);
         let name = next.exact.as_ref().unwrap_or(&next.from.name);
-        let Some(staged) = stage(self, &next.from, &next.into, name) else { return remove_empty(&next.parents) };
+        let Some(staged) = stage(self, &next.from, &next.into, name, true) else { return remove_empty(&next.parents) };
         let mut waiting = self.waiting.borrow_mut();
         waiting.since.get_or_insert_with(Instant::now);
         waiting.moves.push((next, staged));
@@ -121,11 +121,18 @@ impl Run<'_> {
             if let Err(error) = written {
                 self.update(|p| p.created.push(to));
                 let reason = format!("the copy could not be written to the disk: {}", os_message(&error.into()));
-                self.failed(&m, &format!("copied, but the original was kept, because {reason}"));
+                self.failed(&m, &format!("copied, but the original was kept: {reason}"));
                 continue;
             }
             if !staged.is_at(&to) {
-                self.failed(&m, "copied, but the original was kept, because the copy was moved or deleted meanwhile");
+                self.failed(&m, "copied, but the original was kept: the copy was moved or deleted meanwhile");
+                continue;
+            }
+            // Removing the original would lose for good what the copy couldn't keep.
+            if !staged.lost.is_empty() {
+                self.update(|p| p.created.push(to));
+                self.failed(&m, "copied, but the original was kept: the copy lacks some of its metadata");
+                self.report_lost(&staged);
                 continue;
             }
             let removed = remove(self, &m.from, Which::Copied(&staged.copied));

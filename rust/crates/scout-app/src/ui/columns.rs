@@ -1,7 +1,9 @@
 //! A column of files. Qt source: EntryDelegate::paint in columnview.cpp.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use rune::text::TextHighlight;
-use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
+use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, memo, row, text};
 use rune_kit::ScrollBarStyle;
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry, human_size};
@@ -17,6 +19,12 @@ use crate::window::Scout;
 
 /// The width of a scroll bar.
 pub const BAR: f32 = 8.0;
+
+/// How much of a list stays built above and below the screen, in screens. Every row of it is built and laid out again
+/// with each move of the cursor.
+const OVERSCAN: f32 = 0.25;
+/// The list builds further rows when it is scrolled this close to the last one it has.
+const EDGE: f32 = 0.1;
 
 /// A thin thumb, there whenever the content overflows.
 pub fn scroll_bar(p: &Palette) -> ScrollBarStyle {
@@ -57,12 +65,15 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
         |words: String, c: Rgb| el().px(12.0).py(8.0).w_full().child(text(words).font(s.look.font()).color(color(c)).wrap());
     // Also without rows, or going back to a folder would count on the height the column had before.
     let (viewport, area) = (shown.viewport.clone(), shown.viewport.clone());
-    let base = base.on_layout_tx(move |_: &mut Scout, [_, _, _, height], tx| {
-        if area.height.replace(height) == height {
+    let base = base.on_layout_tx(move |s: &mut Scout, [_, _, _, height], tx| {
+        let same = area.height.replace(height) == height;
+        if s.folder(slot).scroll_waits {
+            s.scroll_to_cursor(slot, tx);
+        } else if same {
             tx.live_only();
-        } else {
-            tx.instant();
+            return;
         }
+        tx.instant();
     });
     match shown.emptiness() {
         Emptiness::Error(error) => base.child(note(error, p.red)),
@@ -71,6 +82,7 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
         Emptiness::Rows => {
             let height = s.look.row_height();
             let (version, cursor) = (shown.version, shown.cursor);
+            let painted = appearance(s, bg);
             // The bar takes its room from the rows, as in Qt.
             let overflows = viewport.height.get() > 0.0 && shown.len() as f32 * height > viewport.height.get();
             let list = col()
@@ -91,12 +103,17 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
                             shown.len(),
                             height,
                             |_: &Scout, i| i.to_string().into(),
-                            move |s: &Scout, i| match folder(s, slot).entry(i) {
-                                Some(entry) => entry_row(s, slot, entry, i, i == cursor, bg),
-                                None => el().h(height),
+                            move |s: &Scout, i| {
+                                let shown = folder(s, slot);
+                                let Some(entry) = shown.entry(i) else { return el().h(height) };
+                                let state = RowState::of(s, slot, entry, i == cursor);
+                                // The version stands for the entry and its place, which the row's handlers keep.
+                                let inputs = (shown.version, state, searched(s, slot), painted);
+                                memo(format!("{}-{i}", key(slot)), inputs, || entry_row(s, slot, entry, i, state, bg))
                             },
                         )
                         .virtual_rows_version(version)
+                        .virtual_overscan(OVERSCAN, EDGE)
                         .virtual_row_heights(move |_: &Scout, _| height)
                         .virtual_row_heights_version(height.to_bits()),
                 );
@@ -118,11 +135,40 @@ pub fn name_color(entry: &FileEntry, kind: EntryKind, marked: bool, bg: Rgb, p: 
     if entry.is_hidden() { readable(mix(c, bg, 0.35), &[bg], c) } else { c }
 }
 
-fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool, bg: Rgb) -> El {
+/// The colors and the font of every row, as one number.
+fn appearance(s: &Scout, bg: Rgb) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (s.look.palette(), bg, s.look.family, s.look.text_size().to_bits(), s.look.line_height().to_bits()).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// What can change in a row while its folder's rows stay the same.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct RowState {
+    at_cursor: bool,
+    marked: bool,
+    under_drag: bool,
+}
+
+impl RowState {
+    fn of(s: &Scout, slot: Slot, entry: &FileEntry, at_cursor: bool) -> Self {
+        let under_drag = s.drag.over.as_ref().is_some_and(|(over, path)| *over == slot && *path == entry.path);
+        Self { at_cursor, marked: s.marks.contains(&entry.path), under_drag }
+    }
+}
+
+/// What lights up in the rows, and the width that says how much of a name does.
+fn searched(s: &Scout, slot: Slot) -> Option<(&str, u32)> {
+    let shown = &s.search.shown;
+    (matches!(slot, Slot::Current) && !shown.is_empty()).then(|| (shown.pattern(), s.current.viewport.width.get().to_bits()))
+}
+
+/// Used again until something changes in what [`column`] hands to `memo`. Whatever a row shows, or its handlers keep,
+/// has to be in there.
+fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, state: RowState, bg: Rgb) -> El {
     let p = s.look.palette();
     let kind = EntryKind::of(entry);
-    let marked = s.marks.contains(&entry.path);
-    let under_drag = s.drag.over.as_ref().is_some_and(|(over, path)| *over == slot && *path == entry.path);
+    let RowState { at_cursor, marked, under_drag } = state;
     let row_bg = if at_cursor || under_drag { p.surface } else { bg };
     let size = if entry.is_dir { String::new() } else { human_size(entry.size) };
     let right = match (entry.is_symlink, size.is_empty()) {

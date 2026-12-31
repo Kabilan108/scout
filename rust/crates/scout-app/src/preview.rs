@@ -474,13 +474,13 @@ impl Scout {
         tx.instant();
         match loaded {
             Loaded::Unchanged => return moved,
-            Loaded::Folder(entry, stamp, listed) => {
+            Loaded::Folder(entry, stamp, listed, sorted_by) => {
                 let options = self.options;
                 let same = self.is_shown(&entry);
                 self.replace_shown(Shown::Folder, entry, stamp);
                 let path = self.preview.entry.path.clone();
                 self.inside.open(&path);
-                self.inside.fill(listed, options);
+                self.inside.fill_sorted(listed, sorted_by, options);
                 // Listings asked for before are of another folder, or older.
                 self.inside.listed = self.inside.asked;
                 self.preview.rested.set(tx.clock() + RESTED, tx);

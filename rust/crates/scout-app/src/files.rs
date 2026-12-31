@@ -16,8 +16,11 @@ use scout_core::chooser::clean_path;
 use scout_core::clipboard::{ClipboardFiles, GNOME_COPIED, KDE_CUT, PLAIN, URI_LIST};
 use scout_core::commands::expand_home;
 use scout_core::entry::{EntryKind, FileEntry};
-use scout_core::fileops::{self, Job, Task, TaskId, TaskKind, TaskState, rename_all, rename_no_replace};
-use scout_core::undo::UndoAction;
+use scout_core::fileops::{
+    self, Job, RECOVERY_NEEDED, Task, TaskId, TaskKind, TaskState, busy_message, busy_rename, is_busy, rename_no_replace,
+    rename_unchanged,
+};
+use scout_core::undo::{FileStamp, UndoAction};
 use scout_core::{display_name, logging, os_message};
 
 use crate::navigation::Slot;
@@ -411,8 +414,8 @@ impl Scout {
                 self.undo_stack.mark_undo_task(task.id());
                 self.info(message, tx);
             }
-            Some(UndoAction::Rename(renames)) => {
-                let worked = self.apply_renames(&renames, false, tx);
+            Some(UndoAction::Rename(renames, stamps)) => {
+                let worked = self.apply_renames(&renames, &stamps, false, tx);
                 if worked {
                     self.say(Level::Success, message, tx);
                 }
@@ -493,6 +496,10 @@ impl Scout {
     /// `to` counts from the folder `from` is in, whatever shows by now.
     fn rename_to(&mut self, from: &Path, to: &Path, tx: &mut Tx) -> bool {
         let to = clean_path(&from.parent().unwrap_or(from).join(to));
+        if busy_rename(&[(from.to_owned(), to.clone())]).is_some() {
+            self.error(busy_message(&format!("rename {}", base_name(from))), tx);
+            return false;
+        }
         let renamed = if to == from { Err(ErrorKind::AlreadyExists.into()) } else { rename_no_replace(from, &to) };
         if let Err(e) = renamed {
             let taken = e.kind() == ErrorKind::AlreadyExists;
@@ -544,6 +551,9 @@ impl Scout {
         }
         let path = clean_path(&self.current.path.join(expand_home(name, &self.places.home)));
         let shown = self.tilde(&path);
+        if path.symlink_metadata().is_err() && is_busy(&path) {
+            return self.error(busy_message(&format!("create {shown}")), tx);
+        }
         match fileops::create(&path, name.ends_with('/')) {
             Ok(()) => {
                 let first = path.ancestors().find(|p| p.parent() == Some(&self.current.path)).map(Path::to_owned);
@@ -562,10 +572,28 @@ impl Scout {
     }
 
     /// Runs here and not in the background: a window that closed halfway would leave files under temporary names.
-    /// Marks and the cursor go along. False, with a message, if something couldn't be renamed.
-    pub fn apply_renames(&mut self, renames: &[(PathBuf, PathBuf)], record: bool, tx: &mut Tx) -> bool {
+    /// `stamps` tell what each was when the renames were checked.
+    fn apply_renames(&mut self, renames: &[(PathBuf, PathBuf)], stamps: &[FileStamp], record: bool, tx: &mut Tx) -> bool {
         self.settle(tx);
-        let (done, problems) = rename_all(renames);
+        let (done, problems) = rename_unchanged(renames, stamps);
+        self.renamed(&done, &problems, record, tx)
+    }
+
+    /// The question before a bulk rename was answered with yes.
+    pub(crate) fn rename_checked(&mut self, renames: &[(PathBuf, PathBuf)], stamps: &[FileStamp], tx: &mut Tx) {
+        match busy_rename(renames) {
+            Some((from, _)) => {
+                self.error(format!("can't rename {} while a task is using it; nothing renamed", base_name(from)), tx);
+            }
+            None => {
+                self.apply_renames(renames, stamps, true, tx);
+            }
+        }
+    }
+
+    /// Takes in what [`rename_unchanged`] did. Marks, the cursor and undo go along, also with what couldn't be put back.
+    /// False, with a message, if something couldn't be renamed.
+    pub fn renamed(&mut self, done: &[(PathBuf, PathBuf)], problems: &[String], record: bool, tx: &mut Tx) -> bool {
         let here = self.current.path.clone();
         let under_cursor = self.last_selected.get(&here).map(|name| here.join(name));
         let marked: Vec<&PathBuf> = done.iter().filter(|(from, _)| self.marks.contains(from)).map(|(_, to)| to).collect();
@@ -576,9 +604,17 @@ impl Scout {
             None => self.list(Slot::Current),
         }
         if record {
-            self.undo_stack.record_renames(&done);
+            self.undo_stack.record_renames(done);
         }
         if let Some(first) = problems.first() {
+            // These stay on screen until dismissed. The card has room for the last few, and the log for all.
+            let stranded: Vec<&str> =
+                problems[1..].iter().map(String::as_str).filter(|problem| problem.starts_with(RECOVERY_NEEDED)).collect();
+            if !stranded.is_empty() {
+                stranded.iter().for_each(|problem| logging::error(problem));
+                let meta = count(stranded.len(), "file");
+                self.show_failure(&format!("rename failed: {first}"), &meta, stranded.join("\n").as_bytes(), tx);
+            }
             let more = if problems.len() > 1 { format!(" (+{} more)", problems.len() - 1) } else { String::new() };
             self.error(format!("{first}{more}"), tx);
             return false;

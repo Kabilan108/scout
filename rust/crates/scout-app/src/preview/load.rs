@@ -38,8 +38,8 @@ impl Stamp {
 pub enum Loaded {
     /// The file is what it was.
     Unchanged,
-    /// Sorted, or why it can't be listed.
-    Folder(FileEntry, Option<Stamp>, Result<Vec<FileEntry>, String>),
+    /// Sorted by these options, or why it can't be listed.
+    Folder(FileEntry, Option<Stamp>, Result<Vec<FileEntry>, String>, ViewOptions),
     File(FileEntry, Option<Stamp>, Preview),
 }
 
@@ -75,7 +75,7 @@ impl Job {
             };
             // A long list nobody wants is better dropped here than on the UI thread.
             if !self.cancel.is_cancelled() {
-                report(Loaded::Folder(self.entry, stamp, listed), true);
+                report(Loaded::Folder(self.entry, stamp, listed, self.sorting), true);
             }
             return;
         }

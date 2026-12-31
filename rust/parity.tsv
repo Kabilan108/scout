@@ -86,3 +86,28 @@ partlyReadFoldersFailTheCopy	n/a: every read of a folder hands on its error, and
 pastedTextIsNeverCut	scout-core:clipboard::tests::only_the_format_that_names_the_files_can_cut_them
 savingAsAFolderNeverTakesAFile	scout-app:a_slash_at_the_end_means_a_folder
 waitingTasksLetOthersPassAndCanBeCancelled	scout-core:fileops::tests::other_jobs::jobs_on_the_same_files_take_turns, scout-core:fileops::queue::tests::cancelling_wakes_a_waiting_task
+trashingNeverReplacesWhatIsInTheTrash	scout-core:fileops::tests::trashing::trashing_never_replaces_what_is_in_the_trash
+aNewProfileGetsAPrivateHomeTrash	scout-core:fileops::tests::trashing::a_new_profile_gets_a_home_trash, scout-core:fileops::tests::trashing::restore_from_trash_folder
+trashInfoIsReadAsTheSpecificationSays	scout-core:fileops::tests::trashing::trash_info_is_read_as_the_specification_says
+trashingAtTheSameTimeKeepsEverything	scout-core:fileops::tests::trashing::trashing_at_the_same_time_keeps_everything, scout-core:fileops::tests::trashing::names_that_mean_a_folder_are_not_trashed, scout-core:fileops::tests::trashing::failed_trashing_leaves_no_trace, scout-core:fileops::tests::trashing::recorded_paths_never_climb
+aNameTakenWhileTrashingStaysWithItsOwner	scout-core:fileops::tests::trashing::a_name_taken_while_trashing_stays_with_its_owner
+otherMountsHaveTheirOwnTrash	scout-core:fileops::tests::faults::other_file_systems_have_their_own_trash, scout-core:fileops::tests::faults::a_bind_mount_has_its_own_trash
+trashingNeverCopiesToAnotherMount	scout-core:fileops::tests::faults::trashing_never_copies_to_another_mount
+theTopOfAMount	scout-core:fileops::tests::trashing::the_top_of_a_mount, scout-core:fileops::queue::tests::jobs_that_must_not_run_together
+renamesLeaveFilesOfUnfinishedTasksAlone	scout-app:renames_leave_files_of_unfinished_tasks_alone, scout-core:fileops::tests::busy::what_a_task_works_on_is_busy_until_it_ends
+createsLeavePlacesOfUnfinishedTasksAlone	scout-app:creates_leave_places_of_unfinished_tasks_alone
+renamesSeeThroughSymlinksOfWaitingTasks	scout-core:fileops::tests::busy::renames_see_through_symlinks_of_waiting_tasks, scout-core:fileops::queue::tests::a_task_claims_its_names_before_it_looks_anything_up, scout-core:fileops::queue::tests::nothing_passes_a_task_that_has_to_look_again
+layeredSyntaxThemesLoadAndMeetContrast	n/a: the layered theme isn't ported, see differences.md
+layeredThemeFollowsThePortalAndPairsFonts	n/a: the layered theme isn't ported, see differences.md
+bareKeysAreNeverElidedAtTheirMeasuredWidth	n/a: about QFontMetrics::elidedText cutting a text that just fits; Rune lays labels out at their own width
+renameAllRefusesPathsThroughRenamedEntries	scout-core:fileops::tests::rename_all_handles_swaps_and_refuses_collisions, scout-core:fileops::tests::renames_are_checked_before_anything_changes, scout-core:fileops::tests::renames_see_through_other_mounts
+renameAllHidesOneNameAtATimeAtMost	scout-core:fileops::tests::renaming_hides_one_name_at_a_time_at_most
+failedRenamesArePutBack	scout-core:fileops::tests::failed_renames_are_put_back, scout-core:fileops::tests::renames_stop_at_an_entry_that_has_changed, scout-core:fileops::tests::what_cannot_be_put_back_is_named_and_followed
+renamesThatCannotBePutBackAreFollowed	scout-core:fileops::tests::what_cannot_be_put_back_is_named_and_followed, scout-app:what_could_not_be_put_back_is_shown_and_followed, scout-app:a_failed_undo_is_not_put_back
+bulkRenameRefusesUnsafeEdits	scout-app:bulk_rename_refuses_unsafe_edits, scout-core:bulk_rename::tests::edited_text_becomes_renames
+bulkRenameKeepsNamesStartingWithAColon	scout-app:bulk_rename_keeps_names_starting_with_a_colon
+copiesKeepExactModesAndAttributes	scout-core:fileops::tests::across::copies_keep_exact_modes_and_attributes
+nobodyElseCanReadACopyBeforeItIsFinished	scout-core:fileops::tests::across::nobody_else_can_read_a_copy_before_it_is_finished
+copiesReportWhatTheDestinationCannotKeep	scout-core:fileops::tests::across::copies_report_what_the_destination_cannot_keep, scout-core:fileops::tests::across::losing_an_access_list_gives_nobody_more_rights
+crossDeviceMoveKeepsWhatTheDestinationCannotHold	scout-core:fileops::tests::across::cross_device_move_keeps_what_the_destination_cannot_hold
+crossDeviceMoveKeepsSetuidOnlyWhereTheOwnerStays	scout-core:fileops::tests::across::cross_device_move_keeps_setuid_only_where_the_owner_stays

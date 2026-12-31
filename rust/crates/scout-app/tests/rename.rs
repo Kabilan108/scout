@@ -248,3 +248,85 @@ fn what_cannot_be_edited_or_started_says_so() {
     w.keys("R");
     assert_eq!(w.message(), "", "nothing here to rename");
 }
+
+#[test]
+fn bulk_rename_refuses_unsafe_edits() {
+    let mut w = Window::open(tree(), "tree");
+    // A folder, and a file inside it.
+    w.keys(" ");
+    w.run("cd alpha");
+    w.keys(" ");
+    w.keys("h");
+    let paths = ["tree/alpha", "tree/alpha/one.md"].map(|path| w.path(path));
+    let folder = w.path("tree");
+    let edited = format!("moved\n{}\n", w.path("tree/alpha/new").display());
+    w.rt.update(|s, tx| s.finish_bulk_rename(&paths, edited.as_bytes(), &folder, tx));
+    w.settle();
+    assert_eq!(w.message(), "one.md is inside alpha, which is being renamed too; nothing renamed");
+    assert_eq!((asked(&w).len(), read(&w, "tree/alpha/one.md")), (0, "alpha/one.md".into()));
+
+    // A file that another program replaces while the question is open is left alone.
+    rename_with(&mut w, |name| if name == "notes.md" { "notes2.md".into() } else { name.into() });
+    assert_eq!(asked(&w), ["notes.md  →  notes2.md"]);
+    fs::write(w.path("theirs"), "theirs").unwrap();
+    fs::rename(w.path("theirs"), w.path("tree/notes.md")).unwrap();
+    w.keys("y");
+    assert_eq!(w.message(), "notes.md has changed since");
+    assert_eq!((read(&w, "tree/notes.md"), read(&w, "tree/notes2.md")), ("theirs".into(), "(missing)".into()));
+    assert!(w.rt.state.undo_stack.is_empty());
+}
+
+#[test]
+fn bulk_rename_keeps_names_starting_with_a_colon() {
+    let root = tree();
+    fs::write(root.path().join("tree/:foo"), "foo").unwrap();
+    let mut w = Window::open(root, "tree");
+    rename_with(&mut w, |name| if name == "notes.md" { ":bar".into() } else { name.into() });
+    assert_eq!(asked(&w), ["notes.md  →  :bar"]);
+    w.keys("y");
+    assert_eq!((read(&w, "tree/:foo"), read(&w, "tree/:bar")), ("foo".into(), "notes.md".into()));
+    assert_eq!(read(&w, "tree/notes.md"), "(missing)");
+}
+
+/// Core's own tests make renames fail halfway. This is what the window does about it.
+#[test]
+fn what_could_not_be_put_back_is_shown_and_followed() {
+    let mut w = Window::open(tree(), "tree");
+    let [from, hidden, lost] = ["notes.md", ".notes.md.scout-rename-0123abcd", "file2.txt"].map(|n| w.path("tree").join(n));
+    w.rt.update(|s, _| s.marks.add([from.clone(), lost.clone()]));
+    fs::rename(&from, &hidden).unwrap();
+    let stranded = format!("recovery needed: {} is now at {}", from.display(), hidden.display());
+    let changed = format!("recovery needed: {} was moved to {} and has changed there since", lost.display(), lost.display());
+    let problems = ["a → b: Permission denied".to_owned(), stranded.clone(), changed.clone()];
+    let done = [(from.clone(), hidden.clone())];
+    w.rt.update(|s, tx| assert!(!s.renamed(&done, &problems, true, tx)));
+    w.settle();
+    assert_eq!(w.message(), "a → b: Permission denied (+2 more)");
+    let card = w.rt.state.overlays.failure.as_ref().expect("the card shows");
+    assert_eq!((card.title.as_str(), card.meta.as_str()), ("rename failed: a → b: Permission denied", "2 files"));
+    // Long ones lose their beginning on the card, as in the Qt build.
+    assert_eq!(card.lines.len(), 2);
+    assert!(card.lines[0].ends_with(".notes.md.scout-rename-0123abcd") && card.lines[1].ends_with("has changed there since"));
+    let marks = &w.rt.state.marks;
+    assert!(marks.contains(&hidden) && marks.contains(&lost) && !marks.contains(&from));
+
+    // Undo takes it back from there.
+    assert_eq!(w.rt.state.undo_stack.len(), 1);
+    w.press(Key::Escape, Mods::NONE);
+    w.run("undo");
+    assert_eq!((w.message(), read(&w, "tree/notes.md")), ("undid rename notes.md", "notes.md".into()));
+    assert!(w.rt.state.marks.contains(&from) && !hidden.exists());
+}
+
+/// Trying again would fail the same way, or do half of something else.
+#[test]
+fn a_failed_undo_is_not_put_back() {
+    let mut w = Window::open(tree(), "tree");
+    w.go("tree/notes.md");
+    w.run("rename noten.md");
+    fs::write(w.path("tree/notes.md"), "theirs").unwrap();
+    w.run("undo");
+    assert_eq!(w.message(), "notes.md already exists");
+    assert_eq!((read(&w, "tree/notes.md"), read(&w, "tree/noten.md")), ("theirs".into(), "notes.md".into()));
+    assert!(w.rt.state.undo_stack.is_empty());
+}

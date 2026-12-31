@@ -1,5 +1,6 @@
 //! Moves to another file system: what goes along, what stays, and when the source is removed.
 
+use std::os::fd::BorrowedFd;
 use std::sync::atomic::AtomicUsize;
 
 use rustix::fs::{FileType, XattrFlags, getxattr, setxattr};
@@ -66,7 +67,7 @@ fn a_disk_that_fails_costs_nothing() {
     let p = run_on(with_disk(second), move_to(&sources, beta.clone()));
     assert_eq!((p.state, p.moved), (TaskState::Failed, vec![]));
     assert_eq!(p.created, [beta.join("one"), beta.join("two")]);
-    assert_eq!(p.errors, errors("copied, but the original was kept, because the copy could not be written to the disk"));
+    assert_eq!(p.errors, errors("copied, but the original was kept: the copy could not be written to the disk"));
     intact();
 
     // Folders that were made for several items go once the last of them is gone.
@@ -261,9 +262,10 @@ fn copies_keep_exact_modes_and_attributes() {
     let Some(far) = other_device(&near) else { return };
     for (from, to) in [(near.path(), far.path()), (far.path(), near.path())] {
         let pkg = from.join("pkg");
+        let mut special = true;
         for (name, mode) in [("open", 0o666), ("group", 0o664), ("suid", 0o4755), ("sgid", 0o2755), ("private", 0o600)] {
             write(pkg.join(name), "x");
-            chmod(pkg.join(name), mode);
+            special &= chmod_special(pkg.join(name), mode);
         }
         for name in ["tagged", "shared/file", "readonly"] {
             write(pkg.join(name), "x");
@@ -279,19 +281,21 @@ fn copies_keep_exact_modes_and_attributes() {
             .and_then(|()| set("readonly", "user.xdg.origin.url", b"https://example.org"))
             .and_then(|()| set("locked", "user.scout.test", b"locked"))
             .and_then(|()| set("locked", ACCESS, &access_list(65534, [5, 5, 0, 5, 0])));
-        chmod(pkg.join("shared"), 0o2775);
+        special &= chmod_special(pkg.join("shared"), 0o2775);
         chmod(pkg.join("readonly"), 0o444);
         for job in [copy(std::slice::from_ref(&pkg), to.join("copied")), move_to(std::slice::from_ref(&pkg), to.join("moved"))] {
             let (Job::Copy { into, .. } | Job::Move { into, .. }) = &job else { unreachable!() };
             let into = into.clone();
+            let moved = matches!(job, Job::Move { .. });
             fs::create_dir(&into).unwrap();
             assert_eq!(run(job).errors, [""; 0]);
-            let mode = |name: &str| into.join("pkg").join(name).metadata().unwrap().mode() & 0o7777;
-            // Nothing is lost to the umask, and no copy runs as its owner.
+            let mode = |name: &str| mode(into.join("pkg").join(name));
+            // Nothing is lost to the umask, and no copy runs as its owner. A moved file stays what it was.
             let modes = ["open", "group", "suid", "sgid", "private", "shared"].map(mode);
-            assert_eq!(modes, [0o666, 0o664, 0o755, 0o755, 0o600, 0o2775]);
+            let [suid, sgid] = if moved && special { [0o4755, 0o2755] } else { [0o755; 2] };
+            assert_eq!(modes, [0o666, 0o664, suid, sgid, 0o600, if special { 0o2775 } else { 0o775 }]);
             if let Err(error) = supported {
-                println!("skipped attributes and access lists on {}: {error}", from.display());
+                skipped!("attributes and access lists on {}: {error}", from.display());
                 continue;
             }
             let copied = |name: &str, key: &str| attribute(&into.join("pkg").join(name), key);
@@ -331,6 +335,160 @@ fn nobody_else_can_read_a_copy_before_it_is_finished() {
     assert_eq!(*seen.lock().unwrap(), [0o600, 0o700]);
     assert_eq!(beta.join("pkg/file").metadata().unwrap().mode() & 0o777, 0o666);
     assert_eq!(beta.join("pkg").metadata().unwrap().mode() & 0o777, 0o777);
+
+    // A single file has no private folder around it.
+    let (single, seen) = (tree.path().join("single"), Arc::new(Mutex::new(0)));
+    write(&single, "x");
+    chmod(&single, 0o644);
+    let into = tree.path().join("alpha/inner");
+    fs::remove_file(into.join("deep.txt")).unwrap();
+    let step = {
+        let (into, seen) = (into.clone(), Arc::clone(&seen));
+        move |step: Step, _: &Path, _: &Cancel| {
+            if step == Step::Bytes {
+                let [hidden] = &names(&into)[..] else { panic!("one entry") };
+                *seen.lock().unwrap() = mode(into.join(hidden));
+            }
+        }
+    };
+    assert_eq!(run_with(copy(&[single], into.clone()), step).errors, [""; 0]);
+    assert_eq!((*seen.lock().unwrap(), mode(into.join("single"))), (0o600, 0o644));
+}
+
+/// A destination that refuses every attribute whose name begins like this.
+fn refusing(start: &'static [u8]) -> Host {
+    let real = Host::default().set_attribute;
+    let set = move |file: BorrowedFd<'_>, name: &[u8], value: &[u8]| {
+        // Nobody else gets in until everything is there.
+        assert_eq!(Stat::of(file)?.mode & (Mode::RWXG | Mode::RWXO), Mode::empty());
+        if name.starts_with(start) { Err(Errno::OPNOTSUPP) } else { real(file, name, value) }
+    };
+    Host { set_attribute: Box::new(set), ..host(|_, _, _| {}) }
+}
+
+/// False, after saying so, where the file system has none.
+fn give(path: &Path, name: &str, value: &[u8]) -> bool {
+    let given = setxattr(path, name, value, XattrFlags::empty());
+    if let Err(error) = given {
+        skipped!("no {name} on {}: {error}", path.display());
+    }
+    given.is_ok()
+}
+
+#[test]
+fn copies_report_what_the_destination_cannot_keep() {
+    let tree = tree();
+    let (src, beta) = (tree.path().join("src"), tree.path().join("beta"));
+    let names = ["tagged", "listed", "both", "plain"];
+    names.iter().for_each(|name| write(src.join(name), name));
+    write(src.join("folder/inside"), "inside");
+    if !give(&src.join("tagged"), "user.scout.test", b"keep") {
+        return;
+    }
+    // Only this user may read and write; the group may do nothing, although the mode looks as if it could.
+    let me = rustix::process::getuid().as_raw();
+    for name in ["listed", "both"] {
+        chmod(src.join(name), 0o660);
+        if !give(&src.join(name), ACCESS, &access_list(me, [6, 6, 0, 6, 0])) {
+            return;
+        }
+    }
+    assert!(give(&src.join("both"), "user.one", b"1") && give(&src.join("both"), "user.two", b"2"));
+    assert!(give(&src.join("folder"), DEFAULT, &access_list(me, [7, 5, 5, 5, 0])));
+    chmod(src.join("folder"), 0o755);
+
+    let sources = ["tagged", "listed", "both", "plain", "folder"].map(|name| src.join(name));
+    let p = run_on(refusing(b""), copy(&sources, beta.clone()));
+    let lost = |name: &str, what: &str| format!("{}: copied without {what} (Operation not supported)", src.join(name).display());
+    let mut errors = p.errors;
+    // The order of a file's own attributes is up to its file system.
+    errors[2] = errors[2].replace("user.two, user.one", "user.one, user.two");
+    let expected = [
+        lost("tagged", "user.scout.test"),
+        lost("listed", "its access control list, so only its owner has access"),
+        lost("both", "user.one, user.two, its access control list, so only its owner has access"),
+        lost("folder", "its default access control list"),
+    ];
+    assert_eq!((p.state, errors, p.created.len()), (TaskState::Failed, expected.to_vec(), 5));
+    names.iter().for_each(|name| assert_eq!(&read(beta.join(name)), name));
+    // Without its list, the group bits would let in everyone the list kept out.
+    assert_eq!(["listed", "both", "folder"].map(|name| mode(beta.join(name))), [0o600, 0o600, 0o755]);
+    assert_eq!(attribute(&src.join("tagged"), "user.scout.test").unwrap(), b"keep");
+}
+
+/// Removing the original would lose it for good.
+#[test]
+fn cross_device_move_keeps_what_the_destination_cannot_hold() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let (from, into) = (tree.path().join("from"), other.path());
+    ["tagged", "plain", "pkg/inner", "pkg/other"].iter().for_each(|name| write(from.join(name), name));
+    if !give(&from.join("tagged"), "user.scout.test", b"keep") || !give(&from.join("pkg/inner"), "user.scout.test", b"keep") {
+        return;
+    }
+    let sources = ["tagged", "plain", "pkg"].map(|name| from.join(name));
+    let p = run_on(refusing(b"user."), move_to(&sources, into.to_owned()));
+    let kept = |name: &str| {
+        let why = "copied, but the original was kept: the copy lacks some of its metadata";
+        format!("{}: {why}", from.join(name).display())
+    };
+    let lost = |name: &str| format!("{}: copied without user.scout.test (Operation not supported)", from.join(name).display());
+    assert_eq!(p.errors, [kept("tagged"), lost("tagged"), kept("pkg"), lost("pkg/inner")]);
+    assert_eq!((p.state, p.done_items), (TaskState::Failed, 3));
+    assert_eq!(p.moved, [(from.join("plain"), into.join("plain"))]);
+    assert!(["tagged", "plain", "pkg"].iter().all(|name| p.created.contains(&into.join(name))), "{:?}", p.created);
+    assert!(!exists(from.join("plain")) && exists(from.join("pkg/other")));
+    for name in ["tagged", "pkg/inner"] {
+        assert_eq!(attribute(&from.join(name), "user.scout.test").unwrap(), b"keep");
+        assert_eq!(read(into.join(name)), name);
+    }
+
+    // A trashed item stays in the trash, listed.
+    let trash = tree.path().join("Trash");
+    let trashed = run(Job::Trash { sources: vec![from.join("tagged")], trash }).moved[0].1.clone();
+    let p = run_on(refusing(b"user."), Job::Restore { moves: vec![(trashed.clone(), into.join("back"))] });
+    assert_eq!((p.errors.len(), p.moved), (2, vec![]));
+    assert!(exists(&trashed) && trash_info_path(&trashed).is_some() && exists(into.join("back")));
+}
+
+#[test]
+fn cross_device_move_keeps_setuid_only_where_the_owner_stays() {
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let (from, into) = (tree.path().join("from"), other.path());
+    let mut sources = ["suid", "sgid"].map(|name| from.join(name)).to_vec();
+    for (path, mode) in sources.iter().zip([0o4755, 0o2755]) {
+        write(path, "x");
+        if !chmod_special(path, mode) {
+            return;
+        }
+    }
+    // The copy gets the user's own group, so another one can't stay.
+    let own = rustix::process::getegid();
+    let foreign = from.join("foreign");
+    let group = rustix::process::getgroups().unwrap().into_iter().find(|group| *group != own);
+    if let Some(group) = group {
+        write(&foreign, "x");
+        std::os::unix::fs::chown(&foreign, None, Some(group.as_raw())).unwrap();
+        assert!(chmod_special(&foreign, 0o2755));
+        sources.push(foreign.clone());
+    } else {
+        skipped!("no second group for a bit that can't stay");
+    }
+    let p = run(move_to(&sources, into.to_owned()));
+    assert_eq!([mode(into.join("suid")), mode(into.join("sgid"))], [0o4755, 0o2755]);
+    assert!(!exists(&sources[0]) && !exists(&sources[1]));
+    if group.is_some() {
+        let foreign = foreign.display();
+        let expected = [
+            format!("{foreign}: copied, but the original was kept: the copy lacks some of its metadata"),
+            format!("{foreign}: copied without its setgid bit (Operation not permitted)"),
+        ];
+        assert_eq!(p.errors, expected);
+        assert_eq!((mode(from.join("foreign")), mode(into.join("foreign"))), (0o2755, 0o755));
+    } else {
+        assert_eq!(p.errors, [""; 0]);
+    }
 }
 
 #[test]
@@ -338,9 +496,14 @@ fn losing_an_access_list_gives_nobody_more_rights() {
     // For the last two, the child process has no such user.
     let names = ["plain", "listed", "foreign", "denied"];
     if let Some(root) = child_root() {
-        for (into, expected) in [("bare", [0o660, 0o600, 0o600, 0o600]), ("near", [0o660, 0o660, 0o600, 0o600])] {
+        for (into, expected, first_lost) in [("bare", [0o660, 0o600, 0o600, 0o600], 1), ("near", [0o660, 0o660, 0o600, 0o600], 2)]
+        {
             let p = run(copy(&names.map(|name| root.join(name)), root.join(into)));
-            assert_eq!((p.state, p.errors), (TaskState::Done, vec![]));
+            let what = "copied without its access control list, so only its owner has access";
+            // The kernel looks for the users before it asks the file system.
+            let why = |name| if name == "listed" { "Operation not supported" } else { "Invalid argument" };
+            let lost = names[first_lost..].iter().map(|name| format!("{}: {what} ({})", root.join(name).display(), why(*name)));
+            assert_eq!(p.errors, lost.collect::<Vec<_>>(), "{into}");
             let modes = p.created.iter().map(|copy| copy.metadata().unwrap().mode() & 0o777).collect::<Vec<_>>();
             assert_eq!(modes, expected, "{into}");
         }
@@ -358,7 +521,7 @@ fn losing_an_access_list_gives_nobody_more_rights() {
         write(base.join(name), "x");
         chmod(base.join(name), 0o660);
         if let Some(Err(error)) = list.map(|list| setxattr(base.join(name), ACCESS, &list, XattrFlags::empty())) {
-            return println!("skipped: no access lists here: {error}");
+            return skipped!("no access lists here: {error}");
         }
     }
     let modes = names.map(|name| base.join(name).metadata().unwrap().mode() & 0o777);

@@ -59,6 +59,19 @@ impl Window {
         window
     }
 
+    /// Every folder is listed before the window is laid out for the first time, as when the compositor takes its time.
+    pub fn listed_first(root: tempfile::TempDir, app: App<Scout>, size: (f32, f32)) -> Self {
+        let mut window = Self { rt: app.headless_runtime(size, Env { system_dark: true, scale: 1.0 }), root };
+        let deadline = Instant::now() + PATIENCE;
+        while !(window.rt.state.current.loaded && window.rt.state.parent.loaded) {
+            assert!(Instant::now() < deadline, "the folders were never listed");
+            std::thread::sleep(Duration::from_millis(1));
+            window.rt.drain_headless_handle_updates();
+        }
+        assert_eq!(window.rt.state.current.viewport.height.get(), 0.0, "nothing is laid out yet");
+        window
+    }
+
     /// The next start of the program on the same files.
     pub fn reopened(self, start: &str) -> Self {
         Self::open(self.root, start)

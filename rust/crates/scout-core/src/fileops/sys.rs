@@ -23,6 +23,7 @@ pub(crate) struct Stat {
     pub kind: FileType,
     pub mode: Mode,
     pub uid: u32,
+    pub gid: u32,
     pub size: u64,
     pub accessed: Timespec,
     pub modified: Timespec,
@@ -54,6 +55,7 @@ impl Stat {
             kind: FileType::from_raw_mode(mode),
             mode: Mode::from_raw_mode(mode),
             uid: raw.stx_uid,
+            gid: raw.stx_gid,
             size: raw.stx_size,
             accessed: timespec(raw.stx_atime),
             modified: timespec(raw.stx_mtime),
@@ -120,6 +122,13 @@ pub(crate) fn resolved(path: &Path) -> PathBuf {
 pub(crate) fn resolved_entry(path: &Path) -> PathBuf {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     path.parent().zip(path.file_name()).map_or_else(|| path.clone(), |(parent, name)| resolved(parent).join(name))
+}
+
+/// What is after the last slash, but for slashes at the end. `Path::file_name` gives "folder" for "folder/." instead.
+pub(crate) fn last_name(path: &Path) -> &[u8] {
+    let path = path.as_os_str().as_bytes();
+    let end = path.iter().rposition(|&b| b != b'/').map_or(0, |last| last + 1);
+    path[..end].rsplit(|&b| b == b'/').next().unwrap_or_default()
 }
 
 /// Follows symlinks. The result is only good for reaching entries, and needs no read permission.
