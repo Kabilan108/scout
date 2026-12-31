@@ -2011,6 +2011,18 @@ private slots:
         QString error;
         QVERIFY(trashEntry(base + QStringLiteral("/missing"), &error, trash, noTop).isEmpty());
         QCOMPARE(error, QString::fromLocal8Bit(strerror(ENOENT)));
+        // A name that cleaning would turn into its folder's is refused; relative ones are run from a folder of this test.
+        const QString cwd = QDir::currentPath();
+        const auto back = qScopeGuard([cwd] { QDir::setCurrent(cwd); });
+        QVERIFY(QDir::setCurrent(base + QStringLiteral("/beta")));
+        for (const QString &odd : {QString(), QStringLiteral("."), QStringLiteral("./"), base + QStringLiteral("/alpha/."),
+                                   base + QStringLiteral("/alpha/./"), base + QStringLiteral("/alpha/inner/..")}) {
+            error.clear();
+            QVERIFY2(trashEntry(odd, &error, trash, noTop).isEmpty(), qPrintable(odd));
+            QCOMPARE(error, QString::fromLocal8Bit(strerror(EINVAL)));
+        }
+        QVERIFY(QDir::setCurrent(cwd));
+        QVERIFY(QFile::exists(base + QStringLiteral("/beta")) && QFile::exists(base + QStringLiteral("/alpha/inner/deep.txt")));
         QVERIFY(trashEntry(base + QStringLiteral("/alpha"), &error, base + QStringLiteral("/alpha/Trash"), noTop).isEmpty());
         QCOMPARE(namesIn(base + QStringLiteral("/alpha/Trash/files")), QStringList());
         QCOMPARE(namesIn(base + QStringLiteral("/alpha/Trash/info")), QStringList());
@@ -2198,8 +2210,10 @@ private slots:
         const QString base = makeTree(), trash = homeTrash();
         Task trashing(Task::Trash, {base + QStringLiteral("/notes.md")}, {});
         Task emptying(Task::Delete, {trash + QStringLiteral("/files/notes.md")}, {});
+        Task emptyingInfo(Task::Delete, {trash + QStringLiteral("/info/notes.md.trashinfo")}, {});
         Task unrelated(Task::Delete, {trash + QStringLiteral("/files/other.md")}, {});
         QVERIFY(tasksOverlap(trashing, emptying));
+        QVERIFY(tasksOverlap(trashing, emptyingInfo));
         QVERIFY(!tasksOverlap(trashing, unrelated));
     }
 

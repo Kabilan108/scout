@@ -272,12 +272,19 @@ bool sharedTrashUsable(const QString &top) {
            S_ISDIR(st.st_mode) && (st.st_mode & S_ISVTX);
 }
 
+// Absolute, but "link/.." stays for the kernel to resolve: QFileInfo and
+// cleanPath would take it for the folder that holds the link.
+QString absoluteEntry(const QString &source) {
+    const QString absolute = source.startsWith(u'/') ? source : joinPath(QDir::currentPath(), source);
+    return absolute.split(u'/').contains(QLatin1String("..")) ? absolute : QDir::cleanPath(absolute);
+}
+
 // The trash folders that trashing `source` may use, found without changing anything.
-QStringList trashesFor(const QString &source, const QString &home = homeTrash(), const std::function<QString(const QString &)> &top = mountTop) {
-    const QString parent = parentOf(QDir::cleanPath(QFileInfo(source).absoluteFilePath()));
+QStringList trashesFor(const QString &source) {
+    const QString parent = parentOf(absoluteEntry(source)), home = homeTrash();
     if (homeTrashTakes(home, mountOf(parent)))
         return {home};
-    const QString topDir = top(parent);
+    const QString topDir = mountTop(parent);
     if (topDir.isEmpty())
         return {};
     return {sharedTrashAt(topDir), ownTrashAt(topDir)};
@@ -336,6 +343,8 @@ int writeAll(int fd, const QByteArray &data) {
             continue;
         if (n < 0)
             return errno;
+        if (n == 0)
+            return EIO;
         done += n;
     }
     return 0;
@@ -405,14 +414,14 @@ QString trashEntry(const QString &source, QString *error, const QString &home, c
         *error = why;
         return QString();
     };
-    // Not QFileInfo, which removes "name/.." by name.
-    const QString absolute = source.startsWith(u'/') ? source : joinPath(QDir::currentPath(), source);
-    // "link/.." is the folder above the link's target, so such paths are recorded resolved.
-    const bool climbs = absolute.split(u'/').contains(QLatin1String(".."));
-    const QString path = climbs ? absolute : QDir::cleanPath(absolute);
-    const QString name = baseName(path), parent = parentOf(path);
-    if (name.isEmpty() || name == QLatin1String(".") || name == QLatin1String(".."))
+    // Cleaning "folder/." would make it name the folder.
+    const QString named = baseName(source);
+    if (named.isEmpty() || named == QLatin1String(".") || named == QLatin1String(".."))
         return fail(errorText(EINVAL));
+    const QString path = absoluteEntry(source);
+    // "link/.." is the folder above the link's target, so such paths are recorded resolved.
+    const bool climbs = path.split(u'/').contains(QLatin1String(".."));
+    const QString name = baseName(path), parent = parentOf(path);
     struct stat st {};
     if (lstat(QFile::encodeName(path).constData(), &st) != 0)
         return fail(errnoString());
@@ -441,8 +450,6 @@ QString trashEntry(const QString &source, QString *error, const QString &home, c
     const QString topDir = top(parent);
     if (topDir.isEmpty() || real.isEmpty())
         return fail(QStringLiteral("can't trash it on this disk: its mount wasn't found"));
-    if (real == topDir)
-        return fail(QStringLiteral("is a mount point"));
     const QString inside = topDir == QLatin1String("/") ? topDir : topDir + u'/';
     if (!real.startsWith(inside))
         return fail(QStringLiteral("can't trash it on this disk: it isn't below %1").arg(topDir));
@@ -540,8 +547,10 @@ public:
             break;
         case Task::Trash:
             for (const QString &source : sources)
-                for (const QString &trash : lookUp ? trashesFor(source) : QStringList{homeTrash()})
+                for (const QString &trash : lookUp ? trashesFor(source) : QStringList{homeTrash()}) {
                     claims.add(joinPath(trash + QStringLiteral("/files"), baseName(source)));
+                    claims.add(joinPath(trash + QStringLiteral("/info"), baseName(source) + QStringLiteral(".trashinfo")));
+                }
             break;
         case Task::Restore:
             for (const QString &destination : task.destinations())
