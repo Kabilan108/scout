@@ -96,6 +96,10 @@ public:
     // Moves each pair's first path to exactly its second path, never replacing anything.
     Task *startRestore(const QList<QPair<QString, QString>> &moves);
     QList<Task *> tasks() const { return m_tasks; }
+    // True if an unfinished task of any manager takes or makes one of `paths`,
+    // something inside one, or a folder one is in. Renames and new files check
+    // this first, as they don't wait in the queue.
+    static bool busyWith(const QStringList &paths);
     int activeCount() const;
     void clearFinished();
     // Blocks until every running task finishes. Used by tests and on quit.
@@ -126,6 +130,16 @@ int renameByReservation(const QString &from, const QString &to);
 QString moveToUnique(const QString &from, const QString &dir, const QString &name, int *errorNumber);
 // True if `dir` is `folder` or below it, following symlinks in `dir`.
 bool isSameOrInside(const QString &dir, const QString &folder);
+// $XDG_DATA_HOME/Trash
+QString homeTrash();
+// The top folder of the mount that `folder` is on; empty if it can't be found.
+QString mountTop(const QString &folder);
+// Moves `source` into the trash `home` if that is on the same mount, and
+// otherwise into the trash at the top of the source's own mount, which `top`
+// finds. Never copies and never replaces anything. Returns where it went, or
+// empty with the reason in `error`.
+QString trashEntry(const QString &source, QString *error, const QString &home = homeTrash(),
+                   const std::function<QString(const QString &)> &top = mountTop);
 // Where a file in a freedesktop trash ("<trash>/files/<name>") came from; empty if unknown.
 QString trashOriginalPath(const QString &trashedPath);
 // The .trashinfo file that belongs to a trashed path; empty if it isn't one.

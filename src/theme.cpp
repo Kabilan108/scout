@@ -66,39 +66,54 @@ QColor Palette::readable(const QColor &fg, const QList<QColor> &backgrounds, con
 
 // base16 schemes often use base03/base04 for comments and line numbers, which
 // is too faint for interface text, and light schemes have pale accents.
-void Palette::ensureContrast() {
+void Palette::settle() {
+    const auto fallback = [](QColor &color, const QColor &other) {
+        if (!color.isValid())
+            color = other;
+    };
+    fallback(card, mantle);
     const QColor ink = dark ? QColor(Qt::white) : QColor(Qt::black);
-    const QList<QColor> all = {base, mantle, surface};
+    const QList<QColor> all = {base, mantle, card, surface};
     text = readable(text, all, ink);
     subtext = readable(subtext, all, text);
-    muted = readable(muted, {base, mantle}, text);
+    muted = readable(muted, {base, mantle, card}, text);
     for (QColor *c : {&accent, &red, &green, &orange, &cyan})
         *c = readable(*c, all, ink);
     // The tinted backgrounds depend on the color itself, so settle it in a few rounds.
     for (int i = 0; i < 3; ++i) {
-        yellow = readable(yellow, {base, mantle, surface, searchTint(base), searchTint(surface)}, ink);
-        magenta = readable(magenta, {base, mantle, surface, badgeTint(base, magenta)}, ink);
+        yellow = readable(yellow, {base, mantle, card, surface, searchTint(base), searchTint(surface)}, ink);
+        magenta = readable(magenta, {base, mantle, card, surface, badgeTint(base, magenta)}, ink);
     }
+    fallback(directory, accent);
+    fallback(path, accent);
+    fallback(badge, magenta);
+    fallback(key, yellow);
 }
 
 QList<Palette::TextRole> Palette::textRoles() const {
     QList<TextRole> roles;
     const QList<QPair<QString, QColor>> backgrounds = {{QStringLiteral("base"), base},
                                                        {QStringLiteral("mantle"), mantle},
+                                                       {QStringLiteral("card"), card},
                                                        {QStringLiteral("surface"), surface}};
     const QList<QPair<QString, QColor>> everywhere = {
         {QStringLiteral("text"), text},   {QStringLiteral("subtext"), subtext}, {QStringLiteral("accent"), accent},
         {QStringLiteral("yellow"), yellow}, {QStringLiteral("red"), red},       {QStringLiteral("green"), green},
         {QStringLiteral("orange"), orange}, {QStringLiteral("magenta"), magenta}, {QStringLiteral("cyan"), cyan},
+        {QStringLiteral("directory"), directory}, {QStringLiteral("key"), key},
     };
     for (const auto &[fgName, fg] : everywhere)
         for (const auto &[bgName, bg] : backgrounds)
             roles.append({fgName + QStringLiteral(" on ") + bgName, fg, bg});
     roles.append({QStringLiteral("muted on base"), muted, base});
     roles.append({QStringLiteral("muted on mantle"), muted, mantle});
+    roles.append({QStringLiteral("muted on card"), muted, card});
+    roles.append({QStringLiteral("header path"), path, base});
+    if (keyFill.isValid())
+        roles.append({QStringLiteral("keycap"), key, keyFill});
     roles.append({QStringLiteral("search match on base"), yellow, searchTint(base)});
     roles.append({QStringLiteral("search match on cursor row"), yellow, searchTint(surface)});
-    roles.append({QStringLiteral("mode badge"), magenta, badgeTint(base, magenta)});
+    roles.append({QStringLiteral("mode badge"), badge, badgeTint(base, badge)});
     return roles;
 }
 
@@ -121,7 +136,7 @@ Palette Palette::mocha() {
     p.orange = hex("#fab387");
     p.magenta = hex("#cba6f7");
     p.cyan = hex("#94e2d5");
-    p.ensureContrast();
+    p.settle();
     return p;
 }
 
@@ -144,7 +159,39 @@ Palette Palette::latte() {
     p.orange = hex("#fe640b");
     p.magenta = hex("#8839ef");
     p.cyan = hex("#179299");
-    p.ensureContrast();
+    p.settle();
+    return p;
+}
+
+// Stacked greys with one accent, after the OpenCode theme in anomalyco/rune.
+Palette Palette::layered(bool dark) {
+    Palette p;
+    p.name = dark ? QStringLiteral("layered-dark") : QStringLiteral("layered-light");
+    p.dark = dark;
+    p.base = hex(dark ? "#161616" : "#ffffff");
+    p.mantle = hex(dark ? "#080808" : "#fafafa");
+    p.crust = hex(dark ? "#000000" : "#f2f2f2");
+    p.card = hex(dark ? "#242424" : "#ffffff");
+    p.surface = hex(dark ? "#2e2e2e" : "#eeeeee");
+    p.overlay = hex(dark ? "#3a3a3a" : "#dbdbdb");
+    p.text = hex(dark ? "#fafafa" : "#161616");
+    p.subtext = hex(dark ? "#aeaeae" : "#5c5c5c");
+    p.muted = hex(dark ? "#8f8f8f" : "#707070");
+    p.accent = hex(dark ? "#a2bcff" : "#3250df");
+    p.red = hex(dark ? "#f17471" : "#b82d35");
+    p.green = hex(dark ? "#6bd586" : "#198b43");
+    p.yellow = hex(dark ? "#f2cf76" : "#805711");
+    p.orange = hex(dark ? "#ffc1a4" : "#d16427");
+    p.magenta = hex(dark ? "#f799c6" : "#c83d8b");
+    p.cyan = hex(dark ? "#93e9f6" : "#007d9b");
+    p.key = hex(dark ? "#dbdbdb" : "#3a3a3a");
+    p.keyFill = hex(dark ? "#3a3a3a" : "#e2e2e2");
+    p.cursorRing = false;
+    p.syntax = dark ? QStringLiteral("Scout Layered Dark") : QStringLiteral("Scout Layered Light");
+    p.settle();
+    p.directory = p.text;
+    p.path = p.subtext;
+    p.badge = p.accent;
     return p;
 }
 
@@ -173,7 +220,7 @@ Palette Palette::fromBase16(const QJsonObject &scheme, const QString &name) {
     p.cyan = c("base0C");
     p.accent = c("base0D");
     p.magenta = c("base0E");
-    p.ensureContrast();
+    p.settle();
     return p;
 }
 
@@ -187,6 +234,7 @@ void Theme::init() {
     if (m_font.pointSizeF() < 9)
         m_font.setPointSizeF(10.5);
     m_defaultSize = m_font.pointSizeF();
+    m_systemFamily = m_font.family();
     restoreZoom();
 
     auto bus = QDBusConnection::sessionBus();
@@ -249,6 +297,8 @@ void Theme::rebuild() {
         next = Palette::mocha();
     } else if (m_mode == ThemeMode::Light) {
         next = Palette::latte();
+    } else if (m_mode == ThemeMode::Layered) {
+        next = Palette::layered(m_portalScheme != 2);
     } else {
         QFile f(m_stylixPath);
         QJsonObject scheme;
@@ -260,14 +310,50 @@ void Theme::rebuild() {
             next = m_portalScheme == 2 ? Palette::latte() : Palette::mocha();
     }
     m_palette = next;
+    applyFamilies();
     applyToApplication();
     emit changed();
 }
 
 void Theme::setFontFamily(const QString &family) {
-    m_font.setFamily(family);
+    m_chosenFamily = family;
+    applyFamilies();
     applyToApplication();
     emit changed();
+}
+
+void Theme::applyFamilies() {
+    const auto installed = [](const QStringList &families) {
+        const auto it = std::find_if(families.begin(), families.end(), [](const QString &f) { return QFontDatabase::hasFamily(f); });
+        return it == families.end() ? QString() : *it;
+    };
+    QString family = m_chosenFamily;
+    m_codeFamily.clear();
+    if (family.isEmpty() && m_mode == ThemeMode::Layered) {
+        family = installed({QStringLiteral("Inter"), QStringLiteral("Inter Variable")});
+        const QString code = installed({QStringLiteral("IBM Plex Mono")});
+        m_codeFamily = code.isEmpty() ? m_systemFamily : code;
+    }
+    if (family.isEmpty())
+        family = m_systemFamily;
+    if (family.isEmpty())
+        return;
+    m_font.setFamily(family);
+    // Digits of one width keep the size column aligned in a proportional font.
+    if (m_mode == ThemeMode::Layered)
+        m_font.setFeature("tnum", 1);
+    else
+        m_font.unsetFeature("tnum");
+}
+
+QFont Theme::codeFont() const {
+    if (m_codeFamily.isEmpty() || m_codeFamily == m_font.family())
+        return m_font;
+    QFont font = m_font;
+    font.setFamily(m_codeFamily);
+    // A monospace face looks larger than a sans beside it.
+    font.setPointSizeF(m_font.pointSizeF() * 12 / 13);
+    return font;
 }
 
 void Theme::setFontSize(double points, bool forgetZoom) {
@@ -327,7 +413,7 @@ void Theme::applyToApplication() {
     pal.setColor(QPalette::ButtonText, p.text);
     pal.setColor(QPalette::Highlight, p.accent);
     pal.setColor(QPalette::HighlightedText, p.base);
-    pal.setColor(QPalette::ToolTipBase, p.mantle);
+    pal.setColor(QPalette::ToolTipBase, p.card);
     pal.setColor(QPalette::ToolTipText, p.text);
     pal.setColor(QPalette::Mid, p.overlay);
     pal.setColor(QPalette::Dark, p.crust);
@@ -355,5 +441,5 @@ QMenu::separator { height: 1px; background: %1; margin: 4px 6px; }
 QSplitter::handle { background: %1; }
 )")
                            .arg(cssColor(p.overlay), cssColor(p.text), cssColor(p.accent), cssColor(p.base),
-                                cssColor(p.mantle), cssColor(p.surface), cssColor(p.muted)));
+                                cssColor(p.card), cssColor(p.surface), cssColor(p.muted)));
 }

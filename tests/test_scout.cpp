@@ -19,10 +19,13 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDBusVariant>
 #include <QDBusArgument>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFontDatabase>
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -40,6 +43,9 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <KSyntaxHighlighting/Repository>
+#include <KSyntaxHighlighting/Theme>
+
 #include <atomic>
 #include <cerrno>
 #include <cstring>
@@ -56,6 +62,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
+#include <thread>
 #include <unistd.h>
 
 namespace {
@@ -74,6 +81,7 @@ struct Gate {
 Gate copyGate, unlinkGate;
 std::function<int()> syncHook; // returns an errno
 std::atomic_bool breakReaddir = false; // reading any folder named "broken" fails after one entry
+std::function<void(const char *to)> renameHook; // runs just before each renameat2(), as another program could
 
 } // namespace
 
@@ -86,6 +94,12 @@ extern "C" ssize_t copy_file_range(int in, off64_t *inOffset, int out, off64_t *
 extern "C" int unlinkat(int dir, const char *path, int flags) noexcept {
     unlinkGate.pass();
     return int(syscall(SYS_unlinkat, dir, path, flags));
+}
+
+extern "C" int renameat2(int fromDir, const char *from, int toDir, const char *to, unsigned int flags) noexcept {
+    if (renameHook)
+        renameHook(to);
+    return int(syscall(SYS_renameat2, fromDir, from, toDir, to, flags));
 }
 
 // Never syncs: on a busy machine that takes minutes, and no test cuts the power.
@@ -286,6 +300,27 @@ private:
         writeFile(path, "#!/bin/sh\n" + body);
         QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         return path;
+    }
+
+    static QByteArray readBytes(const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+
+    static QStringList namesIn(const QString &dir) {
+        return QDir(dir).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::Name);
+    }
+
+    static int modeOf(const QString &path) {
+        struct stat st {};
+        return lstat(QFile::encodeName(path).constData(), &st) == 0 ? int(st.st_mode & 07777) : -1;
+    }
+
+    // Points the home trash at `dataHome`/Trash while the guard lives.
+    [[nodiscard]] static auto ownDataHome(const QString &dataHome) {
+        const QByteArray saved = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", QFile::encodeName(dataHome));
+        return qScopeGuard([saved] { qputenv("XDG_DATA_HOME", saved); });
     }
 
     int m_trees = 0;
@@ -870,7 +905,8 @@ private slots:
             "base08": "f38ba8", "base09": "fab387", "base0A": "f9e2af", "base0B": "a6e3a1",
             "base0C": "94e2d5", "base0D": "89b4fa", "base0E": "cba6f7", "base0F": "f2cdcd"})").object();
         QVERIFY(!stylix.isEmpty());
-        for (const Palette &p : {Palette::fromBase16(stylix, QStringLiteral("stylix")), Palette::mocha(), Palette::latte()}) {
+        for (const Palette &p : {Palette::fromBase16(stylix, QStringLiteral("stylix")), Palette::mocha(), Palette::latte(),
+                                 Palette::layered(true), Palette::layered(false)}) {
             for (const Palette::TextRole &role : p.textRoles()) {
                 const double ratio = Palette::contrast(role.fg, role.bg);
                 QVERIFY2(ratio >= 4.5, qPrintable(QStringLiteral("%1: %2 %3 on %4 is %5:1")
@@ -880,6 +916,88 @@ private slots:
         }
         // Decorations keep the scheme's own colors.
         QCOMPARE(Palette::fromBase16(stylix, {}).overlay, QColor(QStringLiteral("#45475a")));
+    }
+
+    void layeredThemeFollowsThePortalAndPairsFonts() {
+        Theme &theme = Theme::instance();
+        const QFont before = theme.font();
+        const auto portal = [&](uint scheme) {
+            QVERIFY(QMetaObject::invokeMethod(&theme, "onPortalSettingChanged",
+                                              Q_ARG(QString, QStringLiteral("org.freedesktop.appearance")),
+                                              Q_ARG(QString, QStringLiteral("color-scheme")),
+                                              Q_ARG(QDBusVariant, QDBusVariant(scheme))));
+        };
+        const auto restore = qScopeGuard([&] {
+            portal(0);
+            theme.setFontFamily({});
+            theme.setMode(ThemeMode::Auto);
+        });
+        const QString base = makeTree();
+        MainWindow w(base, false);
+        QVERIFY(w.runCommandLine(QStringLiteral("set theme layered")));
+        portal(1);
+        QCOMPARE(Theme::p().name, QStringLiteral("layered-dark"));
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        portal(2);
+        QCOMPARE(Theme::p().name, QStringLiteral("layered-light"));
+        // The status bar caches its segments' colors.
+        auto *status = w.findChild<StatusBar *>();
+        QVERIFY(status);
+        const QImage switched = status->grab().toImage();
+        QVERIFY(w.runCommandLine(QStringLiteral("set reverse false")));
+        QCOMPARE(switched, status->grab().toImage());
+
+        if (QFontDatabase::hasFamily(QStringLiteral("Inter")) && QFontDatabase::hasFamily(QStringLiteral("IBM Plex Mono"))) {
+            QCOMPARE(theme.font().family(), QStringLiteral("Inter"));
+            QCOMPARE(theme.codeFont().family(), QStringLiteral("IBM Plex Mono"));
+        }
+        QVERIFY(w.runCommandLine(QStringLiteral("set font Chosen")));
+        QCOMPARE(theme.font().family(), QStringLiteral("Chosen"));
+        QCOMPARE(theme.codeFont(), theme.font());
+
+        theme.setFontFamily({});
+        QVERIFY(w.runCommandLine(QStringLiteral("set theme auto")));
+        QCOMPARE(theme.font(), before);
+        QCOMPARE(theme.codeFont(), before);
+    }
+
+    void bareKeysAreNeverElidedAtTheirMeasuredWidth() {
+        QVERIFY(!Theme::p().keyFill.isValid());
+        const QString keys = QStringLiteral("Enter");
+        const double size = Theme::instance().font().pointSizeF();
+        const auto restore = qScopeGuard([&] { Theme::instance().setFontSize(size, true); });
+        for (double points = 8; points <= 16; points += 0.5) {
+            Theme::instance().setFontSize(points, true);
+            QImage bare(200, 40, QImage::Format_RGB32), plain = bare;
+            bare.fill(Qt::black);
+            plain.fill(Qt::black);
+            const QRect row(0, 0, card::keysWidth(keys), 40);
+            QPainter p(&bare);
+            card::paintKeys(p, row, keys);
+            p.end();
+            QPainter q(&plain);
+            q.setFont(Theme::instance().font());
+            q.setPen(Theme::p().key);
+            q.drawText(row, Qt::AlignVCenter | Qt::AlignLeft, keys);
+            q.end();
+            QVERIFY2(bare == plain, qPrintable(QString::number(points)));
+        }
+    }
+
+    void layeredSyntaxThemesLoadAndMeetContrast() {
+        KSyntaxHighlighting::Repository repo;
+        repo.addCustomSearchPath(QStringLiteral(":/scout/syntax"));
+        for (const Palette &p : {Palette::layered(true), Palette::layered(false)}) {
+            const KSyntaxHighlighting::Theme syntax = repo.theme(p.syntax);
+            QVERIFY2(syntax.isValid(), qPrintable(p.syntax));
+            QCOMPARE(QColor(syntax.editorColor(KSyntaxHighlighting::Theme::BackgroundColor)), p.base);
+            for (int style = 0; style <= KSyntaxHighlighting::Theme::Others; ++style) {
+                const QColor color(syntax.textColor(KSyntaxHighlighting::Theme::TextStyle(style)));
+                QVERIFY2(Palette::contrast(color, p.base) >= 4.5,
+                         qPrintable(QStringLiteral("%1 style %2: %3").arg(p.syntax).arg(style).arg(color.name())));
+            }
+        }
     }
 
     void deleteNeverFollowsSymlinks() {
@@ -1738,6 +1856,367 @@ private slots:
         QTRY_VERIFY(!QFile::exists(base + QStringLiteral("/file2.txt")));
     }
 
+    void trashingNeverReplacesWhatIsInTheTrash() {
+        const QString base = makeTree(), trash = base + QStringLiteral("/data/Trash");
+        const auto home = ownDataHome(base + QStringLiteral("/data"));
+        // An entry without its info, as a program that crashed leaves it, and an info without its entry.
+        writeFile(trash + QStringLiteral("/files/orphan.txt"), "old");
+        const QByteArray lone = "[Trash Info]\nPath=/elsewhere/lone.txt\nDeletionDate=2020-01-01T00:00:00\n";
+        writeFile(trash + QStringLiteral("/info/lone.txt.trashinfo"), lone);
+        const QStringList sources = {base + QStringLiteral("/orphan.txt"), base + QStringLiteral("/lone.txt"),
+                                     base + QStringLiteral("/alpha/same.txt"), base + QStringLiteral("/beta/same.txt")};
+        const QByteArrayList contents = {"new", "mine", "alpha", "beta"};
+        for (qsizetype i = 0; i < sources.size(); ++i)
+            writeFile(sources[i], contents[i]);
+
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *task = tasks.start(Task::Trash, sources);
+        QTRY_COMPARE(finished.size(), 1);
+        const Task::Progress p = task->progress();
+        QCOMPARE(readBytes(trash + QStringLiteral("/files/orphan.txt")), QByteArray("old"));
+        QCOMPARE(readBytes(trash + QStringLiteral("/info/lone.txt.trashinfo")), lone);
+        QVERIFY2(p.errors.isEmpty(), qPrintable(p.errors.join(u'\n')));
+        QCOMPARE(p.moved.size(), sources.size());
+        QSet<QString> places;
+        for (qsizetype i = 0; i < sources.size(); ++i) {
+            const auto &[from, to] = p.moved[i];
+            QCOMPARE(from, sources[i]);
+            QCOMPARE(QFileInfo(to).absolutePath(), trash + QStringLiteral("/files"));
+            QCOMPARE(readBytes(to), contents[i]);
+            QCOMPARE(trashOriginalPath(to), from);
+            places.insert(to);
+        }
+        QCOMPARE(places.size(), sources.size());
+        QVERIFY(trashInfoPath(trash + QStringLiteral("/files/orphan.txt")).isEmpty());
+        QCOMPARE(namesIn(trash + QStringLiteral("/files")).size(), sources.size() + 1);
+        QCOMPARE(namesIn(trash + QStringLiteral("/info")).size(), sources.size() + 1);
+
+        QList<QPair<QString, QString>> back;
+        for (const auto &[from, to] : p.moved)
+            back.append({to, from});
+        Task *restore = tasks.startRestore(back);
+        QTRY_COMPARE(finished.size(), 2);
+        QVERIFY2(restore->progress().errors.isEmpty(), qPrintable(restore->progress().errors.join(u'\n')));
+        for (qsizetype i = 0; i < sources.size(); ++i)
+            QCOMPARE(readBytes(sources[i]), contents[i]);
+        QCOMPARE(namesIn(trash + QStringLiteral("/files")), QStringList{QStringLiteral("orphan.txt")});
+        QCOMPARE(namesIn(trash + QStringLiteral("/info")), QStringList{QStringLiteral("lone.txt.trashinfo")});
+        QCOMPARE(readBytes(trash + QStringLiteral("/files/orphan.txt")), QByteArray("old"));
+        QCOMPARE(readBytes(trash + QStringLiteral("/info/lone.txt.trashinfo")), lone);
+    }
+
+    void aNewProfileGetsAPrivateHomeTrash() {
+        const QString base = makeTree(), trash = base + QStringLiteral("/new/share/Trash");
+        QVERIFY2(QRegularExpression(QStringLiteral("^[A-Za-z0-9/._~-]+$")).match(base).hasMatch(), qPrintable(base));
+        const auto home = ownDataHome(base + QStringLiteral("/new/share"));
+        const QString source = base + QStringLiteral("/a b%ü.txt");
+        writeFile(source, "odd");
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *task = tasks.start(Task::Trash, {source});
+        QTRY_COMPARE(finished.size(), 1);
+        const QString inTrash = trash + QStringLiteral("/files/a b%ü.txt");
+        QCOMPARE(task->progress().moved, (QList<QPair<QString, QString>>{{source, inTrash}}));
+        for (const char *folder : {"/new", "/new/share", "/new/share/Trash", "/new/share/Trash/files", "/new/share/Trash/info"})
+            QVERIFY2(modeOf(base + QLatin1String(folder)) == 0700, folder);
+        // Names and places of trashed files are nobody else's business.
+        const QString info = trash + QStringLiteral("/info/a b%ü.txt.trashinfo");
+        QCOMPARE(modeOf(info), 0600);
+        const QStringList lines = QString::fromUtf8(readBytes(info)).split(u'\n');
+        QCOMPARE(lines.value(0), QStringLiteral("[Trash Info]"));
+        QCOMPARE(lines.value(1), QStringLiteral("Path=") + base + QStringLiteral("/a%20b%25%C3%BC.txt"));
+        QVERIFY2(lines.value(2).startsWith(QStringLiteral("DeletionDate=")), qPrintable(lines.value(2)));
+        const QDateTime deleted = QDateTime::fromString(lines.value(2).mid(13), QStringLiteral("yyyy-MM-ddTHH:mm:ss"));
+        QVERIFY2(deleted.isValid(), qPrintable(lines.value(2)));
+        QVERIFY(qAbs(deleted.secsTo(QDateTime::currentDateTime())) < 600);
+        QCOMPARE(trashOriginalPath(inTrash), source);
+    }
+
+    void trashInfoIsReadAsTheSpecificationSays() {
+        const QString base = makeTree();
+        auto original = [&](const QString &trash, const QByteArray &info) {
+            writeFile(base + u'/' + trash + QStringLiteral("/files/x"), "");
+            writeFile(base + u'/' + trash + QStringLiteral("/info/x.trashinfo"), info);
+            return trashOriginalPath(base + u'/' + trash + QStringLiteral("/files/x"));
+        };
+        QCOMPARE(original(QStringLiteral("Trash"), "[Trash Info]\nPath=/a%20b/../c\n"), QStringLiteral("/c"));
+        QCOMPARE(original(QStringLiteral("Trash"), "Path=/no\n[Other]\nPath=/no\n[Trash Info]\r\n Path=/yes\r\n"), QStringLiteral("/yes"));
+        QCOMPARE(original(QStringLiteral("Trash"), "[Trash Info]\nPath=\n"), QString());
+        QCOMPARE(original(QStringLiteral("Trash"), "[Trash Info]\nPath=relative\n"), QString());
+        QCOMPARE(original(QStringLiteral(".Trash-1000"), "[Trash Info]\nPath=a/b\n"), base + QStringLiteral("/a/b"));
+        QCOMPARE(original(QStringLiteral(".Trash/1000"), "[Trash Info]\nPath=a/b\n"), base + QStringLiteral("/a/b"));
+        // Restoring these would lead out of the mount, or to another name than the one shown.
+        QCOMPARE(original(QStringLiteral(".Trash-1000"), "[Trash Info]\nPath=a/../../b\n"), QString());
+        QCOMPARE(original(QStringLiteral("Trash"), "[Trash Info]\nPath=/a%00b\n"), QString());
+        QCOMPARE(trashOriginalPath(base + QStringLiteral("/notes.md")), QString());
+    }
+
+    void trashingAtTheSameTimeKeepsEverything() {
+        const QString base = makeTree(), trash = base + QStringLiteral("/Trash");
+        const auto noTop = [](const QString &) { return QString(); };
+        // Another program's leftovers under names scout is going to try.
+        writeFile(trash + QStringLiteral("/files/same.txt"), "theirs");
+        const QByteArray lone = "[Trash Info]\nPath=/theirs\n";
+        writeFile(trash + QStringLiteral("/info/same (2).txt.trashinfo"), lone);
+        constexpr int kThreads = 8, kEach = 25;
+        auto source = [&](int t, int i) { return base + QStringLiteral("/src/%1-%2/same.txt").arg(t).arg(i); };
+        for (int t = 0; t < kThreads; ++t)
+            for (int i = 0; i < kEach; ++i)
+                writeFile(source(t, i), QByteArray::number(t * kEach + i));
+        std::vector<QStringList> trashed(kThreads), errors(kThreads);
+        std::atomic_bool go = false;
+        std::vector<std::thread> threads;
+        for (int t = 0; t < kThreads; ++t)
+            threads.emplace_back([&, t] {
+                while (!go)
+                    std::this_thread::yield();
+                for (int i = 0; i < kEach; ++i) {
+                    QString error;
+                    trashed[t] << trashEntry(source(t, i), &error, trash, noTop);
+                    if (!error.isEmpty())
+                        errors[t] << error;
+                }
+            });
+        go = true;
+        for (std::thread &thread : threads)
+            thread.join();
+        QSet<QString> places;
+        for (int t = 0; t < kThreads; ++t) {
+            QVERIFY2(errors[t].isEmpty(), qPrintable(errors[t].join(u'\n')));
+            for (int i = 0; i < kEach; ++i) {
+                const QString to = trashed[t].value(i);
+                QCOMPARE(QFileInfo(to).absolutePath(), trash + QStringLiteral("/files"));
+                QCOMPARE(readBytes(to), QByteArray::number(t * kEach + i));
+                QCOMPARE(trashOriginalPath(to), source(t, i));
+                places.insert(to);
+            }
+        }
+        QCOMPARE(places.size(), kThreads * kEach);
+        QCOMPARE(readBytes(trash + QStringLiteral("/files/same.txt")), QByteArray("theirs"));
+        QCOMPARE(readBytes(trash + QStringLiteral("/info/same (2).txt.trashinfo")), lone);
+        QCOMPARE(namesIn(trash + QStringLiteral("/files")).size(), kThreads * kEach + 1);
+        QCOMPARE(namesIn(trash + QStringLiteral("/info")).size(), kThreads * kEach + 1);
+
+        // A "%1" in a name stays as it is in the numbered ones.
+        for (const QByteArray text : {"first", "second"}) {
+            writeFile(base + QStringLiteral("/100%1.txt"), text);
+            QString error;
+            trashEntry(base + QStringLiteral("/100%1.txt"), &error, trash, noTop);
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+        }
+        QCOMPARE(readBytes(trash + QStringLiteral("/files/100%1 (2).txt")), QByteArray("second"));
+
+        // Nothing is left behind when trashing fails, and "a/.." is where the kernel says.
+        QString error;
+        QVERIFY(trashEntry(base + QStringLiteral("/missing"), &error, trash, noTop).isEmpty());
+        QCOMPARE(error, QString::fromLocal8Bit(strerror(ENOENT)));
+        // A name that cleaning would turn into its folder's is refused; relative ones are run from a folder of this test.
+        const QString cwd = QDir::currentPath();
+        const auto back = qScopeGuard([cwd] { QDir::setCurrent(cwd); });
+        QVERIFY(QDir::setCurrent(base + QStringLiteral("/beta")));
+        for (const QString &odd : {QString(), QStringLiteral("."), QStringLiteral("./"), base + QStringLiteral("/alpha/."),
+                                   base + QStringLiteral("/alpha/./"), base + QStringLiteral("/alpha/inner/..")}) {
+            error.clear();
+            QVERIFY2(trashEntry(odd, &error, trash, noTop).isEmpty(), qPrintable(odd));
+            QCOMPARE(error, QString::fromLocal8Bit(strerror(EINVAL)));
+        }
+        QVERIFY(QDir::setCurrent(cwd));
+        QVERIFY(QFile::exists(base + QStringLiteral("/beta")) && QFile::exists(base + QStringLiteral("/alpha/inner/deep.txt")));
+        QVERIFY(trashEntry(base + QStringLiteral("/alpha"), &error, base + QStringLiteral("/alpha/Trash"), noTop).isEmpty());
+        QCOMPARE(namesIn(base + QStringLiteral("/alpha/Trash/files")), QStringList());
+        QCOMPARE(namesIn(base + QStringLiteral("/alpha/Trash/info")), QStringList());
+        QVERIFY(QFile::exists(base + QStringLiteral("/alpha/one.md")));
+        QVERIFY(QFile::link(base + QStringLiteral("/alpha/inner"), base + QStringLiteral("/alias")));
+        error.clear();
+        const QString climbed = trashEntry(base + QStringLiteral("/alias/../one.md"), &error, trash, noTop);
+        QVERIFY2(!climbed.isEmpty(), qPrintable(error));
+        QCOMPARE(readBytes(climbed), QByteArray("# One\n"));
+        QCOMPARE(trashOriginalPath(climbed), QFileInfo(base).canonicalFilePath() + QStringLiteral("/alpha/one.md"));
+    }
+
+    void aNameTakenWhileTrashingStaysWithItsOwner() {
+        const QString base = makeTree(), data = base + QStringLiteral("/data"), trash = data + QStringLiteral("/Trash");
+        const auto home = ownDataHome(data);
+        writeFile(base + QStringLiteral("/racer.txt"), "ours");
+        const QByteArray taken = QFile::encodeName(trash + QStringLiteral("/files/racer.txt"));
+        const auto reset = qScopeGuard([] { renameHook = {}; });
+        // Another program puts an entry without info there after scout's info claimed the name.
+        std::atomic_bool claimedFirst = false;
+        renameHook = [&](const char *to) {
+            if (taken != to)
+                return;
+            claimedFirst = QFile::exists(trash + QStringLiteral("/info/racer.txt.trashinfo"));
+            QFile theirs(trash + QStringLiteral("/files/racer.txt"));
+            if (theirs.open(QIODevice::NewOnly))
+                theirs.write("theirs");
+        };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *task = tasks.start(Task::Trash, {base + QStringLiteral("/racer.txt")});
+        QTRY_COMPARE(finished.size(), 1);
+        renameHook = {};
+        QVERIFY(claimedFirst);
+        const QString second = trash + QStringLiteral("/files/racer (2).txt");
+        QCOMPARE(task->progress().moved, (QList<QPair<QString, QString>>{{base + QStringLiteral("/racer.txt"), second}}));
+        QCOMPARE(readBytes(trash + QStringLiteral("/files/racer.txt")), QByteArray("theirs"));
+        QCOMPARE(readBytes(second), QByteArray("ours"));
+        // The claim on the first name went with the attempt.
+        QVERIFY(trashInfoPath(trash + QStringLiteral("/files/racer.txt")).isEmpty());
+        QCOMPARE(namesIn(trash + QStringLiteral("/info")), QStringList{QStringLiteral("racer (2).txt.trashinfo")});
+        QCOMPARE(trashOriginalPath(second), base + QStringLiteral("/racer.txt"));
+    }
+
+    void otherMountsHaveTheirOwnTrash() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        // Stands in for the top of the mount, so nothing goes near the real one's trash.
+        const QString top = QFileInfo(other.path()).canonicalFilePath();
+        const auto topOf = [top](const QString &) { return top; };
+        const QString base = makeTree(), home = base + QStringLiteral("/Trash"), user = QString::number(getuid());
+        const QString shared = top + QStringLiteral("/.Trash"), own = top + QStringLiteral("/.Trash-") + user;
+        const QString file = top + QStringLiteral("/sub/a b"), folder = top + QStringLiteral("/sub/folder");
+        QString error;
+        QVERIFY(!trashEntry(base + QStringLiteral("/notes.md"), &error, home, topOf).isEmpty());
+        const QStringList inHome = namesIn(home + QStringLiteral("/files")) + namesIn(home + QStringLiteral("/info"));
+
+        auto round = [&](const QString &trash) {
+            writeFile(file, "file");
+            writeFile(folder + QStringLiteral("/x"), "x");
+            QList<QPair<QString, QString>> back;
+            for (const QString &source : {file, folder}) {
+                QString problem;
+                const QString to = trashEntry(source, &problem, home, topOf);
+                QVERIFY2(!to.isEmpty(), qPrintable(problem));
+                QCOMPARE(to, trash + QStringLiteral("/files/") + QFileInfo(source).fileName());
+                back.append({to, source});
+            }
+            QCOMPARE(namesIn(top + QStringLiteral("/sub")), QStringList());
+            QCOMPARE(modeOf(trash), 0700);
+            // The info gives the path below the mount, so it holds wherever that is mounted.
+            QVERIFY(readBytes(trash + QStringLiteral("/info/a b.trashinfo")).contains("\nPath=sub/a%20b\n"));
+            QCOMPARE(trashOriginalPath(back[0].first), file);
+            QCOMPARE(trashOriginalPath(back[1].first), folder);
+            TaskManager tasks;
+            QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+            Task *restore = tasks.startRestore(back);
+            QTRY_COMPARE(finished.size(), 1);
+            QVERIFY2(restore->progress().errors.isEmpty(), qPrintable(restore->progress().errors.join(u'\n')));
+            QCOMPARE(readBytes(file), QByteArray("file"));
+            QCOMPARE(readBytes(folder + QStringLiteral("/x")), QByteArray("x"));
+            QCOMPARE(namesIn(trash + QStringLiteral("/files")), QStringList());
+            QCOMPARE(namesIn(trash + QStringLiteral("/info")), QStringList());
+        };
+        round(own);
+        if (QTest::currentTestFailed())
+            return;
+
+        // Nothing opens what it trashes, which would wait for a writer here.
+        QCOMPARE(mkfifo(QFile::encodeName(top + QStringLiteral("/pipe")).constData(), 0600), 0);
+        QCOMPARE(trashEntry(top + QStringLiteral("/pipe"), &error, home, topOf), own + QStringLiteral("/files/pipe"));
+        QVERIFY(QFile::remove(own + QStringLiteral("/files/pipe")));
+        QVERIFY(QFile::remove(own + QStringLiteral("/info/pipe.trashinfo")));
+
+        // The administrator's shared trash comes first, but only if it is a real folder with the sticky bit.
+        QVERIFY(QDir().mkdir(shared));
+        const auto openUp = qScopeGuard([&] { chmod(QFile::encodeName(shared).constData(), 01777); });
+        chmod(QFile::encodeName(shared).constData(), 0777);
+        round(own);
+        QCOMPARE(namesIn(shared), QStringList());
+        for (const mode_t mode : {01777, 01333, 01111}) {
+            // Users need no right to list it, or to add to it once their own folder is there.
+            chmod(QFile::encodeName(shared).constData(), mode);
+            round(shared + u'/' + user);
+            if (QTest::currentTestFailed())
+                return;
+        }
+        chmod(QFile::encodeName(shared).constData(), 01777);
+        QVERIFY(QDir(shared).removeRecursively());
+
+        // A symlink would do in every other way: same mount, sticky, and the user's own.
+        const QString trap = top + QStringLiteral("/trap");
+        QVERIFY(QDir().mkdir(trap));
+        chmod(QFile::encodeName(trap).constData(), 01777);
+        QVERIFY(QFile::link(trap, shared));
+        round(own);
+        QCOMPARE(namesIn(trap), QStringList());
+
+        // Without a place to go, the file stays.
+        auto refused = [&] {
+            writeFile(file, "file");
+            QString problem;
+            QVERIFY(trashEntry(file, &problem, home, topOf).isEmpty());
+            QVERIFY2(problem.startsWith(QStringLiteral("can't trash it on this disk")), qPrintable(problem));
+            QCOMPARE(readBytes(file), QByteArray("file"));
+            QCOMPARE(namesIn(trap), QStringList());
+        };
+        for (const QString &inside : {QStringLiteral("/files"), QStringLiteral("/info")}) {
+            QVERIFY(QDir(own + inside).removeRecursively());
+            QVERIFY(QFile::link(trap, own + inside));
+            refused();
+            QVERIFY(QFile::remove(own + inside));
+            QVERIFY(QDir().mkdir(own + inside));
+        }
+        QVERIFY(QDir(own).removeRecursively());
+        QVERIFY(QFile::link(trap, own));
+        refused();
+        QCOMPARE(namesIn(home + QStringLiteral("/files")) + namesIn(home + QStringLiteral("/info")), inHome);
+    }
+
+    void trashingNeverCopiesToAnotherMount() {
+        if (getuid() == 0)
+            QSKIP("root ignores file permissions");
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString top = QFileInfo(other.path()).canonicalFilePath(), file = top + QStringLiteral("/sub/file");
+        const QString home = makeTree() + QStringLiteral("/Trash");
+        writeFile(file, "file");
+        // Nobody can make a trash at the top of this mount, or find it.
+        const QList<std::function<QString(const QString &)>> tops = {[top](const QString &) { return top; },
+                                                                     [](const QString &) { return QString(); }};
+        for (const auto &topOf : tops) {
+            chmod(QFile::encodeName(top).constData(), 0500);
+            QString error;
+            const QString to = trashEntry(file, &error, home, topOf);
+            chmod(QFile::encodeName(top).constData(), 0700);
+            QVERIFY(to.isEmpty());
+            QVERIFY2(error.startsWith(QStringLiteral("can't trash it on this disk")), qPrintable(error));
+            QCOMPARE(readBytes(file), QByteArray("file"));
+            QVERIFY(!QFileInfo::exists(home));
+            QVERIFY(!QFileInfo::exists(top + QStringLiteral("/.Trash-") + QString::number(getuid())));
+        }
+    }
+
+    void theTopOfAMount() {
+        QCOMPARE(mountTop(QStringLiteral("/")), QStringLiteral("/"));
+        if (QFileInfo::exists(QStringLiteral("/proc/self/mountinfo")))
+            QCOMPARE(mountTop(QStringLiteral("/proc/self")), QStringLiteral("/proc"));
+        QCOMPARE(mountTop(m_root.path() + QStringLiteral("/missing")), QString());
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) == 0 && stat("/dev", &root) == 0 && shm.st_dev != root.st_dev) {
+            QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+            QVERIFY(other.isValid());
+            QCOMPARE(mountTop(other.path()), QStringLiteral("/dev/shm"));
+        }
+        // Trashing waits for tasks that work on what is in the trash.
+        const QString base = makeTree(), trash = homeTrash();
+        Task trashing(Task::Trash, {base + QStringLiteral("/notes.md")}, {});
+        Task emptying(Task::Delete, {trash + QStringLiteral("/files/notes.md")}, {});
+        Task emptyingInfo(Task::Delete, {trash + QStringLiteral("/info/notes.md.trashinfo")}, {});
+        Task unrelated(Task::Delete, {trash + QStringLiteral("/files/other.md")}, {});
+        QVERIFY(tasksOverlap(trashing, emptying));
+        QVERIFY(tasksOverlap(trashing, emptyingInfo));
+        QVERIFY(!tasksOverlap(trashing, unrelated));
+    }
+
     void renameAllHandlesSwapsAndRefusesCollisions() {
         const QString base = makeTree();
         writeFile(base + QStringLiteral("/a"), "A");
@@ -2278,7 +2757,7 @@ private slots:
             QStringLiteral("line 8: map ggx starts with gg, which is bound on its own, so gg only runs after a pause"),
             QStringLiteral("line 9: map zz: unknown command nope"),
             QStringLiteral("line 10: map <Foo>: unknown key <Foo>"),
-            QStringLiteral("line 13: map <C-y>: theme takes auto, dark or light"),
+            QStringLiteral("line 13: map <C-y>: theme takes auto, dark, light or layered"),
             QStringLiteral("line 15: map a is a prefix of other bindings (ab), so it only runs after a pause"),
             QStringLiteral("line 16: mkdir needs <name>"),
             QStringLiteral("line 17: map needs keys before the command"),
@@ -2937,6 +3416,157 @@ private slots:
         copyGate.closed = false;
         QTRY_COMPARE(finished.size(), 3);
         QVERIFY(QFile::exists(base + QStringLiteral("/beta/notes.md")));
+    }
+
+    void renamesLeaveFilesOfUnfinishedTasksAlone() {
+        const QString base = makeTree();
+        MainWindow w(base, false), other(base, false);
+        w.show();
+        other.show();
+        QTRY_VERIFY(w.isIdle() && other.isIdle());
+        w.cd(base, QStringLiteral("alpha"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("alpha"));
+        w.runCommandLine(QStringLiteral("rename a"));
+        QTRY_COMPARE(w.undoDepth(), 1);
+
+        QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
+        bool busyWhenFinished = true;
+        connect(w.tasks(), &TaskManager::taskFinished, this,
+                [&] { busyWhenFinished = TaskManager::busyWith({base + QStringLiteral("/a")}); });
+        const auto open = qScopeGuard([] { copyGate.closed = false; });
+        copyGate.closed = true;
+        w.tasks()->start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/a"));
+        QTRY_COMPARE(copyGate.waiting.load(), 1);
+        const auto untouched = [&] {
+            return QFileInfo::exists(base + QStringLiteral("/a")) && !QFileInfo::exists(base + QStringLiteral("/b")) &&
+                   !QFileInfo::exists(base + QStringLiteral("/alpha")) && QFileInfo::exists(base + QStringLiteral("/file2.txt")) &&
+                   QFileInfo::exists(base + QStringLiteral("/file10.txt"));
+        };
+
+        // The folder the copy goes into, from this window and from another one.
+        for (MainWindow *window : {&w, &other}) {
+            window->cd(base, QStringLiteral("a"));
+            QTRY_COMPARE(currentName(*window), QStringLiteral("a"));
+            window->runCommandLine(QStringLiteral("rename b"));
+            QVERIFY(untouched());
+            QVERIFY2(window->statusBar()->message().contains(QStringLiteral("while a task is using it")),
+                     qPrintable(window->statusBar()->message()));
+        }
+        // The file being copied.
+        w.cd(base, QStringLiteral("file2.txt"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("file2.txt"));
+        w.runCommandLine(QStringLiteral("rename two.txt"));
+        QVERIFY(untouched() && !QFileInfo::exists(base + QStringLiteral("/two.txt")));
+
+        // Undo would rename the folder back.
+        w.runCommandLine(QStringLiteral("undo"));
+        QVERIFY(untouched());
+        QCOMPARE(w.undoDepth(), 1);
+
+        // A bulk rename of which one item is busy renames nothing.
+        w.bulkRenameWith([](const QStringList &lines) {
+            QStringList out = lines;
+            for (QString &l : out)
+                if (l == QLatin1String("a"))
+                    l = QStringLiteral("b");
+                else if (l == QLatin1String("file10.txt"))
+                    l = QStringLiteral("ten.txt");
+            return out;
+        });
+        QVERIFY(w.prompt()->isOpen());
+        keys(w, QStringLiteral("y"));
+        QVERIFY(untouched() && !QFileInfo::exists(base + QStringLiteral("/ten.txt")));
+        QVERIFY2(w.statusBar()->message().contains(QStringLiteral("nothing renamed")), qPrintable(w.statusBar()->message()));
+
+        // Neighbors are free.
+        w.cd(base, QStringLiteral("notes.md"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("notes.md"));
+        w.runCommandLine(QStringLiteral("rename notes2.md"));
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/notes2.md")));
+        QCOMPARE(w.undoDepth(), 2);
+
+        copyGate.closed = false;
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(!busyWhenFinished);
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/a/file2.txt")));
+        QVERIFY(untouched());
+        // Then the rename goes through.
+        w.cd(base, QStringLiteral("a"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("a"));
+        w.runCommandLine(QStringLiteral("rename b"));
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/b/file2.txt")));
+    }
+
+    void createsLeavePlacesOfUnfinishedTasksAlone() {
+        const QString base = makeTree();
+        writeFile(base + QStringLiteral("/beta/keep.txt"));
+        MainWindow w(base, false), other(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle() && other.isIdle());
+        QSignalSpy finished(other.tasks(), &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] {
+            copyGate.closed = false;
+            unlinkGate.closed = false;
+        });
+        copyGate.closed = true;
+        unlinkGate.closed = true;
+        other.tasks()->start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/alpha"));
+        QTRY_COMPARE(copyGate.waiting.load(), 1);
+        // The name the copy is going to take, and a neighbor of it.
+        w.runCommandLine(QStringLiteral("touch alpha/file2.txt"));
+        QVERIFY(w.statusBar()->message().contains(QStringLiteral("while a task is using it")));
+        w.runCommandLine(QStringLiteral("touch alpha/neighbor.txt"));
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/alpha/neighbor.txt")));
+        other.tasks()->start(Task::Delete, {base + QStringLiteral("/beta")});
+        QTRY_COMPARE(unlinkGate.waiting.load(), 1);
+        // Waits for the copy into the folder it takes.
+        Task *move = other.tasks()->start(Task::Move, {base + QStringLiteral("/alpha")}, base + QStringLiteral("/beta-to-be"));
+
+        for (const char *line : {"touch beta/new.txt", "mkdir beta/sub/deeper", "touch alpha/new.txt", "mkdir alpha/inner/x",
+                                 "touch alpha/file2.txt", "create beta-to-be/"}) {
+            w.runCommandLine(QLatin1String(line));
+            QVERIFY2(w.statusBar()->message().contains(QStringLiteral("while a task is using it")),
+                     qPrintable(QLatin1String(line) + QStringLiteral(": ") + w.statusBar()->message()));
+        }
+        for (const char *made : {"/beta/new.txt", "/beta/sub", "/alpha/new.txt", "/alpha/inner/x", "/alpha/file2.txt", "/beta-to-be"})
+            QVERIFY2(!QFileInfo::exists(base + QLatin1String(made)), made);
+
+        // Elsewhere is free.
+        w.runCommandLine(QStringLiteral("touch fresh.txt"));
+        w.runCommandLine(QStringLiteral("mkdir gamma/sub"));
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/fresh.txt")));
+        QVERIFY(QFileInfo(base + QStringLiteral("/gamma/sub")).isDir());
+
+        move->cancel();
+        copyGate.closed = false;
+        unlinkGate.closed = false;
+        QTRY_COMPARE(finished.size(), 3);
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/alpha/file2.txt")));
+        QVERIFY(!QFileInfo::exists(base + QStringLiteral("/beta")));
+    }
+
+    void renamesSeeThroughSymlinksOfWaitingTasks() {
+        const QString base = makeTree();
+        QVERIFY(QFile::link(base + QStringLiteral("/alpha"), base + QStringLiteral("/link")));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { copyGate.closed = false; });
+        copyGate.closed = true;
+        tasks.start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/beta"));
+        tasks.start(Task::Copy, {base + QStringLiteral("/file10.txt")}, base + QStringLiteral("/beta"));
+        QTRY_COMPARE(copyGate.waiting.load(), 2);
+        // Has to wait, as two tasks run already.
+        Task *remove = tasks.start(Task::Delete, {base + QStringLiteral("/link/inner")});
+        QTRY_VERIFY(TaskManager::busyWith({base + QStringLiteral("/alpha/inner/new.txt")}));
+        QVERIFY(TaskManager::busyWith({base + QStringLiteral("/alpha/inner")}));
+        QVERIFY(!TaskManager::busyWith({base + QStringLiteral("/alpha/one.md")}));
+        // Cancelled while it waits, it is out of the way at once.
+        remove->cancel();
+        QTRY_COMPARE(remove->progress().state, Task::Cancelled);
+        QTRY_VERIFY(!TaskManager::busyWith({base + QStringLiteral("/alpha/inner")}));
+        copyGate.closed = false;
+        QTRY_COMPARE(finished.size(), 3);
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/alpha/inner/deep.txt")));
     }
 
     void overlappingTasksAreRecognized() {

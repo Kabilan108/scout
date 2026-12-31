@@ -74,6 +74,14 @@
           SCOUT_MIME_DIR = "${pkgs.shared-mime-info}/share";
           # The one font of every benchmark run.
           SCOUT_BENCH_FONTS = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+          # The harness hides the user's fontconfig, so it brings the layered theme's fonts.
+          SCOUT_FONTS = pkgs.makeFontsConf {
+            fontDirectories = [
+              pkgs.dejavu_fonts
+              pkgs.inter
+              (pkgs.ibm-plex.override { families = [ "mono" ]; })
+            ];
+          };
           shellHook = ''
             export QT_PLUGIN_PATH="${pkgs.qt6.qtbase}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.qt6.qtwayland}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.qt6.qtsvg}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.qt6.qtimageformats}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.kdePackages.kimageformats}/${pkgs.qt6.qtbase.qtPluginPrefix}"
           '';

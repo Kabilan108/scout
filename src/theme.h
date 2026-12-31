@@ -30,8 +30,19 @@ struct Palette {
     QColor magenta;
     QColor cyan;
 
+    // Where a theme departs from the roles above; settle() derives the rest.
+    QColor card;       // popup background; mantle by default
+    QColor directory;  // folder names; accent by default
+    QColor path;       // folder part of the header path; accent by default
+    QColor badge;      // mode badge; magenta by default
+    QColor key;        // key names; yellow by default
+    QColor keyFill;    // keycap behind key names; unset draws them bare
+    bool cursorRing = true; // outline on the active cursor row
+    QString syntax;    // KSyntaxHighlighting theme for text previews; empty picks a default
+
     static Palette mocha();
     static Palette latte();
+    static Palette layered(bool dark);
     static Palette fromBase16(const QJsonObject &scheme, const QString &name);
 
     // Backgrounds behind highlighted search matches and mode badges.
@@ -52,14 +63,14 @@ struct Palette {
     static QColor readable(const QColor &fg, const QList<QColor> &backgrounds, const QColor &toward, double ratio = 4.6);
 
 private:
-    void ensureContrast();
+    void settle();
 };
 
-enum class ThemeMode { Auto, Dark, Light };
+enum class ThemeMode { Auto, Dark, Light, Layered };
 
 // Process-wide theme. Follows, in order: an explicit `set theme` override, the
 // Stylix base16 palette in ~/.config/stylix/palette.json, and the portal's
-// light/dark preference.
+// light/dark preference. `set theme layered` follows only the portal.
 class Theme : public QObject {
     Q_OBJECT
 public:
@@ -71,6 +82,9 @@ public:
     ThemeMode mode() const { return m_mode; }
 
     QFont font() const { return m_font; }
+    // For code previews and keycaps; the same as font() unless the theme pairs two fonts.
+    QFont codeFont() const;
+    // An explicit family, used for all text whatever the theme.
     void setFontFamily(const QString &family);
     // The configured size, which zoom-reset returns to. A remembered zoom still
     // wins unless `forgetZoom` is set.
@@ -92,6 +106,7 @@ private:
     Theme() = default;
     void rebuild();
     void applyFontSize(double points);
+    void applyFamilies();
     void applyToApplication();
     void watchStylix();
 
@@ -99,6 +114,9 @@ private:
     ThemeMode m_mode = ThemeMode::Auto;
     int m_portalScheme = 0; // 0 no preference, 1 dark, 2 light
     QFont m_font;
+    QString m_systemFamily;
+    QString m_chosenFamily; // from `set font`
+    QString m_codeFamily;   // empty when code shares m_font
     double m_defaultSize = 10.5;
     std::optional<double> m_zoomed;
     QFileSystemWatcher m_watcher;
