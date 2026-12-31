@@ -4442,10 +4442,14 @@ private slots:
                 QVERIFY(link("link2", "link1") && link("target", "link2"));
             const QByteArray second = QFile::encodeName(into + QStringLiteral("/file10.txt"));
             std::atomic_bool swapped = false;
+            std::atomic_int asked = 0;
             const auto reset = qScopeGuard([] { renameHook = {}; });
             // Right before the second file goes in, as a user's rename could come.
             renameHook = [&](const char *to) {
-                if (second != to || TaskManager::busyWith({renamed, renamed + QStringLiteral(".old")}))
+                if (second != to)
+                    return;
+                ++asked;
+                if (TaskManager::busyWith({renamed, renamed + QStringLiteral(".old")}))
                     return;
                 if (::rename(QFile::encodeName(renamed).constData(), QFile::encodeName(renamed + QStringLiteral(".old")).constData()) != 0)
                     return;
@@ -4456,6 +4460,7 @@ private slots:
             Task *move = tasks.start(Task::Move, {path("file2.txt"), path("file10.txt")}, into);
             QTRY_COMPARE(finished.size(), 1);
             renameHook = {};
+            QCOMPARE(asked.load(), 1);
             const Task::Progress p = move->progress();
             const QStringList inTarget = namesIn(path("target")), inElsewhere = namesIn(path("elsewhere"));
             if (swapped || inTarget != QStringList{QStringLiteral("file10.txt"), QStringLiteral("file2.txt")} || !inElsewhere.isEmpty())
