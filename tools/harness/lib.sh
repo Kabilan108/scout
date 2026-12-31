@@ -90,13 +90,22 @@ shot() {
     grim "$OUT/$1.png"
 }
 
-# quit_scout: Ctrl-q, then check the log for a clean exit and no crash.
+# quit_scout: Ctrl-q, then check the log for a clean exit and no crash. A
+# loaded machine can take a few seconds to quit; a hang still fails.
 quit_scout() {
     keys -M ctrl q -m ctrl
-    sleep 1
+    local start=${EPOCHREALTIME/[.,]/} ms
+    while kill -0 "$SCOUT_PID" 2> /dev/null && ((${EPOCHREALTIME/[.,]/} - start < 10000000)); do
+        sleep 0.1
+    done
+    ms=$(((${EPOCHREALTIME/[.,]/} - start) / 1000))
     if kill -0 "$SCOUT_PID" 2> /dev/null; then
-        fail "scout still running after Ctrl-q"
+        fail "scout still running 10 s after Ctrl-q"
         kill "$SCOUT_PID"
+        # Gone before the next launch, which would otherwise wait on its state lock.
+        wait "$SCOUT_PID" 2> /dev/null
+    elif ((ms > 1000)); then
+        echo "note: scout took $((ms / 1000)).$((ms % 1000 / 100)) s to quit" >&2
     fi
     local run
     run=$(tail -n +$((LOG_LINES + 1)) "$XDG_STATE_HOME/scout/scout.log")
