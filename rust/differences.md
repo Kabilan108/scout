@@ -27,6 +27,8 @@ Tony decides on the first section before the switch. The others are for referenc
 12. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
     about 210 MB and the Qt build 65; with 100,000 files 260 and 100. Holding `j` at 120 keys a second takes about half of one
     core, and the Qt build a twentieth. Both keep up with the keys.
+13. **Scrolling has other distances.** A notch of the mouse wheel moves a list by six rows, and by three in the Qt build. On a
+    touchpad a slow drag moves less than in the Qt build, and a flick keeps going for a while where the Qt build stops at once.
 
 ## Safer with files
 
