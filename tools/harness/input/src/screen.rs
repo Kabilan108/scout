@@ -9,6 +9,7 @@ use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_shm::{Format, WlShm};
 use wayland_client::protocol::{wl_buffer, wl_keyboard::KeymapFormat, wl_output, wl_registry, wl_seat, wl_shm, wl_shm_pool};
@@ -35,7 +36,7 @@ const KEYMAP: &str = "xkb_keymap {
 };\0";
 
 /// How long a key stays down, and the pause after it.
-const TAP: Duration = Duration::from_millis(6);
+pub const TAP: Duration = Duration::from_millis(6);
 
 pub struct Screen {
     connection: Connection,
@@ -47,6 +48,8 @@ pub struct Screen {
     keyboard: ZwpVirtualKeyboardV1,
     memory: File,
     buffer: Option<(Shape, wl_buffer::WlBuffer)>,
+    /// A copy that was asked for and waits for the picture to change.
+    waiting: Option<(ZwlrScreencopyFrameV1, Shape)>,
     start: Instant,
 }
 
@@ -62,6 +65,22 @@ struct Shape {
 struct State {
     shape: Option<Shape>,
     copied: Option<bool>,
+    /// When the compositor put the copied picture out, on the monotonic clock.
+    committed: u64,
+}
+
+/// A picture and when it came: `committed` is when the compositor put it out, `read` when its pixels had arrived
+/// here. A picture can only be read once every program has finished drawing it, on the graphics card too.
+pub struct Shot {
+    pub frame: Frame,
+    pub committed: u64,
+    pub read: u64,
+}
+
+/// Nanoseconds on the monotonic clock, which every process shares.
+pub fn now() -> u64 {
+    let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    t.tv_sec.cast_unsigned() * 1_000_000_000 + t.tv_nsec.cast_unsigned()
 }
 
 impl Screen {
@@ -82,7 +101,7 @@ impl Screen {
         keymap.write_all(KEYMAP.as_bytes())?;
         keyboard.keymap(KeymapFormat::XkbV1.into(), keymap.as_fd(), u32::try_from(KEYMAP.len())?);
         let mut state = State::default();
-        let (output, copier, shm) = (globals.bind(&qh, 1..=3, ())?, globals.bind(&qh, 1..=1, ())?, globals.bind(&qh, 1..=1, ())?);
+        let (output, copier, shm) = (globals.bind(&qh, 1..=3, ())?, globals.bind(&qh, 2..=2, ())?, globals.bind(&qh, 1..=1, ())?);
         queue.roundtrip(&mut state)?;
         Ok(Screen {
             connection,
@@ -94,31 +113,87 @@ impl Screen {
             keyboard,
             memory: memory("frame")?,
             buffer: None,
+            waiting: None,
             start: Instant::now(),
         })
     }
 
     pub fn play(&mut self, actions: &[Action]) -> Result<()> {
         for action in actions {
-            let now = u32::try_from(self.start.elapsed().as_millis() % u128::from(u32::MAX))?;
-            match *action {
-                Action::Press(code) => self.keyboard.key(now, code, 1),
-                Action::Release(code) => self.keyboard.key(now, code, 0),
-                Action::Modifiers(held) => self.keyboard.modifiers(held, 0, 0, 0),
-                Action::Sleep(ms) => sleep(Duration::from_millis(ms)),
-                Action::Typed => {}
+            if let Action::Sleep(ms) = *action {
+                sleep(Duration::from_millis(ms));
             }
-            self.connection.flush()?;
+            self.send(*action)?;
             if matches!(action, Action::Press(_) | Action::Release(_)) {
                 sleep(TAP);
             }
         }
-        // An error, such as a refused keymap, arrives here instead of keys vanishing.
+        self.delivered()
+    }
+
+    /// Sends one event at once. Returns when, on the monotonic clock.
+    pub fn send(&mut self, action: Action) -> Result<u64> {
+        let stamp = u32::try_from(self.start.elapsed().as_millis() % u128::from(u32::MAX))?;
+        match action {
+            Action::Press(code) => self.keyboard.key(stamp, code, 1),
+            Action::Release(code) => self.keyboard.key(stamp, code, 0),
+            Action::Modifiers(held) => self.keyboard.modifiers(held, 0, 0, 0),
+            Action::Sleep(_) | Action::Typed => {}
+        }
+        let at = now();
+        self.connection.flush()?;
+        Ok(at)
+    }
+
+    /// Waits until the compositor has handled everything sent. An error, such as a refused keymap, arrives here
+    /// instead of keys vanishing.
+    pub fn delivered(&mut self) -> Result<()> {
         self.queue.roundtrip(&mut self.state)?;
         Ok(())
     }
 
     pub fn capture(&mut self) -> Result<Frame> {
+        self.stop_waiting();
+        let (request, shape) = self.request(false)?;
+        while self.state.copied.is_none() {
+            self.queue.blocking_dispatch(&mut self.state)?;
+        }
+        Ok(self.read(&request, shape)?.frame)
+    }
+
+    /// The next picture that isn't the last one this function gave, or nothing if none came before `deadline`.
+    /// The request then stays with the compositor, so no later change is missed.
+    pub fn next_change(&mut self, deadline: Instant) -> Result<Option<Shot>> {
+        if self.waiting.is_none() {
+            self.waiting = Some(self.request(true)?);
+        }
+        while self.state.copied.is_none() {
+            if self.queue.dispatch_pending(&mut self.state)? > 0 {
+                continue;
+            }
+            self.connection.flush()?;
+            let Some(guard) = self.queue.prepare_read() else { continue };
+            let left = rustix::time::Timespec::try_from(deadline.saturating_duration_since(Instant::now()))?;
+            let mut sockets = [PollFd::from_borrowed_fd(guard.connection_fd(), PollFlags::IN)];
+            match rustix::event::poll(&mut sockets, Some(&left)) {
+                Ok(0) => return Ok(None),
+                Ok(_) => guard.read()?,
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(e) => return Err(e.into()),
+            };
+        }
+        let (request, shape) = self.waiting.take().ok_or("no screenshot was asked for")?;
+        self.read(&request, shape).map(Some)
+    }
+
+    pub fn stop_waiting(&mut self) {
+        if let Some((request, _)) = self.waiting.take() {
+            request.destroy();
+        }
+    }
+
+    /// Asks for a picture: the next one that changed, or the one on screen.
+    fn request(&mut self, changed: bool) -> Result<(ZwlrScreencopyFrameV1, Shape)> {
         let qh = self.queue.handle();
         self.state = State::default();
         let request = self.copier.capture_output(0, &self.output, &qh, ());
@@ -126,24 +201,34 @@ impl Screen {
             self.queue.blocking_dispatch(&mut self.state)?;
         }
         let shape = self.state.shape.ok_or("the compositor refused a screenshot")?;
+        let buffer = self.buffer_for(shape, &qh)?;
+        if changed {
+            request.copy_with_damage(&buffer);
+        } else {
+            request.copy(&buffer);
+        }
+        self.connection.flush()?;
+        Ok((request, shape))
+    }
+
+    fn read(&mut self, request: &ZwlrScreencopyFrameV1, shape: Shape) -> Result<Shot> {
+        let read = now();
+        request.destroy();
+        if self.state.copied != Some(true) {
+            return Err("the compositor failed to copy the screen".into());
+        }
         let pixel_bytes = match shape.format {
             Format::Xrgb8888 | Format::Argb8888 | Format::Xbgr8888 | Format::Abgr8888 => 4,
             // What sway gives on an NVIDIA card.
             Format::Rgb888 | Format::Bgr888 => 3,
             other => return Err(format!("screenshots come as {other:?}, which harness-input can't read").into()),
         };
-        let buffer = self.buffer_for(shape, &qh)?;
-        request.copy(&buffer);
-        while self.state.copied.is_none() {
-            self.queue.blocking_dispatch(&mut self.state)?;
-        }
-        request.destroy();
-        if self.state.copied != Some(true) {
-            return Err("the compositor failed to copy the screen".into());
-        }
         let mut pixels = vec![0; shape.stride as usize * shape.height as usize];
         self.memory.read_exact_at(&mut pixels, 0)?;
-        Ok(Frame { width: shape.width as usize, pixel_bytes, stride: shape.stride as usize, pixels })
+        // The names give the order within a little-endian number, so the last letter comes first.
+        let red_first = matches!(shape.format, Format::Xbgr8888 | Format::Abgr8888 | Format::Bgr888);
+        let frame = Frame { width: shape.width as usize, pixel_bytes, stride: shape.stride as usize, red_first, pixels };
+        Ok(Shot { frame, committed: self.state.committed, read })
     }
 
     fn buffer_for(&mut self, shape: Shape, qh: &QueueHandle<State>) -> Result<wl_buffer::WlBuffer> {
@@ -206,7 +291,11 @@ impl Dispatch<ZwlrScreencopyFrameV1, ()> for State {
             zwlr_screencopy_frame_v1::Event::Buffer { format: WEnum::Value(format), width, height, stride } => {
                 state.shape = Some(Shape { format, width, height, stride });
             }
-            zwlr_screencopy_frame_v1::Event::Ready { .. } => state.copied = Some(true),
+            zwlr_screencopy_frame_v1::Event::Ready { tv_sec_hi, tv_sec_lo, tv_nsec } => {
+                let seconds = u64::from(tv_sec_hi) << 32 | u64::from(tv_sec_lo);
+                state.committed = seconds * 1_000_000_000 + u64::from(tv_nsec);
+                state.copied = Some(true);
+            }
             zwlr_screencopy_frame_v1::Event::Failed => state.copied = Some(false),
             _ => {}
         }

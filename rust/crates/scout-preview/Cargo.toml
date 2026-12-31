@@ -8,10 +8,10 @@ license.workspace = true
 scout-core.workspace = true
 rune.workspace = true
 # At the revision of `rune` itself: they are its decoders and highlighter, reached without a window.
-rune-codecs = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
-rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-codecs = { git = "https://github.com/anomalyco/rune", rev = "a232e2ef24468e6a461d72d5573a71fd8ee7ad63" }
+rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "a232e2ef24468e6a461d72d5573a71fd8ee7ad63" }
 rune-kit.workspace = true
-rune-webp = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-webp = { git = "https://github.com/anomalyco/rune", rev = "a232e2ef24468e6a461d72d5573a71fd8ee7ad63" }
 image = { version = "0.25", default-features = false, features = ["hdr", "pnm", "qoi", "tga", "tiff"] }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-concatenated", "tzdb-zoneinfo"] }
 libc = "0.2"
