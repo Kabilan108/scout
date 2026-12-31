@@ -490,6 +490,12 @@ pub fn readable_start(list: &[&str]) -> (Vec<String>, bool) {
     (lines.into_iter().map(|(line, _)| line).collect(), cut)
 }
 
+/// All of a list, with nothing left out or shortened.
+pub fn readable_whole(list: &[&str]) -> Vec<String> {
+    let list = list.iter().map(|line| without_escapes(line).replace(|c: char| c.is_ascii_control(), " "));
+    list.collect()
+}
+
 /// The lines that say something, and whether each was cut.
 fn readable<'a>(lines: impl Iterator<Item = &'a str>) -> impl Iterator<Item = (String, bool)> {
     lines.filter_map(|line| {

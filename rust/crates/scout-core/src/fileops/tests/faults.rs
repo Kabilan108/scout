@@ -201,6 +201,28 @@ fn a_cancelled_single_file_leaves_nothing_and_no_complaint() {
     assert_eq!(names(&beta), [""; 0]);
 }
 
+/// The hidden one is there to be found, and nothing has the name it was going to get.
+#[test]
+fn a_copy_that_cannot_be_cleaned_up_is_named_as_it_is() {
+    if is_root() {
+        return;
+    }
+    let tree = tree();
+    let (notes, beta) = (tree.path().join("notes.md"), tree.path().join("beta"));
+    let step = {
+        let beta = beta.clone();
+        at(Step::Bytes, &notes, move |cancel| {
+            chmod(&beta, 0o500);
+            cancel.cancel();
+        })
+    };
+    let p = run_with(copy(std::slice::from_ref(&notes), beta.clone()), step);
+    chmod(&beta, 0o700);
+    let left = only_name(&beta);
+    assert!(base_name(&left).starts_with(".notes.md.scout-partial-"));
+    assert_eq!(p.errors.last(), Some(&format!("{}: partial copy left behind", left.display())));
+}
+
 /// The only name in a folder.
 fn only_name(folder: &Path) -> PathBuf {
     let [name] = &names(folder)[..] else { panic!("{:?}", names(folder)) };

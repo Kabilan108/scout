@@ -4,10 +4,10 @@ use std::ffi::OsStr;
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 
-use rustix::fs::{FileType, Mode, fchmod, flistxattr};
+use rustix::fs::{FileType, Mode, fchmod};
 use rustix::io::{Errno, Result};
 
-use super::run::{GetAttribute, Host};
+use super::run::Host;
 use super::sys::Stat;
 use crate::entry::owner_group;
 use crate::{display_name, os_message};
@@ -18,18 +18,21 @@ const ACCESS_LISTS: &[u8] = b"system.posix_acl_";
 /// The user's own attributes and the access lists. The others belong to the system the file is on: labels, and
 /// capabilities, which a copy doesn't get for the same reason that it isn't setuid.
 #[derive(Default, PartialEq)]
-pub(super) struct Attributes(Vec<(Vec<u8>, Vec<u8>)>);
+pub(super) struct Attributes {
+    copied: Vec<(Vec<u8>, Vec<u8>)>,
+    capabilities: bool,
+}
 
 impl Attributes {
-    pub fn read(get: &GetAttribute, file: impl AsFd) -> Result<Self> {
-        let names = match read_all(|buffer| flistxattr(&file, buffer)) {
+    pub fn read(host: &Host, file: impl AsFd) -> Result<Self> {
+        let names = match read_all(|buffer| (host.list_attributes)(file.as_fd(), buffer)) {
             Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(Self::default()),
             other => other?,
         };
         let mut attributes = Vec::new();
         for name in names.split(|&b| b == 0) {
             if name.starts_with(b"user.") || name.starts_with(ACCESS_LISTS) {
-                match read_all(|buffer| get(file.as_fd(), name, buffer)) {
+                match read_all(|buffer| (host.get_attribute)(file.as_fd(), name, buffer)) {
                     Ok(value) => attributes.push((name.to_vec(), value)),
                     // Removed meanwhile.
                     Err(Errno::NODATA) => {}
@@ -40,7 +43,7 @@ impl Attributes {
         // A list can take away the owner's right to write, which the others need. By name otherwise, since file systems
         // give them in any order, and these are compared.
         attributes.sort_by_cached_key(|(name, _)| (name.starts_with(ACCESS_LISTS), name.clone()));
-        Ok(Self(attributes))
+        Ok(Self { copied: attributes, capabilities: names.split(|&b| b == 0).any(|name| name == b"security.capability") })
     }
 
     /// Gives a finished copy of `source` its group, its attributes and then its mode. Returns what the copy can't take:
@@ -60,14 +63,22 @@ impl Attributes {
         let mut lost = Vec::new();
         let mut why = None;
         let mut list_lost = false;
-        for (name, value) in &self.0 {
-            // Or the new group would have the old one's rights until the mode is set.
-            let narrowed = (name == ACCESS_LIST && !group_kept).then(|| narrowed_list(value));
+        let mut default_narrowed = false;
+        for (name, value) in &self.copied {
+            // Or the new group would have the old one's rights until the mode is set, and with a folder's default list for
+            // good, in all that is made there.
+            let narrowed = (name.starts_with(ACCESS_LISTS) && !group_kept).then(|| narrowed_list(value));
             if let Err(error) = (host.set_attribute)(copy, name, narrowed.as_ref().unwrap_or(value)) {
                 why.get_or_insert(error);
                 lost.push(described(name));
                 list_lost |= name == ACCESS_LIST;
+            } else if name != ACCESS_LIST {
+                default_narrowed |= narrowed.is_some_and(|narrowed| narrowed != *value);
             }
+        }
+        if moving && self.capabilities {
+            why.get_or_insert(Errno::PERM);
+            lost.push("its file capabilities".into());
         }
         let mut mode = source.mode;
         // Without its list, the group bits would let in everyone the list kept out.
@@ -76,8 +87,8 @@ impl Attributes {
         }
         // In another group, its members get no more than everybody else.
         let narrowed = mode - (Mode::RWXG - Mode::from_raw_mode((mode & Mode::RWXO).as_raw_mode() << 3));
-        let group_narrowed = !group_kept && narrowed != mode;
-        if group_narrowed {
+        let group_narrowed = !group_kept && (narrowed != mode || default_narrowed);
+        if !group_kept {
             mode = narrowed;
         }
         // A copy belongs to whoever made it, and must not lend that user's rights to others. A move keeps them where the

@@ -162,6 +162,17 @@ fn undo_goes_by_its_own_stamps_after_another_task() {
     assert_eq!(read(file), "theirs");
 }
 
+/// A file that got the number of the one before it isn't that one, whatever the task has moved since.
+#[test]
+fn a_birth_time_that_differs_is_another_file() {
+    let tree = tree();
+    let now = sys::Stat::at(CWD, tree.path().join("notes.md")).unwrap();
+    assert!(tree.path().join("notes.md").metadata().unwrap().created().is_ok(), "it has no birth times");
+    let before = FileStamp { born_ns: now.stamp.born_ns - 1, ..now.stamp };
+    assert!(now.has_stamp(&now.stamp, false) && now.has_stamp(&now.stamp, true));
+    assert!(!now.has_stamp(&before, false) && !now.has_stamp(&before, true));
+}
+
 /// There the only time that could tell a file from its successor changes when another name of the file is moved.
 #[test]
 fn two_names_of_one_file_go_back_without_birth_times() {

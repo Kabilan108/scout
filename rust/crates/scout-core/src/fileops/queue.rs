@@ -348,8 +348,9 @@ impl Claims {
 
     /// True unless all their entries are plainly apart: none is the same as, or somewhere inside, one of the other job's.
     pub fn conflict(&self, other: &Self) -> bool {
-        let meet = |a: &Self, b: &Self| a.entries.iter().any(|key| b.entries.contains(key) || b.above.contains(key));
-        meet(self, other) || meet(other, self)
+        // The queue is locked meanwhile, and one of them can have very many. This goes over the smaller set of each two.
+        let apart = |a: &HashSet<Key>, b: &HashSet<Key>| a.is_disjoint(b);
+        !(apart(&self.entries, &other.entries) && apart(&self.entries, &other.above) && apart(&self.above, &other.entries))
     }
 }
 
@@ -666,6 +667,28 @@ mod tests {
         for into in ["first", "middle", "a/b", "beside", "target"] {
             assert!(!copying.conflict(&copy("notes.md", into)), "{into}");
         }
+    }
+
+    /// Before their threads get to it: a check that comes in between must not go by what they saw before.
+    #[test]
+    fn tasks_that_wait_have_to_look_again_once_one_ends() {
+        let queue = Queue::new();
+        let first = enter(&queue, 1, "/a");
+        assert!(first.wait(|| deleting("/a")));
+        let _second = enter(&queue, 2, "/a/x");
+        let looked_up = |to: Option<bool>| {
+            let mut state = queue.lock();
+            let task = state.waiting(TaskId(2)).unwrap();
+            task.looked_up = to.unwrap_or(task.looked_up);
+            task.looked_up
+        };
+        looked_up(Some(true));
+        // One that never ran changed nothing.
+        drop(enter(&queue, 3, "/b"));
+        assert!(looked_up(None));
+        drop(first);
+        assert!(!looked_up(None));
+        assert_eq!(queue.busy_with(|| deleting("/c"), Duration::ZERO), Some(Busy::Starting));
     }
 
     /// A task that ended while the check waited may have changed what its paths lead to.
