@@ -100,3 +100,14 @@ renamesSeeThroughSymlinksOfWaitingTasks	scout-core:fileops::tests::busy::renames
 layeredSyntaxThemesLoadAndMeetContrast	n/a: the layered theme isn't ported, see differences.md
 layeredThemeFollowsThePortalAndPairsFonts	n/a: the layered theme isn't ported, see differences.md
 bareKeysAreNeverElidedAtTheirMeasuredWidth	n/a: about QFontMetrics::elidedText cutting a text that just fits; Rune lays labels out at their own width
+renameAllRefusesPathsThroughRenamedEntries	scout-core:fileops::tests::rename_all_handles_swaps_and_refuses_collisions, scout-core:fileops::tests::renames_are_checked_before_anything_changes, scout-core:fileops::tests::renames_see_through_other_mounts
+renameAllHidesOneNameAtATimeAtMost	scout-core:fileops::tests::renaming_hides_one_name_at_a_time_at_most
+failedRenamesArePutBack	scout-core:fileops::tests::failed_renames_are_put_back, scout-core:fileops::tests::renames_stop_at_an_entry_that_has_changed, scout-core:fileops::tests::what_cannot_be_put_back_is_named_and_followed
+renamesThatCannotBePutBackAreFollowed	scout-core:fileops::tests::what_cannot_be_put_back_is_named_and_followed, scout-app:what_could_not_be_put_back_is_shown_and_followed, scout-app:a_failed_undo_is_not_put_back
+bulkRenameRefusesUnsafeEdits	scout-app:bulk_rename_refuses_unsafe_edits, scout-core:bulk_rename::tests::edited_text_becomes_renames
+bulkRenameKeepsNamesStartingWithAColon	scout-app:bulk_rename_keeps_names_starting_with_a_colon
+copiesKeepExactModesAndAttributes	scout-core:fileops::tests::across::copies_keep_exact_modes_and_attributes
+nobodyElseCanReadACopyBeforeItIsFinished	scout-core:fileops::tests::across::nobody_else_can_read_a_copy_before_it_is_finished
+copiesReportWhatTheDestinationCannotKeep	scout-core:fileops::tests::across::copies_report_what_the_destination_cannot_keep, scout-core:fileops::tests::across::losing_an_access_list_gives_nobody_more_rights
+crossDeviceMoveKeepsWhatTheDestinationCannotHold	scout-core:fileops::tests::across::cross_device_move_keeps_what_the_destination_cannot_hold
+crossDeviceMoveKeepsSetuidOnlyWhereTheOwnerStays	scout-core:fileops::tests::across::cross_device_move_keeps_setuid_only_where_the_owner_stays

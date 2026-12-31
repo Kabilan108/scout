@@ -18,21 +18,18 @@ Tony decides on the first section before the switch. The others are for referenc
    since the compositor doesn't tell scout about the key.
 6. **A file dialog stays above the window that asked for it.** The Qt build opens a window of its own.
 7. **Closing and zooming don't wait for a busy disk.** After a power cut, the last change of tabs or zoom may be forgotten.
-8. **A bulk rename that fails takes everything back.** The Qt build keeps the renames that worked.
-9. **A previewed file that changes is shown again** at once. The Qt build shows the old contents until the cursor leaves.
-10. **While a preview loads, the last one stays** for 0.15 seconds at most. Then the caption or "reading archive…" shows.
-    `J` and `K` do nothing until the new preview is there.
-11. **Going back to a tab shows its files at once**, then lists the folder again.
-12. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
+8. **A previewed file that changes is shown again** at once. The Qt build shows the old contents until the cursor leaves.
+9. **While a preview loads, the last one stays** for 0.15 seconds at most. Then the caption or "reading archive…" shows.
+   `J` and `K` do nothing until the new preview is there.
+10. **Going back to a tab shows its files at once**, then lists the folder again.
+11. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
     about 210 MB and the Qt build 65; with 100,000 files 260 and 100. Holding `j` at 120 keys a second takes about half of one
     core, and the Qt build a twentieth. Both keep up with the keys.
-13. **There is no `layered` theme.** `set theme layered` is an error here, and the palette doesn't offer it.
+12. **There is no `layered` theme.** `set theme layered` is an error here, and the palette doesn't offer it.
 
 ## Safer with files
 
 - Nothing touches a copy that is still being made: "is still being copied". This also holds for a second scout.
-- Nobody else can read a copy until it is finished. Copies keep access lists and extended attributes, and exactly the
-  original's mode (without setuid and setgid). The Qt build drops the first two and applies the umask.
 - A folder that can't be read to the end shows an error when it is listed. The Qt build shows the part it could read.
 - Saving several files, or choosing a folder, says so when the folder is gone.
 - A `state.json` that can't be read is left alone. The Qt build replaces it.
@@ -50,9 +47,7 @@ Tony decides on the first section before the switch. The others are for referenc
 - Copying "/" is refused as copying a folder into itself.
 - Without support for renames that never replace, a rename that can't remove the old name takes the new one back.
 - Moves to another disk go in groups of up to 64 items or 3 seconds. Cancelling takes back the ones that aren't done.
-- Bulk rename: names are hidden only to break up a circle, one at a time. Listing an entry twice, or a folder together with
-  something inside it, is refused. A carriage return at the end of a name stays, and a line with a NUL is refused.
-- A path given as `a/.` or `a/b/..` describes `a`.
+- A path given as `a/.` or `a/b/..` describes `a`. Trashing and bulk renames refuse it, as in the Qt build.
 - Digits of two scripts side by side sort by script first.
 - A folder on screen that is renamed, replaced, or reached through a changed symlink is noticed.
 - Files in a folder that may be entered but not listed are described.

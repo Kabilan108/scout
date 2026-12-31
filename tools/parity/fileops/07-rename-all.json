@@ -4,7 +4,14 @@
     {"path": "files/a", "text": "a"},
     {"path": "files/b", "text": "b"},
     {"path": "files/c/in", "text": "c"},
-    {"path": "files/other", "text": "other"}
+    {"path": "files/other", "text": "other"},
+    {"path": "files/deep/one", "text": "one"},
+    {"path": "files/deep/in/two", "text": "two"},
+    {"path": "files/link", "link": "deep"},
+    {"path": "files/far", "link": "./link"},
+    {"path": "files/hard", "text": "hard"},
+    {"path": "files/hard too", "same_as": "files/hard"},
+    {"path": "files/:colon", "text": "colon"}
   ],
   "operations": [
     {"op": "rename_all", "renames": [["files/a", "files/b"], ["files/b", "files/a"]]},
@@ -13,6 +20,16 @@
     {"op": "rename_all", "renames": [["files/a", "files/x"], ["files/b", "files/x"]]},
     {"op": "rename_all", "renames": [["files/gone", "files/x"]]},
     {"op": "rename_all", "renames": [["files/b", "files/nowhere/b"], ["files/c", "files/d"]]},
-    {"op": "rename_all", "renames": [["files/other", "files/other"]]}
+    {"op": "rename_all", "renames": [["files/other", "files/other"]]},
+    {"op": "rename_all", "renames": [["files/deep/one", "files/deep/1"], ["files/deep", "files/moved"]]},
+    {"op": "rename_all", "renames": [["files/deep", "files/moved"], ["files/other", "files/deep/other"]]},
+    {"op": "rename_all", "renames": [["files/link/in/two", "files/link/in/2"], ["files/deep", "files/moved"]]},
+    {"op": "rename_all", "renames": [["files/far/one", "files/far/1"], ["files/link", "files/old"]]},
+    {"op": "rename_all", "renames": [["files/deep/one", "files/x"], ["files/link/one", "files/y"]]},
+    {"op": "rename_all", "renames": [["files/hard", "files/h"], ["files/hard too", "files/h2"]]},
+    {"op": "rename_all", "renames": [["files/other", "files/.."]]},
+    {"op": "rename_all", "renames": [["files/other", "files/x/"]]},
+    {"op": "rename_all", "renames": [["files/deep/one", "files/deep/in"], ["files/link/in", "files/link/one"]]},
+    {"op": "rename_all", "renames": [["files/hard", "files/:h"], ["files/:colon", "files/colon"]]}
   ]
 }

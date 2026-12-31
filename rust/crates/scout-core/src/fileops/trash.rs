@@ -131,7 +131,8 @@ fn percent_decoded(text: &[u8]) -> Vec<u8> {
 pub(super) fn trash(source: &Path, home: &Path, run: &Run<'_>) -> std::result::Result<PathBuf, String> {
     let text = |error: Errno| os_message(&error.into());
     let failed = |error: Errno| format!("could not move to trash: {}", text(error));
-    if !names_an_entry(source) {
+    // Cleaned up, "folder/." would name the folder itself.
+    if matches!(sys::last_name(source), b"" | b"." | b"..") {
         return Err(text(Errno::INVAL));
     }
     let source = std::path::absolute(source).map_err(|e| os_message(&e))?;
@@ -177,14 +178,6 @@ pub(super) fn trash(source: &Path, home: &Path, run: &Run<'_>) -> std::result::R
         Errno::XDEV => refused(format!("{} is on another one", own.display())),
         error => failed(error),
     })
-}
-
-/// False for paths like "folder/.", which would name the folder itself once they are cleaned up.
-fn names_an_entry(path: &Path) -> bool {
-    let path = path.as_os_str().as_bytes();
-    let end = path.iter().rposition(|&b| b != b'/').map_or(0, |last| last + 1);
-    let name = path[..end].rsplit(|&b| b == b'/').next().unwrap_or_default();
-    !matches!(name, b"" | b"." | b"..")
 }
 
 /// The user's part of the shared trash that an administrator may have made on a mount, and the user's own trash there.

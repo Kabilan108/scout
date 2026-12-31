@@ -5,11 +5,11 @@ use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rustix::fs::{CWD, symlinkat, syncfs};
+use rustix::fs::{CWD, XattrFlags, fsetxattr, symlinkat, syncfs};
 use rustix::io::{Errno, Result};
 
 use super::across::{Move, Waiting};
-use super::copy::{measure, stage};
+use super::copy::{Staged, measure, stage};
 use super::remove::{Which, remove};
 use super::rename::{make_folders, move_to_unique, remove_empty, rename_at};
 use super::staging::{self, STILL_COPYING};
@@ -44,6 +44,8 @@ pub(super) enum Step {
 pub(super) type MountTop = dyn Fn(&Path) -> Option<PathBuf> + Send;
 pub(super) type OnStep = dyn Fn(Step, &Path, &Cancel) + Send;
 pub(super) type Sync = dyn Fn(BorrowedFd<'_>) -> Result<()> + Send;
+/// Gives an open file or folder an extended attribute: its name, then its value.
+pub(super) type SetAttribute = dyn Fn(BorrowedFd<'_>, &[u8], &[u8]) -> Result<()> + Send;
 
 /// What a job needs from around it.
 pub(super) struct Host {
@@ -51,11 +53,17 @@ pub(super) struct Host {
     pub mount_top: Box<MountTop>,
     pub step: Box<OnStep>,
     pub sync: Box<Sync>,
+    pub set_attribute: Box<SetAttribute>,
 }
 
 impl Default for Host {
     fn default() -> Self {
-        Self { mount_top: Box::new(mount_top), step: Box::new(|_, _, _| {}), sync: Box::new(|file| syncfs(file)) }
+        Self {
+            mount_top: Box::new(mount_top),
+            step: Box::new(|_, _, _| {}),
+            sync: Box::new(|file| syncfs(file)),
+            set_attribute: Box::new(|file, name, value| fsetxattr(file, name, value, XattrFlags::empty())),
+        }
     }
 }
 
@@ -176,10 +184,15 @@ impl Run<'_> {
             return self.error(source, INSIDE_ITSELF);
         }
         let Some(from) = self.reported(source, Place::find(source)) else { return };
-        let staged = stage(self, &from, into, &from.name);
-        if let Some(to) = staged.and_then(|staged| staged.place(self, &from, into, None)) {
+        let Some(staged) = stage(self, &from, into, &from.name, false) else { return };
+        if let Some(to) = staged.place(self, &from, into, None) {
             self.update(|p| p.created.push(to));
+            self.report_lost(&staged);
         }
+    }
+
+    pub fn report_lost(&self, staged: &Staged) {
+        staged.lost.iter().for_each(|(path, lost)| self.error(path, lost));
     }
 
     fn move_into(&self, source: &Path, into: &Path) {

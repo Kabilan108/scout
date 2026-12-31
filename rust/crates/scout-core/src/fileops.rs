@@ -29,7 +29,7 @@ use crate::{Cancel, display_name};
 use run::{Host, Run};
 
 pub use busy::{IdleTask, busy_message, busy_rename, is_busy};
-pub use rename::{create, rename_all, rename_no_replace};
+pub use rename::{RECOVERY_NEEDED, check_renames, create, rename_all, rename_no_replace, rename_unchanged};
 pub(crate) use sys::Stat;
 pub(crate) use trash::clean;
 pub use trash::{home_trash, trash_info_path, trash_original_path};

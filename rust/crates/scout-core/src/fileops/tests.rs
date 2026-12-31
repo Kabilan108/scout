@@ -15,7 +15,7 @@ use rustix::fs::{CWD, Mode, OFlags};
 use rustix::io::Errno;
 use tempfile::TempDir;
 
-use super::rename::{put_back, rename_by_reservation, rename_in_order, rename_over};
+use super::rename::{rename_by_reservation, rename_over, rename_with};
 use super::run::Step;
 use super::*;
 
@@ -42,6 +42,19 @@ fn exists(path: impl AsRef<Path>) -> bool {
 
 fn chmod(path: impl AsRef<Path>, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// Without setuid and setgid, which the Nix sandbox refuses, if need be. Says so, and returns false then.
+fn chmod_special(path: impl AsRef<Path>, mode: u32) -> bool {
+    let path = path.as_ref();
+    let Err(error) = fs::set_permissions(path, fs::Permissions::from_mode(mode)) else { return true };
+    println!("skipped: no setuid and setgid bits here: {error}");
+    chmod(path, mode & 0o777);
+    false
+}
+
+fn mode(path: impl AsRef<Path>) -> u32 {
+    path.as_ref().symlink_metadata().unwrap().mode() & 0o7777
 }
 
 fn tree() -> TempDir {
@@ -83,7 +96,7 @@ const LIMIT: Duration = Duration::from_secs(300);
 
 /// Without a trash for other mounts, which could be a real one, and without waiting for a disk that others use too.
 fn host(step: impl Fn(Step, &Path, &Cancel) + Send + 'static) -> Host {
-    Host { mount_top: Box::new(|_| None), step: Box::new(step), sync: Box::new(|_| Ok(())) }
+    Host { mount_top: Box::new(|_| None), step: Box::new(step), sync: Box::new(|_| Ok(())), ..Host::default() }
 }
 
 fn run(job: Job) -> Progress {
@@ -407,7 +420,7 @@ fn copies_keep_modes_times_and_symlinks() {
     symlink("/nonexistent/\u{fc}", src.join("dangling")).unwrap();
     chmod(src.join("sub/script"), 0o755);
     chmod(src.join("private"), 0o400);
-    chmod(src.join("sub"), 0o2750);
+    chmod_special(src.join("sub"), 0o2750);
     let old = SystemTime::UNIX_EPOCH + Duration::new(1_000_000_000, 123_456_789);
     let set = |path: &Path| {
         let times = fs::FileTimes::new().set_accessed(old + Duration::from_secs(9)).set_modified(old);
@@ -634,59 +647,171 @@ fn failed_renames_are_put_back() {
     intact();
 }
 
+/// Renames like the real thing, except where `fault` says how it fails.
+fn faulty<'a>(fault: impl Fn(&Path, &Path) -> Option<Errno> + 'a) -> impl FnMut(&Path, &Path) -> std::io::Result<()> + 'a {
+    move |from, to| fault(from, to).map_or_else(|| rename_no_replace(from, to), |error| Err(error.into()))
+}
+
+fn is_hidden(path: &Path) -> bool {
+    base_name(path).contains(".scout-rename-")
+}
+
+fn now_at(from: &Path, to: &Path) -> String {
+    format!("recovery needed: {} is now at {}", from.display(), to.display())
+}
+
 #[test]
-fn what_cannot_be_put_back_is_named_as_it_is() {
+fn what_cannot_be_put_back_is_named_and_followed() {
     let tree = tree();
     let folder = tree.path().join("beta");
     let pair = |from: &str, to: &str| (folder.join(from), folder.join(to));
     let fill = |files: &[&str]| files.iter().for_each(|name| write(folder.join(name), name));
-    let rename = |renames: &[(PathBuf, PathBuf)], between: &dyn Fn()| {
-        let moves: Vec<_> = renames.iter().collect();
-        let mut steps = Vec::new();
-        rename_in_order(&moves, &mut steps).unwrap();
-        between();
-        put_back(&moves, &steps)
-    };
-    // Somebody has taken the name that a had. Then b can't go back either, since a still has its name.
-    fill(&["a", "b"]);
-    let chain = [pair("a", "b"), pair("b", "c")];
-    assert_eq!(rename(&chain, &|| write(folder.join("a"), "theirs")), ["a was left as b", "b was left as c"]);
-    assert_eq!(["a", "b", "c"].map(|name| read(folder.join(name))), ["theirs", "a", "b"]);
+    let contents = |names: &[&str]| names.iter().map(|name| read(folder.join(name))).collect::<Vec<_>>();
+    let denied = "z → fail: Permission denied".to_owned();
+    // While the last rename fails, somebody takes the name that a had. Then b can't go back either, since a still has its
+    // name.
+    fill(&["a", "b", "z"]);
+    let chain = [pair("a", "b"), pair("b", "c"), pair("z", "fail")];
+    let mut take_a = faulty(|_, to| {
+        to.ends_with("fail").then(|| write(folder.join("a"), "theirs"))?;
+        Some(Errno::ACCESS)
+    });
+    let (done, errors) = rename_with(&mut take_a, &chain, None);
+    let left: Vec<_> = chain[..2].iter().map(|(from, to)| now_at(from, to)).collect();
+    assert_eq!((done, errors), (chain[..2].to_vec(), [vec![denied.clone()], left].concat()));
+    assert_eq!(contents(&["a", "b", "c", "z"]), ["theirs", "a", "b", "z"]);
 
-    // Somebody has put another file where b is now. It isn't b, and stays where it is.
+    // Somebody puts another file where b is by then. It isn't b, so nothing must follow it there.
     ["a", "b", "c"].iter().for_each(|name| fs::remove_file(folder.join(name)).unwrap());
     fill(&["a", "b"]);
-    let replace = || {
-        fs::rename(folder.join("c"), folder.join("elsewhere")).unwrap();
+    let mut replace_c = faulty(|_, to| {
+        to.ends_with("fail").then(|| fs::rename(folder.join("c"), folder.join("elsewhere")).unwrap())?;
         write(folder.join("c"), "theirs");
+        Some(Errno::ACCESS)
+    });
+    let (done, errors) = rename_with(&mut replace_c, &chain, None);
+    let (b, c) = &chain[1];
+    let changed = format!("recovery needed: {} was moved to {} and has changed there since", b.display(), c.display());
+    assert_eq!((done, errors), (vec![], vec![denied, changed]));
+    assert_eq!(contents(&["a", "c", "elsewhere", "z"]), ["a", "theirs", "b", "z"]);
+    assert!(!exists(b));
+
+    // A swap that gets halfway: a can't leave its hidden name again, in either direction. By a symlink, as given.
+    symlink(&folder, tree.path().join("link")).unwrap();
+    fill(&["a", "b"]);
+    let by_link = |name: &str| tree.path().join("link").join(name);
+    let swap = [(by_link("a"), by_link("b")), (by_link("b"), by_link("a"))];
+    let (done, errors) = rename_with(&mut faulty(|from, _| is_hidden(from).then_some(Errno::ACCESS)), &swap, None);
+    let hidden = done[0].1.clone();
+    assert!(is_hidden(&hidden) && hidden.parent() == Some(&tree.path().join("link")), "{hidden:?}");
+    assert_eq!(done, [(by_link("a"), hidden.clone())]);
+    assert_eq!(errors, ["a → b: Permission denied".to_owned(), now_at(&by_link("a"), &hidden)]);
+    assert_eq!((read(&hidden), read(folder.join("b")), exists(folder.join("a"))), ("a".into(), "b".into(), false));
+    // From where undo takes it back.
+    assert_eq!(rename_all(&[(hidden, by_link("a"))]).1, [""; 0]);
+    assert_eq!(contents(&["a", "b"]), ["a", "b"]);
+}
+
+/// The question can be open for hours.
+#[test]
+fn renames_stop_at_an_entry_that_has_changed() {
+    let tree = tree();
+    let folder = tree.path().join("beta");
+    let pair = |from: &str, to: &str| (folder.join(from), folder.join(to));
+    let replace = |name: &str| {
+        write(folder.join("theirs"), "theirs");
+        fs::rename(folder.join(name), folder.join("kept")).unwrap();
+        fs::rename(folder.join("theirs"), folder.join(name)).unwrap();
     };
-    assert_eq!(rename(&chain, &replace), ["b was left as c"]);
-    assert_eq!(["a", "c", "elsewhere"].map(|name| read(folder.join(name))), ["a", "theirs", "b"]);
-    if is_root() {
-        return;
+    ["one", "two"].iter().for_each(|name| write(folder.join(name), name));
+    let renames = [pair("one", "two"), pair("two", "five")];
+    let stamps = check_renames(&renames).unwrap();
+    assert_eq!(stamps, [FileStamp::of(&renames[0].0).unwrap(), FileStamp::of(&renames[1].0).unwrap()]);
+    // Before the first rename.
+    replace("one");
+    let changed = (vec![], vec!["one has changed since".to_owned()]);
+    assert_eq!(rename_unchanged(&renames, &stamps), changed);
+    assert_eq!(names(&folder), ["kept", "one", "two"]);
+    assert_eq!(rename_unchanged(&renames, &stamps[..0]), changed);
+    fs::rename(folder.join("kept"), folder.join("one")).unwrap();
+
+    // While two is being renamed. Their file is left alone, and two goes back.
+    let mut in_between = faulty(|_, to| {
+        to.ends_with("five").then(|| replace("one"));
+        None
+    });
+    assert_eq!(rename_with(&mut in_between, &renames, None), changed);
+    let contents = ["one", "kept", "two"].map(|name| read(folder.join(name)));
+    assert_eq!((contents, names(&folder).len()), (["theirs", "one", "two"].map(String::from), 3));
+    fs::rename(folder.join("kept"), folder.join("one")).unwrap();
+    assert_eq!(rename_unchanged(&renames, &stamps), (renames.to_vec(), vec![]));
+}
+
+#[test]
+fn renames_are_checked_before_anything_changes() {
+    let tree = tree();
+    let base = tree.path();
+    let pair = |from: &str, to: &str| (base.join(from), base.join(to));
+    let refused = |renames: &[(PathBuf, PathBuf)], error: &str| {
+        let before = (names(base), names(base.join("alpha")));
+        assert_eq!(check_renames(renames), Err(error.to_owned()));
+        assert_eq!(rename_all(renames), (vec![], vec![error.to_owned()]));
+        assert_eq!((names(base), names(base.join("alpha"))), before);
+    };
+    fs::hard_link(base.join("alpha/one.md"), base.join("hard.md")).unwrap();
+    refused(&[pair("alpha/one.md", "alpha/1.md"), pair("hard.md", "h.md")], "hard.md is the same file as one.md");
+    // One of them alone is a file like any other, and so is a symlink beside what it leads to.
+    symlink("hard.md", base.join("soft.md")).unwrap();
+    let fine = [pair("hard.md", "h.md"), pair("soft.md", "s.md")];
+    assert_eq!(rename_all(&fine), (fine.to_vec(), vec![]));
+
+    let notes = base.join("notes.md");
+    refused(&[(notes.clone(), base.join(".."))], ".. is not a usable name");
+    refused(&[(notes.clone(), base.join("."))], ". is not a usable name");
+    refused(&[(notes.clone(), "/".into())], " is not a usable name");
+    refused(&[(notes.clone(), base.join("n\0c"))], "n?c is not a usable name");
+    refused(&[(notes.clone(), ":a".into())], ":a is not a usable path");
+    refused(&[(notes.clone(), base.join("x/"))], &format!("{}/ is not a usable path", base.join("x").display()));
+    let colon = [pair("notes.md", ":bar")];
+    assert_eq!(rename_all(&colon), (colon.to_vec(), vec![]));
+}
+
+/// By the path alone, `mnt` has nothing to do with alpha.
+#[test]
+fn renames_see_through_other_mounts() {
+    if let Some(root) = faults::child_root() {
+        let pair = |from: &str, to: &str| (root.join(from), root.join(to));
+        let refused = |renames: &[(PathBuf, PathBuf)], error: &str| {
+            assert_eq!(rename_all(renames), (vec![], vec![error.to_owned()]));
+            assert_eq!((names(root.join("mnt")).len(), exists(root.join("alpha/one.md"))), (2, true));
+        };
+        let inside = "deep.txt is inside inner, which is being renamed too";
+        refused(&[pair("mnt/inner/deep.txt", "mnt/inner/d"), pair("alpha/inner", "alpha/outer")], inside);
+        return refused(&[pair("mnt/one.md", "mnt/1"), pair("alpha/one.md", "alpha/2")], "one.md is the same file as one.md");
     }
-    // Two names that were swapped and can't be swapped back. The hidden name in between is long gone.
-    let swap = [pair("a", "c"), pair("c", "a")];
-    let errors = rename(&swap, &|| chmod(&folder, 0o500));
-    chmod(&folder, 0o700);
-    assert_eq!(errors, ["a was left as c", "c was left as a"]);
-    assert_eq!(names(&folder), ["a", "c", "elsewhere"]);
+    let tree = tree();
+    let base = tree.path();
+    fs::create_dir(base.join("mnt")).unwrap();
+    let mounts = [(faults::Mount::Again(&base.join("alpha")), &*base.join("mnt"))];
+    faults::with_mounts("renames_see_through_other_mounts", base, &mounts);
 }
 
 #[test]
 fn renaming_hides_one_name_at_a_time_at_most() {
     let tree = tree();
-    let path = |i: usize| tree.path().join(format!("beta/{i:02}"));
+    let folder = tree.path().join("beta");
+    let path = |i: usize| folder.join(format!("{i:02}"));
     (0..30).for_each(|i| write(path(i), &i.to_string()));
-    let hidden = |path: &Path| path.file_name().unwrap().as_bytes().starts_with(b".");
+    // The most names hidden at once.
     let run = |renames: &[(PathBuf, PathBuf)]| {
-        let mut steps = Vec::new();
-        rename_in_order(&renames.iter().collect::<Vec<_>>(), &mut steps).unwrap();
-        let at_once = steps.iter().scan(0, |now, step| {
-            *now += i32::from(hidden(&step.to)) - i32::from(hidden(&step.from));
-            Some(*now)
+        let (now, most) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let mut count = faulty(|from, to| {
+            now.set(now.get() + i32::from(is_hidden(to)) - i32::from(is_hidden(from)));
+            most.set(most.get().max(now.get()));
+            None
         });
-        at_once.max().unwrap()
+        assert_eq!(rename_with(&mut count, renames, None), (renames.to_vec(), vec![]));
+        most.get()
     };
     // Everything moves up by one: a free name is always found at the end.
     let up: Vec<_> = (0..30).map(|i| (path(i), path(i + 1))).collect();
@@ -698,8 +823,14 @@ fn renaming_hides_one_name_at_a_time_at_most() {
     assert_eq!((read(path(1)), read(path(2))), ("29".into(), "0".into()));
     let pairs: Vec<_> = (1..=30).map(|i| (path(i), path(((i - 1) ^ 1) + 1))).collect();
     assert_eq!(run(&pairs), 1);
-    assert_eq!((read(path(1)), read(path(2))), ("0".into(), "29".into()));
-    assert_eq!(names(tree.path().join("beta")).len(), 30);
+    assert_eq!((read(path(1)), read(path(2)), names(&folder).len()), ("0".into(), "29".into(), 30));
+
+    // The longest names fit a hidden name too, without half a character.
+    let longest = ["x".repeat(255), "ü".repeat(127), format!("a{}", "😀".repeat(63))].map(|name| folder.join(name));
+    longest.iter().enumerate().for_each(|(i, path)| fs::write(path, i.to_string()).unwrap());
+    let [x, u, s] = longest;
+    assert_eq!(run(&[(x.clone(), u.clone()), (u.clone(), s.clone()), (s.clone(), x.clone())]), 1);
+    assert_eq!([x, u, s].map(read), ["2", "0", "1"].map(String::from));
 }
 
 #[test]

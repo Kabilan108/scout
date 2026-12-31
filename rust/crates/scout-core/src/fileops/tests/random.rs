@@ -453,15 +453,18 @@ impl World {
         }
     }
 
+    fn clashes(&self, renames: &Pairs) -> bool {
+        let mut targets: Vec<&PathBuf> = renames.iter().map(|(_, to)| to).collect();
+        targets.sort();
+        targets.windows(2).any(|pair| pair[0] == pair[1])
+            || targets.iter().any(|to| self.model.id(to).is_some() && !renames.iter().any(|(from, _)| from == *to))
+            || renames.iter().any(|(from, _)| self.model.id(from).is_none())
+    }
+
     fn rename(&mut self, renames: &Pairs) -> Pairs {
         self.log.push(format!("rename {renames:?}"));
         let (done, errors) = rename_all(renames);
-        let mut targets: Vec<&PathBuf> = renames.iter().map(|(_, to)| to).collect();
-        targets.sort();
-        let clash = targets.windows(2).any(|pair| pair[0] == pair[1])
-            || targets.iter().any(|to| self.model.id(to).is_some() && !renames.iter().any(|(from, _)| from == *to))
-            || renames.iter().any(|(from, _)| self.model.id(from).is_none());
-        if clash {
+        if self.clashes(renames) {
             assert_eq!((done, errors.len()), (vec![], 1));
             return Vec::new();
         }
@@ -493,8 +496,9 @@ impl World {
         let restored = || back.iter().map(|(now, original)| (now.clone(), original.clone().unwrap())).collect::<Pairs>();
         match undone.action {
             None => {}
-            Some(UndoAction::Rename(renames)) => {
+            Some(UndoAction::Rename(renames, stamps)) => {
                 assert!(step.renames);
+                assert_eq!(check_renames(&renames).ok(), (!self.clashes(&renames)).then_some(stamps));
                 assert_eq!(renames, restored());
                 self.rename(&renames);
             }

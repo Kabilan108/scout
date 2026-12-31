@@ -144,7 +144,7 @@ fn a_source_stays_when_its_copy_was_carried_away() {
             }
         };
         let p = run_with(s.job(), step);
-        let error = "copied, but the original was kept, because the copy was moved or deleted meanwhile";
+        let error = "copied, but the original was kept: the copy was moved or deleted meanwhile";
         assert_eq!((p.state, p.created, p.moved), (TaskState::Failed, vec![], vec![]));
         assert_eq!(p.errors, [format!("{}: {error}", s.y().display())]);
         assert_eq!((names(s.y()).len(), names(elsewhere.join("sub/Y")).len()), (10, 10));

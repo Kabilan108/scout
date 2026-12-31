@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::Tx;
-use scout_core::fileops::busy_rename;
+use scout_core::fileops::check_renames;
 use scout_core::{Cancel, bulk_rename as names, desktop, display_name, launcher, os_message};
 use tempfile::TempDir;
 
@@ -118,6 +118,10 @@ impl Scout {
             Ok(renames) => renames,
             Err(problem) => return self.error(problem, tx),
         };
+        let stamps = match check_renames(&renames) {
+            Ok(stamps) => stamps,
+            Err(problem) => return self.error(format!("{problem}; nothing renamed"), tx),
+        };
         let item = |(from, to): &(PathBuf, PathBuf)| {
             let elsewhere = from.parent().filter(|parent| *parent != self.current.path);
             Item {
@@ -132,14 +136,7 @@ impl Scout {
             items: renames.iter().map(item).collect(),
             body: String::new(),
             yes: "rename".into(),
-            accept: Rc::new(move |s, tx| match busy_rename(&renames) {
-                Some((from, _)) => {
-                    s.error(format!("can't rename {} while a task is using it; nothing renamed", name_of(from)), tx);
-                }
-                None => {
-                    s.apply_renames(&renames, true, tx);
-                }
-            }),
+            accept: Rc::new(move |s, tx| s.rename_checked(&renames, &stamps, tx)),
             reject: Some(Rc::new(|s, tx| s.info("bulk rename cancelled", tx))),
         };
         self.ask(question, tx);

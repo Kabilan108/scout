@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::fixture::{self, Item, Random};
 use crate::run::{self, Program, Report, Workspace};
-use crate::{Options, Result, names};
+use crate::{Options, Result};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
