@@ -36,8 +36,9 @@ impl Attributes {
                 }
             }
         }
-        // A list can take away the owner's right to write, which the others need.
-        attributes.sort_by_key(|(name, _)| name.starts_with(ACCESS_LISTS));
+        // A list can take away the owner's right to write, which the others need. By name otherwise, since file systems
+        // give them in any order, and these are compared.
+        attributes.sort_by_cached_key(|(name, _)| (name.starts_with(ACCESS_LISTS), name.clone()));
         Ok(Self(attributes))
     }
 

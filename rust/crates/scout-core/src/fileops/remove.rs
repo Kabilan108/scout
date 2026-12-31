@@ -57,6 +57,17 @@ impl Remover<'_> {
         }
     }
 
+    /// Its id in `Copied`, or 0 if anything may go. `None`, with a message, if it isn't what was copied any more.
+    fn id_if_unchanged(&self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path, stat: &Stat) -> Option<usize> {
+        let Which::Copied(copied) = self.which else { return Some(0) };
+        let above = self.levels.last().copied().unwrap_or(0);
+        let id = copied.unchanged(self.run, parent, above, name, stat);
+        if id.is_none() {
+            self.run.error(path, "changed during the move, so it was left in place");
+        }
+        id
+    }
+
     fn failed(&self, path: &Path, error: Errno) -> Outcome {
         self.run.os_error(path, error);
         Outcome::Failed
@@ -90,15 +101,7 @@ impl Visitor for Remover<'_> {
             self.run.error(path, reason);
             return Visit::Done(Outcome::Failed);
         }
-        let mut id = 0;
-        if let Which::Copied(copied) = self.which {
-            let above = self.levels.last().copied().unwrap_or(0);
-            let Some(found) = copied.unchanged(self.run, parent, above, name, &stat) else {
-                self.run.error(path, "changed during the move, so it was left in place");
-                return Visit::Done(Outcome::Failed);
-            };
-            id = found;
-        }
+        let Some(id) = self.id_if_unchanged(parent, name, path, &stat) else { return Visit::Done(Outcome::Failed) };
         if !stat.is_folder() {
             return Visit::Done(self.unlink(parent, name, path, AtFlags::empty()));
         }
@@ -123,6 +126,12 @@ impl Visitor for Remover<'_> {
     fn leave(&mut self, parent: BorrowedFd<'_>, name: &OsStr, path: &Path, ok: bool) -> Outcome {
         self.levels.pop();
         if !ok {
+            return Outcome::Failed;
+        }
+        // Emptying it took time, in which its mode or attributes can have changed. If it is gone, unlinking says so.
+        if let Ok(stat) = Stat::at(parent, name)
+            && self.id_if_unchanged(parent, name, path, &stat).is_none()
+        {
             return Outcome::Failed;
         }
         self.unlink(parent, name, path, AtFlags::REMOVEDIR)

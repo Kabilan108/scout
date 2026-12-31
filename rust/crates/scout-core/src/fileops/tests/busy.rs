@@ -3,6 +3,7 @@
 use super::other_jobs::{Setup, during, hidden_copy};
 use super::queue::Claims;
 use super::*;
+use crate::fileops::busy::first_busy;
 
 /// A host whose tasks can't look up their paths until the gate opens. Tells when one tries.
 fn stalled(gate: &Gate) -> (Host, std::sync::mpsc::Receiver<()>) {
@@ -116,13 +117,18 @@ fn an_unfinished_copy_is_busy_under_its_hidden_name() {
         during(Step::Copy, s.y(), 6, move || {
             let hidden = hidden_copy(&sub);
             let by_link = link.join(hidden.file_name().unwrap());
-            let busy = [&hidden, &hidden.join("new"), &by_link, &sub.join("Y"), &sub].map(|path| is_in_the_way(path));
+            // From the folder the tests run in, by the shortest way. The app has only absolute paths.
+            let here = std::env::current_dir().unwrap();
+            let shared = here.components().zip(hidden.components()).take_while(|(a, b)| a == b).count();
+            let up = std::iter::repeat_n("..", here.components().count() - shared).map(Path::new);
+            let relative: PathBuf = up.chain(hidden.components().skip(shared).map(|part| Path::new(part.as_os_str()))).collect();
+            let busy = [&hidden, &hidden.join("new"), &by_link, &relative, &sub.join("Y"), &sub].map(|path| is_in_the_way(path));
             let free = [sub.join("Z"), sub.join(".Z.scout-partial-0123abcd")].map(|path| !is_in_the_way(&path));
             seen.lock().unwrap().extend([&busy[..], &free[..]].concat());
         })
     };
     let p = run_with(s.job(), step);
-    assert_eq!(*seen.lock().unwrap(), [true; 7]);
+    assert_eq!(*seen.lock().unwrap(), [true; 8]);
     s.assert_moved(&p);
 }
 
@@ -162,47 +168,6 @@ fn renames_wait_for_tasks_to_look_up_their_paths() {
     gate.open();
     assert_eq!(stuck.wait(LIMIT).unwrap().state, TaskState::Cancelled);
     assert!(exists(path("notes.md")));
-}
-
-#[test]
-fn busy_checks_look_again_when_a_task_ends() {
-    let _alone = hold_up_the_queue();
-    let tree = tree();
-    let base = tree.path();
-    let beta = base.join("beta");
-    write(beta.join("keep.txt"), "keep");
-    let (deleting, linking) = (Gate::closed(), Gate::closed());
-    let (sender, started) = std::sync::mpsc::channel();
-    let step = {
-        let wait = deleting.wait();
-        move |step: Step, _: &Path, _: &Cancel| {
-            if step == Step::Remove {
-                let _ = sender.send(());
-                wait();
-            }
-        }
-    };
-    let delete = Task::start_on(host(step), Job::Delete { sources: vec![beta.clone()] }, || {});
-    started.recv_timeout(LIMIT).unwrap();
-    // Makes alpha/inner/beta, a symlink to the folder being deleted. It hasn't seen that this is where the link leads.
-    symlink(base.join("alpha"), base.join("link")).unwrap();
-    let (host, looking) = stalled(&linking);
-    let link = Task::start_on(host, Job::Link { sources: vec![beta.clone()], into: base.join("link/inner") }, || {});
-    looking.recv_timeout(LIMIT).unwrap();
-    let through = base.join("alpha/inner/beta/new.txt");
-    let busy = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            std::thread::sleep(Duration::from_millis(50));
-            linking.open();
-        });
-        busy_with(&through)
-    });
-    assert!(busy.is_some());
-    assert_eq!(link.wait(LIMIT).unwrap().state, TaskState::Done);
-    assert_eq!(busy_with(&through), Some(Busy::InUse));
-    deleting.open();
-    assert_eq!(delete.wait(LIMIT).unwrap().state, TaskState::Done);
-    assert!(!exists(&beta));
 }
 
 /// It has a name that its task didn't claim, and its original isn't gone yet.
@@ -258,4 +223,21 @@ fn every_link_on_the_way_is_busy() {
     gate.open();
     assert_eq!(task.wait(LIMIT).unwrap().state, TaskState::Done);
     assert_eq!(names(path("real/target")), ["file10.txt", "file2.txt"]);
+}
+
+/// Between the look at all renames and the one at each.
+#[test]
+fn a_task_that_just_ended_blames_no_file() {
+    let renames = ["a", "b"].map(|name| (PathBuf::from("/").join(name), PathBuf::from("/new").join(name)));
+    fn answers(all: &[Option<Busy>]) -> impl FnMut(&[&Path]) -> Option<Busy> {
+        let mut all = all.iter().copied();
+        move |_| all.next().unwrap()
+    }
+    let (in_use, starting) = (Some(Busy::InUse), Some(Busy::Starting));
+    assert_eq!(first_busy(&renames, answers(&[in_use, None]), |_| false), None);
+    assert_eq!(first_busy(&renames, answers(&[in_use, starting]), |_| false), Some((Path::new("/a"), Busy::Starting)));
+    let second = |paths: &[&Path]| paths[0] == Path::new("/b");
+    assert_eq!(first_busy(&renames, answers(&[in_use]), second), Some((Path::new("/b"), Busy::InUse)));
+    // Nothing to ask about, whatever the tasks do.
+    assert_eq!(first_busy(&[], answers(&[]), |_| true), None);
 }

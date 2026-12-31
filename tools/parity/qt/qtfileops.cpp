@@ -92,8 +92,13 @@ QJsonObject apply(const QJsonObject &operation) {
         // empty ones.
         std::sort(missing.begin(), missing.end(), [](const QString &a, const QString &b) { return a.size() > b.size(); });
         const QStringList restored = strings(outcome["created"]);
+        // An empty folder can also be one that was restored, or be in one.
+        const auto isRestored = [&restored](const QString &folder) {
+            return std::any_of(restored.begin(), restored.end(),
+                               [&folder](const QString &r) { return folder == r || folder.startsWith(r + QLatin1Char('/')); });
+        };
         for (const QString &folder : std::as_const(missing))
-            if (!restored.contains(folder))
+            if (!isRestored(folder))
                 rmdir(QFile::encodeName(folder).constData());
         return outcome;
     }
