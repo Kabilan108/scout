@@ -43,14 +43,17 @@
 #include <QTest>
 #include <QTimer>
 #include <QUrl>
+#include <QtEndian>
 
 #include <KSyntaxHighlighting/Repository>
 #include <KSyntaxHighlighting/Theme>
 
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <optional>
 #include <csignal>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -63,6 +66,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
+#include <sys/xattr.h>
 #include <thread>
 #include <unistd.h>
 
@@ -81,6 +85,7 @@ struct Gate {
 };
 Gate copyGate, unlinkGate;
 std::function<int()> syncHook; // returns an errno
+std::function<int(const char *name)> setxattrHook; // the errno for an attribute a copy can't get, or 0
 std::atomic_bool breakReaddir = false; // reading any folder named "broken" fails after one entry
 std::function<void(const char *to)> renameHook; // runs just before each renameat2(), as another program could
 // A nonzero errno makes that renameat2() fail. Set only while no task runs.
@@ -117,6 +122,13 @@ extern "C" int syncfs(int) noexcept {
     return errno == 0 ? 0 : -1;
 }
 
+extern "C" int fsetxattr(int fd, const char *name, const void *value, size_t size, int flags) noexcept {
+    errno = setxattrHook ? setxattrHook(name) : 0;
+    if (errno != 0)
+        return -1;
+    return int(syscall(SYS_fsetxattr, fd, name, value, size, flags));
+}
+
 extern "C" dirent *readdir(DIR *dir) {
     static const auto real = reinterpret_cast<dirent *(*)(DIR *)>(dlsym(RTLD_NEXT, "readdir"));
     if (breakReaddir) {
@@ -137,6 +149,47 @@ void writeFile(const QString &path, const QByteArray &content = "hello\n") {
     QFile f(path);
     QVERIFY(f.open(QIODevice::WriteOnly));
     f.write(content);
+}
+
+mode_t modeOf(const QString &path) {
+    struct stat st {};
+    return lstat(QFile::encodeName(path).constData(), &st) == 0 ? st.st_mode & 07777 : mode_t(-1);
+}
+
+// 0, or the errno.
+int setAttribute(const QString &path, const char *name, const QByteArray &value) {
+    return setxattr(QFile::encodeName(path).constData(), name, value.constData(), size_t(value.size()), 0) == 0 ? 0 : errno;
+}
+
+std::optional<QByteArray> attribute(const QString &path, const char *name) {
+    QByteArray value(1 << 16, Qt::Uninitialized);
+    const ssize_t n = lgetxattr(QFile::encodeName(path).constData(), name, value.data(), size_t(value.size()));
+    if (n < 0)
+        return std::nullopt;
+    value.truncate(int(n));
+    return value;
+}
+
+constexpr const char *kAccessList = "system.posix_acl_access";
+constexpr const char *kDefaultList = "system.posix_acl_default";
+
+// An access control list as the kernel stores it: the rights of the owner, of
+// one more user, of the group, the most any of these may have, and of everybody else.
+QByteArray accessList(uint user, std::array<quint16, 5> rights) {
+    constexpr quint32 none = 0xffffffff;
+    const std::array<std::pair<quint16, quint32>, 5> entries = {{{0x01, none}, {0x02, user}, {0x04, none}, {0x10, none}, {0x20, none}}};
+    QByteArray bytes;
+    auto put = [&bytes](auto value) {
+        value = qToLittleEndian(value);
+        bytes.append(reinterpret_cast<const char *>(&value), sizeof value);
+    };
+    put(quint32(2));
+    for (size_t i = 0; i < entries.size(); ++i) {
+        put(entries[i].first);
+        put(rights[i]);
+        put(entries[i].second);
+    }
+    return bytes;
 }
 
 // From here on this process may only create, change or remove files below
@@ -4019,6 +4072,226 @@ private slots:
         QVERIFY(QFile::exists(beta + QStringLiteral("/pkg/sub/a.txt")));
         QVERIFY(!QFileInfo::exists(beta + QStringLiteral("/sub")));
         QVERIFY(!QFileInfo::exists(pkg));
+    }
+
+    void copiesKeepExactModesAndAttributes() {
+        const mode_t umaskBefore = umask(022);
+        const auto restore = qScopeGuard([umaskBefore] { umask(umaskBefore); });
+        const QString base = makeTree(), pkg = base + QStringLiteral("/pkg"), copied = base + QStringLiteral("/beta/pkg");
+        const QList<QPair<QString, mode_t>> files = {{QStringLiteral("open"), 0666},     {QStringLiteral("group"), 0664},
+                                                     {QStringLiteral("suid"), 04755},    {QStringLiteral("sgid"), 02755},
+                                                     {QStringLiteral("private"), 0600},  {QStringLiteral("readonly"), 0444},
+                                                     {QStringLiteral("tagged"), 0640}};
+        for (const auto &[name, mode] : files)
+            writeFile(pkg + u'/' + name);
+        writeFile(pkg + QStringLiteral("/shared/file"));
+        QDir().mkpath(pkg + QStringLiteral("/locked"));
+        // Downloads carry one like this, and may be write-protected, by their mode or by a list.
+        const QList<std::tuple<QString, const char *, QByteArray>> userAttributes = {
+            {QStringLiteral("tagged"), "user.scout.test", QByteArray("keep\0me", 7)},
+            {QStringLiteral("shared"), "user.scout.test", "folder"},
+            {QStringLiteral("readonly"), "user.xdg.origin.url", "https://example.org"},
+            {QStringLiteral("locked"), "user.scout.test", "locked"},
+        };
+        int userError = 0;
+        for (const auto &[name, key, value] : userAttributes)
+            userError = userError ? userError : setAttribute(pkg + u'/' + name, key, value);
+        // The Nix sandbox refuses setuid and setgid bits; the rest is checked there all the same.
+        bool privileged = true;
+        auto setMode = [&privileged](const QString &path, mode_t mode) {
+            if (chmod(QFile::encodeName(path).constData(), mode) == 0)
+                return true;
+            privileged = false;
+            return (mode & (S_ISUID | S_ISGID)) && chmod(QFile::encodeName(path).constData(), mode & 0777) == 0;
+        };
+        for (const auto &[name, mode] : files)
+            QVERIFY(setMode(pkg + u'/' + name, mode));
+        QVERIFY(setMode(pkg + QStringLiteral("/shared"), 02775));
+        QVERIFY(setMode(pkg + QStringLiteral("/locked"), 0550));
+        // After the modes, which would otherwise rewrite them.
+        const QList<std::tuple<QString, const char *, QByteArray>> lists = {
+            {QStringLiteral("tagged"), kAccessList, accessList(getuid(), {6, 4, 0, 4, 0})},
+            {QStringLiteral("shared"), kDefaultList, accessList(getuid(), {7, 5, 5, 5, 0})},
+            {QStringLiteral("locked"), kAccessList, accessList(getuid(), {5, 5, 0, 5, 0})},
+        };
+        int listError = 0;
+        for (const auto &[name, key, value] : lists)
+            listError = listError ? listError : setAttribute(pkg + u'/' + name, key, value);
+
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *copy = tasks.start(Task::Copy, {pkg}, base + QStringLiteral("/beta"));
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(copy->progress().errors, QStringList());
+        QCOMPARE(copy->progress().state, Task::Done);
+        // Nothing is lost to the umask, and no copy runs as its owner.
+        for (const auto &[name, mode] : files)
+            QCOMPARE(modeOf(copied + u'/' + name), modeOf(pkg + u'/' + name) & ~mode_t(S_ISUID | S_ISGID));
+        QCOMPARE(modeOf(copied + QStringLiteral("/suid")), mode_t(0755));
+        QCOMPARE(modeOf(copied + QStringLiteral("/shared")), privileged ? mode_t(02775) : mode_t(0775));
+        QCOMPARE(modeOf(copied + QStringLiteral("/locked")), mode_t(0550));
+        if (userError == 0)
+            for (const auto &[name, key, value] : userAttributes)
+                QCOMPARE(attribute(copied + u'/' + name, key), std::optional<QByteArray>(value));
+        if (listError == 0) {
+            for (const auto &[name, key, value] : lists)
+                QCOMPARE(attribute(copied + u'/' + name, key), attribute(pkg + u'/' + name, key));
+            QCOMPARE(modeOf(copied + QStringLiteral("/tagged")), mode_t(0640));
+            // The default list is for what is made there later.
+            QCOMPARE(attribute(copied + QStringLiteral("/shared/file"), kAccessList), std::nullopt);
+        }
+        if (userError != 0 || listError != 0 || !privileged)
+            QSKIP(qPrintable(QStringLiteral("modes checked; extended attributes: %1, access lists: %2, setuid and setgid: %3")
+                                 .arg(QString::fromLocal8Bit(strerror(userError)), QString::fromLocal8Bit(strerror(listError)),
+                                      privileged ? QStringLiteral("allowed") : QStringLiteral("refused"))));
+    }
+
+    void nobodyElseCanReadACopyBeforeItIsFinished() {
+        const mode_t umaskBefore = umask(022);
+        const auto restore = qScopeGuard([umaskBefore] { umask(umaskBefore); });
+        const QString base = makeTree(), pkg = base + QStringLiteral("/pkg"), single = base + QStringLiteral("/single.txt");
+        writeFile(pkg + QStringLiteral("/file"));
+        writeFile(single);
+        for (const QString &file : {pkg + QStringLiteral("/file"), single})
+            QCOMPARE(chmod(QFile::encodeName(file).constData(), 0644), 0);
+        QCOMPARE(chmod(QFile::encodeName(pkg).constData(), 0755), 0);
+        for (const QString &source : {pkg, single}) {
+            const QString beta = base + QStringLiteral("/into-") + QFileInfo(source).baseName();
+            QDir().mkpath(beta);
+            TaskManager tasks;
+            QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+            const auto open = qScopeGuard([] { copyGate.closed = false; });
+            copyGate.closed = true;
+            Task *copy = tasks.start(Task::Copy, {source}, beta);
+            QTRY_COMPARE(copyGate.waiting.load(), 1);
+            const QStringList staged = QDir(beta).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+            QCOMPARE(staged.size(), 1);
+            const QString hidden = beta + u'/' + staged.first();
+            if (source == pkg) {
+                QCOMPARE(modeOf(hidden), mode_t(0700));
+                QCOMPARE(modeOf(hidden + QStringLiteral("/file")), mode_t(0600));
+            } else {
+                QCOMPARE(modeOf(hidden), mode_t(0600));
+            }
+            copyGate.closed = false;
+            QTRY_COMPARE(finished.size(), 1);
+            QCOMPARE(copy->progress().state, Task::Done);
+            const QString made = beta + u'/' + QFileInfo(source).fileName();
+            QCOMPARE(modeOf(made), source == pkg ? mode_t(0755) : mode_t(0644));
+            if (source == pkg)
+                QCOMPARE(modeOf(made + QStringLiteral("/file")), mode_t(0644));
+        }
+    }
+
+    void copiesReportWhatTheDestinationCannotKeep() {
+        const QString base = makeTree(), src = base + QStringLiteral("/src"), beta = base + QStringLiteral("/beta");
+        for (const char *name : {"tagged.txt", "listed.txt", "plain.txt"})
+            writeFile(src + u'/' + QLatin1String(name), name);
+        if (const int error = setAttribute(src + QStringLiteral("/tagged.txt"), "user.scout.test", "keep"))
+            QSKIP(qPrintable(QStringLiteral("no extended attributes here: ") + QString::fromLocal8Bit(strerror(error))));
+        QCOMPARE(chmod(QFile::encodeName(src + QStringLiteral("/listed.txt")).constData(), 0660), 0);
+        // Only this user may read and write; the group may do nothing, although the mode looks as if it could.
+        const bool listed = setAttribute(src + QStringLiteral("/listed.txt"), kAccessList, accessList(getuid(), {6, 6, 0, 6, 0})) == 0;
+        const auto reset = qScopeGuard([] { setxattrHook = {}; });
+        setxattrHook = [](const char *) { return EOPNOTSUPP; };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *copy = tasks.start(Task::Copy, {src + QStringLiteral("/tagged.txt"), src + QStringLiteral("/listed.txt"), src + QStringLiteral("/plain.txt")}, beta);
+        QTRY_COMPARE(finished.size(), 1);
+        const QString unsupported = QString::fromLocal8Bit(strerror(EOPNOTSUPP));
+        QStringList expected = {QStringLiteral("%1/tagged.txt: copied without user.scout.test (%2)").arg(src, unsupported)};
+        if (listed)
+            expected << QStringLiteral("%1/listed.txt: copied without its access control list, so only its owner has access (%2)").arg(src, unsupported);
+        QCOMPARE(copy->progress().errors, expected);
+        QCOMPARE(copy->progress().state, Task::Failed);
+        QCOMPARE(copy->progress().created.size(), 3);
+        for (const char *name : {"tagged.txt", "listed.txt", "plain.txt"})
+            QCOMPARE(readAll(beta + u'/' + QLatin1String(name)), QLatin1String(name));
+        // Without its list, the group bits would let in everyone the list kept out.
+        QCOMPARE(modeOf(beta + QStringLiteral("/listed.txt")), listed ? mode_t(0600) : mode_t(0660));
+        QCOMPARE(attribute(src + QStringLiteral("/tagged.txt"), "user.scout.test"), std::optional<QByteArray>("keep"));
+    }
+
+    void crossDeviceMoveKeepsWhatTheDestinationCannotHold() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString from = makeTree() + QStringLiteral("/from"), into = other.path();
+        writeFile(from + QStringLiteral("/tagged.txt"));
+        writeFile(from + QStringLiteral("/plain.txt"));
+        writeFile(from + QStringLiteral("/pkg/inner.txt"));
+        writeFile(from + QStringLiteral("/pkg/other.txt"));
+        for (const char *tagged : {"/tagged.txt", "/pkg/inner.txt"})
+            if (const int error = setAttribute(from + QLatin1String(tagged), "user.scout.test", "keep"))
+                QSKIP(qPrintable(QStringLiteral("no extended attributes here: ") + QString::fromLocal8Bit(strerror(error))));
+        const auto reset = qScopeGuard([] { setxattrHook = {}; });
+        setxattrHook = [](const char *name) { return strncmp(name, "user.", 5) == 0 ? EOPNOTSUPP : 0; };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {from + QStringLiteral("/tagged.txt"), from + QStringLiteral("/plain.txt"), from + QStringLiteral("/pkg")}, into);
+        QTRY_COMPARE(finished.size(), 1);
+        const QString unsupported = QString::fromLocal8Bit(strerror(EOPNOTSUPP));
+        const QString kept = QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata");
+        const QString lost = QStringLiteral("%1: copied without user.scout.test (%2)");
+        QCOMPARE(move->progress().errors, (QStringList{kept.arg(from + QStringLiteral("/tagged.txt")), lost.arg(from + QStringLiteral("/tagged.txt"), unsupported),
+                                                       kept.arg(from + QStringLiteral("/pkg")), lost.arg(from + QStringLiteral("/pkg/inner.txt"), unsupported)}));
+        QCOMPARE(move->progress().state, Task::Failed);
+        QCOMPARE(move->progress().moved, (QList<QPair<QString, QString>>{{from + QStringLiteral("/plain.txt"), into + QStringLiteral("/plain.txt")}}));
+        QVERIFY(!QFileInfo::exists(from + QStringLiteral("/plain.txt")));
+        for (const char *tagged : {"/tagged.txt", "/pkg/inner.txt"}) {
+            QCOMPARE(attribute(from + QLatin1String(tagged), "user.scout.test"), std::optional<QByteArray>("keep"));
+            QVERIFY(QFile::exists(into + QLatin1String(tagged)));
+        }
+        QVERIFY(QFile::exists(from + QStringLiteral("/pkg/other.txt")));
+    }
+
+    void crossDeviceMoveKeepsSetuidOnlyWhereTheOwnerStays() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString from = makeTree() + QStringLiteral("/from"), into = other.path();
+        QStringList sources;
+        for (const auto &[name, mode] : {std::pair{"suid", 04755}, std::pair{"sgid", 02755}}) {
+            sources << from + u'/' + QLatin1String(name);
+            writeFile(sources.last());
+            if (chmod(QFile::encodeName(sources.last()).constData(), mode_t(mode)) != 0)
+                QSKIP(qPrintable(QStringLiteral("setuid and setgid bits refused here: ") + QString::fromLocal8Bit(strerror(errno))));
+            QCOMPARE(modeOf(sources.last()), mode_t(mode));
+        }
+        // A copy made by this user gets its primary group, so another group can't stay.
+        gid_t groups[256];
+        const int count = getgroups(256, groups);
+        const auto another = std::find_if(groups, groups + std::max(count, 0), [](gid_t g) { return g != getegid(); });
+        const QString foreign = from + QStringLiteral("/foreign");
+        const bool hasForeign = another != groups + std::max(count, 0);
+        if (hasForeign) {
+            writeFile(foreign);
+            QCOMPARE(chown(QFile::encodeName(foreign).constData(), uid_t(-1), *another), 0);
+            QCOMPARE(chmod(QFile::encodeName(foreign).constData(), 02755), 0);
+            sources << foreign;
+        }
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, sources, into);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(modeOf(into + QStringLiteral("/suid")), mode_t(04755));
+        QCOMPARE(modeOf(into + QStringLiteral("/sgid")), mode_t(02755));
+        QVERIFY(!QFileInfo::exists(sources[0]) && !QFileInfo::exists(sources[1]));
+        if (!hasForeign) {
+            QCOMPARE(move->progress().errors, QStringList());
+            QSKIP("checked the owner's own bits; no second group to check one that can't stay");
+        }
+        QCOMPARE(move->progress().errors,
+                 (QStringList{QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata").arg(foreign),
+                              QStringLiteral("%1: copied without its setgid bit (%2)").arg(foreign, QString::fromLocal8Bit(strerror(EPERM)))}));
+        QCOMPARE(modeOf(foreign), mode_t(02755));
+        QCOMPARE(modeOf(into + QStringLiteral("/foreign")), mode_t(0755));
     }
 
     void partlyReadFoldersFailTheCopy() {

@@ -23,6 +23,7 @@
 #include <memory>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 namespace {
@@ -83,6 +84,71 @@ QStringList childNames(const QByteArray &dir, QString *error) {
     }
     closedir(d);
     return names;
+}
+
+struct Attribute {
+    QByteArray name;
+    QByteArray value;
+};
+using Attributes = QList<Attribute>;
+
+constexpr char kAccessList[] = "system.posix_acl_access";
+
+bool isAccessList(const QByteArray &name) { return name.startsWith("system.posix_acl_"); }
+
+// Fills `out` through `read`, which reports the size it needs when given no
+// buffer. 0 or an errno.
+template <typename Read>
+int readSized(QByteArray *out, const Read &read) {
+    while (true) {
+        const ssize_t size = read(nullptr, 0);
+        if (size < 0)
+            return errno;
+        out->resize(size);
+        if (size == 0)
+            return 0;
+        const ssize_t n = read(out->data(), size_t(size));
+        if (n >= 0) {
+            out->truncate(n);
+            return 0;
+        }
+        // It has grown since.
+        if (errno != ERANGE)
+            return errno;
+    }
+}
+
+// The user's own attributes and the access control lists of an open file or
+// folder; 0 or an errno. The others belong to the system the file is on:
+// security labels, and capabilities, which a copy doesn't get for the same
+// reason that it isn't setuid.
+int readAttributes(int fd, Attributes *attributes) {
+    QByteArray names;
+    if (const int err = readSized(&names, [fd](char *buffer, size_t size) { return flistxattr(fd, buffer, size); }))
+        return err == ENOTSUP || err == ENOSYS ? 0 : err;
+    for (const QByteArray &name : names.split('\0')) {
+        if (!name.startsWith("user.") && !isAccessList(name))
+            continue;
+        QByteArray value;
+        const int err = readSized(&value, [&](char *buffer, size_t size) { return fgetxattr(fd, name.constData(), buffer, size); });
+        // Removed meanwhile.
+        if (err == ENODATA)
+            continue;
+        if (err != 0)
+            return err;
+        attributes->append({name, value});
+    }
+    // A list can take away the owner's right to write, which setting the others needs.
+    std::stable_partition(attributes->begin(), attributes->end(), [](const Attribute &a) { return !isAccessList(a.name); });
+    return 0;
+}
+
+QString describeAttribute(const QByteArray &name) {
+    if (name == kAccessList)
+        return QStringLiteral("its access control list");
+    if (isAccessList(name))
+        return QStringLiteral("its default access control list");
+    return QString::fromLocal8Bit(name);
 }
 
 void measure(const QString &path, qint64 *bytes, int *items) {
@@ -776,6 +842,63 @@ public:
         m_update([&](Task::Progress &p) { p.errors << QStringLiteral("%1: %2").arg(path, message); });
     }
 
+    void attributesError(const QString &path, int err) {
+        error(path, QStringLiteral("its extended attributes could not be copied: %1").arg(QString::fromLocal8Bit(strerror(err))));
+    }
+
+    // Gives a finished copy of what `st` describes its attributes and then its
+    // mode. What the copy can't take is noted in m_lost, never silently left out.
+    void finishCopy(int fd, const QString &src, const Attributes &attributes, const struct stat &st) {
+        QStringList lost;
+        int why = 0;
+        bool listLost = false;
+        for (const Attribute &a : attributes) {
+            if (fsetxattr(fd, a.name.constData(), a.value.constData(), size_t(a.value.size()), 0) == 0)
+                continue;
+            why = why ? why : errno;
+            lost << describeAttribute(a.name);
+            listLost = listLost || a.name == kAccessList;
+        }
+        mode_t mode = st.st_mode & 07777;
+        // Without its list, the group bits would let in everyone the list kept out.
+        if (listLost)
+            mode &= ~mode_t(S_IRWXG | S_IRWXO);
+        // A copy belongs to whoever made it, and must not lend that user's
+        // rights to others. A move keeps them where the owner or group stays.
+        struct stat made {};
+        const bool known = fstat(fd, &made) == 0;
+        if (S_ISREG(st.st_mode) && !(m_moving && known && made.st_uid == st.st_uid))
+            mode &= ~mode_t(S_ISUID);
+        if (S_ISREG(st.st_mode) && !(m_moving && known && made.st_gid == st.st_gid))
+            mode &= ~mode_t(S_ISGID);
+        // After the list, whose write rewrites the mode; the source's mode agrees
+        // with its list, so this leaves the list as it was. Some file systems
+        // have no modes to set; the copy is complete without one.
+        fchmod(fd, mode);
+        if (m_moving && (st.st_mode & (S_ISUID | S_ISGID))) {
+            const mode_t missing = st.st_mode & (S_ISUID | S_ISGID) & ~(fstat(fd, &made) == 0 ? made.st_mode : 0);
+            if (missing & S_ISUID)
+                lost << QStringLiteral("its setuid bit");
+            if (missing & S_ISGID)
+                lost << QStringLiteral("its setgid bit");
+            if (missing && why == 0)
+                why = EPERM;
+        }
+        if (!lost.isEmpty())
+            m_lost << QStringLiteral("%1: copied without %2%3 (%4)")
+                          .arg(src, lost.join(QStringLiteral(", ")),
+                               listLost ? QStringLiteral(", so only its owner has access") : QString(),
+                               QString::fromLocal8Bit(strerror(why)));
+    }
+
+    // Copies `src` into `target` for a Copy task, reporting what the copy couldn't keep.
+    QString copy(const QString &src, const QString &target) {
+        const QString dest = copyIntoPlace(src, target);
+        if (!dest.isEmpty() && !m_lost.isEmpty())
+            m_update([&](Task::Progress &p) { p.errors << std::exchange(m_lost, {}); });
+        return dest;
+    }
+
     bool copyFile(const QString &src, const QString &dst, const struct stat &st) {
         const QByteArray s = QFile::encodeName(src), d = QFile::encodeName(dst);
         const int in = open(s.constData(), O_RDONLY | O_CLOEXEC);
@@ -783,7 +906,14 @@ public:
             error(src, errnoString());
             return false;
         }
-        const int out = open(d.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, st.st_mode & 07777);
+        Attributes attributes;
+        if (const int err = readAttributes(in, &attributes)) {
+            attributesError(src, err);
+            close(in);
+            return false;
+        }
+        // Nobody else may read it before it is finished.
+        const int out = open(d.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
         if (out < 0) {
             error(dst, errnoString());
             close(in);
@@ -836,6 +966,7 @@ public:
             m_update([&](Task::Progress &p) { p.doneBytes += n; });
         }
         if (ok) {
+            finishCopy(out, src, attributes, st);
             const struct timespec times[2] = {st.st_atim, st.st_mtim};
             futimens(out, times);
         }
@@ -876,7 +1007,20 @@ public:
             return true;
         }
         if (S_ISDIR(st.st_mode)) {
-            if (mkdir(d.constData(), (st.st_mode & 07777) | S_IRWXU) != 0) {
+            const int source = open(s.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (source < 0) {
+                error(src, errnoString());
+                return false;
+            }
+            Attributes attributes;
+            const int unread = readAttributes(source, &attributes);
+            close(source);
+            if (unread != 0) {
+                attributesError(src, unread);
+                return false;
+            }
+            // Nobody else gets in before it is finished, and the owner may add entries.
+            if (mkdir(d.constData(), S_IRWXU) != 0) {
                 error(dst, errnoString());
                 return false;
             }
@@ -891,13 +1035,19 @@ public:
             for (const QString &child : children)
                 ok = copyTree(joinPath(src, child), joinPath(dst, child)) && ok;
             // A restrictive mode on a half-copied folder would block cleanup.
-            if (ok) {
-                chmod(d.constData(), st.st_mode & 07777);
-                const struct timespec times[2] = {st.st_atim, st.st_mtim};
-                utimensat(AT_FDCWD, d.constData(), times, 0);
-                noteCopied(src, st);
+            if (!ok)
+                return false;
+            const int made = open(d.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (made < 0) {
+                error(dst, errnoString());
+                return false;
             }
-            return ok;
+            finishCopy(made, src, attributes, st);
+            const struct timespec times[2] = {st.st_atim, st.st_mtim};
+            futimens(made, times);
+            close(made);
+            noteCopied(src, st);
+            return true;
         }
         if (S_ISREG(st.st_mode)) {
             if (!copyFile(src, dst, st))
@@ -924,12 +1074,14 @@ public:
             }))
             finishMoves();
         rememberDisk(target);
+        m_moving = true;
         const QString dest = copyIntoPlace(src, target, exactName);
+        m_moving = false;
         if (dest.isEmpty())
             return;
         if (m_unfinished.isEmpty())
             m_unfinishedSince.start();
-        m_unfinished.append({src, dest, info, fileStamp(dest), std::exchange(m_copied, {})});
+        m_unfinished.append({src, dest, info, fileStamp(dest), std::exchange(m_copied, {}), std::exchange(m_lost, {})});
         // Cancelling still finishes these, so that must not be much work.
         if (m_unfinished.size() >= 64 || m_unfinishedSince.hasExpired(3000))
             finishMoves();
@@ -947,9 +1099,15 @@ public:
             QString kept = problem;
             if (kept.isEmpty() && (!move.stamp.exists() || fileStamp(move.dest) != move.stamp))
                 kept = QStringLiteral("the copy was moved or deleted meanwhile");
+            // Removing the original would lose for good what the copy couldn't keep.
+            if (kept.isEmpty() && !move.lost.isEmpty())
+                kept = QStringLiteral("the copy lacks some of its metadata");
             if (!kept.isEmpty()) {
                 error(move.src, QStringLiteral("copied, but the original was kept: %1").arg(kept));
-                m_update([&](Task::Progress &p) { p.created << move.dest; });
+                m_update([&](Task::Progress &p) {
+                    p.errors << move.lost;
+                    p.created << move.dest;
+                });
                 continue;
             }
             if (!removeTree(move.src, false, &move.copied))
@@ -1033,6 +1191,7 @@ public:
     QString copyIntoPlace(const QString &src, const QString &target, const QString &exactName = {}) {
         const QString name = exactName.isEmpty() ? baseName(src) : exactName;
         m_copied.clear();
+        m_lost.clear();
         const QString temp = uniqueDestination(
             target, QStringLiteral(".%1.scout-partial-%2").arg(name).arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
         if (temp.isEmpty()) {
@@ -1076,6 +1235,7 @@ private:
         QString info; // the .trashinfo file of a trashed item
         FileStamp stamp;
         Copied copied;
+        QStringList lost; // what the copy couldn't keep
     };
 
     // syncfs() reports only the write errors since its descriptor was opened,
@@ -1152,6 +1312,8 @@ private:
     }
 
     Copied m_copied;
+    QStringList m_lost; // what the copy being made couldn't keep, as errors
+    bool m_moving = false; // the copy being made is for a move
     QList<UnfinishedMove> m_unfinished;
     QElapsedTimer m_unfinishedSince;
     QHash<quint64, int> m_disks; // a descriptor for each device that got copies
@@ -1207,7 +1369,7 @@ void Task::run(bool othersRan) {
             }
             QString dest;
             if (m_kind == Copy) {
-                dest = worker.copyIntoPlace(src, target);
+                dest = worker.copy(src, target);
             } else if (m_kind == Link) {
                 for (int attempt = 0; attempt < 64 && dest.isEmpty(); ++attempt) {
                     const QString candidate = uniqueDestination(target, baseName(src));
