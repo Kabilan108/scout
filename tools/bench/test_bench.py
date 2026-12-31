@@ -133,7 +133,7 @@ class Sums(unittest.TestCase):
         self, label: str, repeat: int, cpu_ms: float, rows: int, visible: float | None, wrong: str | None = None, passed: int = 29
     ) -> report.Record:
         window = {"cpu_ns": cpu_ms * 1e6, "children_cpu_ms": 0, "voluntary": 0, "involuntary": 0, "compositor_cpu_ns": 0}
-        preview = {"visible": visible and {"read": visible, "committed": visible}, "failure": wrong}
+        preview = {"visible": None if visible is None else {"read": visible, "committed": visible}, "failure": wrong}
         preview |= {"on_the_way": passed, "from_elsewhere": []}
         found = record(label, repeat, 0, part="hold", case="small-png-j-preview")
         data = {
@@ -187,6 +187,14 @@ class Sums(unittest.TestCase):
         records = [self.held("qt", 0, 90, 66, 25), self.held("after", 0, 90, 60, 25)]
         self.assertIn("10%, so compare per row only", report.distances(records))
         self.assertNotIn("only", report.distances([self.held("qt", 0, 90, 60, 25), self.held("after", 0, 90, 61, 25)]))
+
+    def test_a_preview_that_was_there_already_is_no_division_by_zero(self) -> None:
+        ratio = lambda value, base: report.estimate({0: [value]}, report.median, {0: [base]}).value
+        self.assertEqual((ratio(0, 0), ratio(report.NEVER, 0), report.number(ratio(5, 0))), (1, report.NEVER, "-"))
+        records = [self.held("qt", i, 90, 60, 0.0) for i in range(7)] + [self.held("after", i, 90, 60, 9) for i in range(7)]
+        rows = {row[1]: row for row in report.goals(report.collect(records), "after", "qt", "before")[0]}
+        found = rows["final preview after the release, ms later than qt: small-png-j-preview"]
+        self.assertEqual(found[2:], ["9 [9, 9]", "17", "pass"])
 
     def test_never_is_worse_than_any_number(self) -> None:
         self.assertEqual(report.percentile([1, 2, report.NEVER], 50), 2)

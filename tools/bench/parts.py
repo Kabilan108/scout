@@ -203,9 +203,12 @@ def _held_rows(turn: Turn, scout: Scout, kind: str, key: str, preview: bool) -> 
     if not probe.drain(scout.pid):
         raise Invalid("scout was busy before the key")
     options, quiet, start = turn.options, 1500, START_ROWS[key]
+    # Up to one repeat longer, by chance and alike for all programs. Otherwise each would always be let go at the same moment
+    # between two repeats, which may suit one of them.
+    held_ms = options["hold_ms"] + turn.random.randrange(round(1000 / options["repeat_rate"]))
     window = probe.Window(scout.pid, turn.stage.sway, options["instructions"], segments=2)
     halves: list[dict[str, Any]] = []
-    result = _hold(turn, kind, key, options["hold_ms"], quiet, lambda: halves.append(window.split()))
+    result = _hold(turn, kind, key, held_ms, quiet, lambda: halves.append(window.split()))
     result["quiet_ms"] = quiet
     rested = probe.drain(scout.pid, 15)
     halves.append(window.stop())
@@ -224,7 +227,7 @@ def _held_rows(turn: Turn, scout: Scout, kind: str, key: str, preview: bool) -> 
     data = {
         "rows": moved,
         # One for the press, one when the delay is over, and then one for each interval.
-        "expected_rows": 2 + int((options["hold_ms"] - options["repeat_delay"]) * options["repeat_rate"] / 1000),
+        "expected_rows": 2 + int((held_ms - options["repeat_delay"]) * options["repeat_rate"] / 1000),
         "held_ns": result["released"] - result["pressed"],
         "hold": halves[0],
         "settle": halves[1],

@@ -37,6 +37,8 @@ PER_PREVIEW = "CPU, held and settling, ms/preview shown"
 # So many files' previews have to come by while a key is held over small pictures, for the user to skim them.
 FEWEST_PREVIEWS = 5
 SKIMMED = "small-png"
+# How much later than the reference's the final preview may be there, in ms: one picture of a 60 Hz display.
+LATER = 17
 # A program that shows less than this part of the reference's previews does other work, and its cost can't pass a goal.
 COMPARABLE = 0.8
 NEVER = float("inf")
@@ -95,7 +97,8 @@ def estimate(samples: Samples, statistic: Statistic, base: Samples | None = None
         other = statistic(pooled(base, chosen))
         if other == NEVER:
             return float("nan") if value == NEVER else 0.0
-        return value / other if other else float("inf") if value else 1.0
+        # Nothing is any number of times nothing.
+        return value / other if other else 1.0 if not value else NEVER if value == NEVER else float("nan")
 
     draw = random.Random(1)
     rounds = [of(draw.choices(repeats, k=len(repeats))) for _ in range(ROUNDS)]
@@ -305,10 +308,7 @@ def delays(table: dict[Key, Samples]) -> str:
             slow, fast = table[part, case, DELAYED, label], table[part, "delay-0", DELAYED, label]
             real = median(pooled(slow, slow)) - median(pooled(fast, fast))
             # The same repeats are drawn for both.
-            tagged: dict[int, list[Any]] = {
-                r: [(True, v) for v in samples[r]] + [(False, v) for v in without[r]] for r in samples.keys() & without.keys()
-            }
-            seen = estimate(tagged, _difference_of_medians)
+            seen = estimate(both(samples, without), _difference_of_medians)
             within = "yes" if abs(seen.value - real) <= clocks[part].error else "NO"
             what = f"{number(seen.value)} [{number(seen.low)}, {number(seen.high)}]"
             asked = case.removeprefix("delay-")
@@ -317,6 +317,11 @@ def delays(table: dict[Key, Samples]) -> str:
                 [label, since, asked, f"{real:.2f}", what, f"{seen.value - real:+.2f}", within if label == FLOOR else "-"]
             )
     return grid(["program", "from", "ms asked", "ms really added", "ms seen [95%]", "error, ms", "within the stated error"], rows)
+
+
+def both(samples: Samples, base: Samples) -> dict[int, list[Any]]:
+    """The repeats that both have, with each value tagged for `_difference_of_medians`."""
+    return {r: [(True, v) for v in samples[r]] + [(False, v) for v in base[r]] for r in samples.keys() & base.keys()}
 
 
 def _difference_of_medians(tagged: list[Any]) -> float:
@@ -393,7 +398,11 @@ def goals(table: dict[Key, Samples], label: str, reference: str, before: str) ->
             enough = final and len(final) >= FEWEST_REPEATS
             says = "fail" if any(failed) else "pass" if enough else "unknown"
             rows.append([label, goal, f"{sum(failed)} of {len(failed)}" if failed else "-", "0", says])
-        judge(f"release until the final preview, times {reference}: {case}", 1, ("hold", case, FINAL), base=reference)
+        theirs = table.get(("hold", case, FINAL, reference))
+        later = estimate(both(final, theirs), _difference_of_medians) if final and theirs else None
+        # In ms, since it is 0 for a preview that was there before the key went up.
+        goal = f"final preview after the release, ms later than {reference}: {case}"
+        row(goal, later, LATER, verdict(later, LATER) if later else "unknown")
     for kind in ("png", "jpeg", "webp", "pdf", "source", "archive"):
         judge(f"preview, times {reference}: {kind}", 1, ("previews", kind, "finished, ms"), base=reference)
     judge("memory growth, MiB/round", 0.1, ("memory", "rounds", "PSS slope, MiB/round, 2nd half"))

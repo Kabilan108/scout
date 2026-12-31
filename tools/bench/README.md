@@ -93,6 +93,10 @@ pictures, and only that of the row under the cursor counts, from when it came to
 stays, or none, or that never settles, is a failure: the report lists it, fails the goal, and counts it as "never" in the median.
 The reference program draws a barcode as soon as the key goes up, which gives this clock its own floor, error and delay check.
 
+The hold is up to one repeat longer by chance, alike for all programs of a repeat, so that no program is always let go at a
+moment that suits it. The goal compares in ms, since a preview that was there before the release has 0. It allows 17 ms more
+than the reference, one picture of a 60 Hz display.
+
 **Previews on the way** are those of other files that came by while the key was down. The barcode names each, and the raw data has
 them with their times (`came`). The report sets processor time beside them: in all, per row, and per preview shown. A program
 that shows under 80% of the reference's previews is marked, and can't pass the CPU goal with that: it did less and wasn't
