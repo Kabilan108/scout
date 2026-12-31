@@ -18,7 +18,7 @@ from typing import Any
 ROUNDS = 2000
 FEWEST_REPEATS = 5
 # Of the raw data, as in bench.py.
-FORMAT = 2
+FORMAT = 5
 # The label of the reference program.
 FLOOR = "floor"
 # In ms, for the 95th percentile of the reference program. A clock that costs more can't judge a goal of 16 ms.
@@ -28,10 +28,25 @@ VISIBLE = "row visible, ms"
 COMMITTED = "row handed to the output, ms"
 SHARED = "in one picture with the next, %"
 DELAYED = "really delayed, ms"
+FINAL = "release until the final preview, ms"
+IN_ALL = "CPU, held and settling, ms/row"
+INSTRUCTIONS_IN_ALL = "instructions, held and settling, million/row"
+ON_THE_WAY = "previews on the way"
+TOTAL = "CPU, held and settling, ms"
+PER_PREVIEW = "CPU, held and settling, ms/preview shown"
+# So many files' previews have to come by while a key is held over small pictures, for the user to skim them.
+FEWEST_PREVIEWS = 5
+SKIMMED = "small-png"
+# How much later than the reference's the final preview may be there, in ms: one picture of a 60 Hz display.
+LATER = 17
+# A program that shows less than this part of the reference's previews does other work, and its cost can't pass a goal.
+COMPARABLE = 0.8
+NEVER = float("inf")
 
 Record = dict[str, Any]
 # The samples of each repeat.
 Samples = dict[int, list[float]]
+COSTS = ("CPU, ms/key", "instructions, million/key")
 Statistic = Callable[[list[float]], float]
 
 
@@ -41,6 +56,8 @@ def percentile(values: Iterable[float], p: float) -> float:
     at = (len(ordered) - 1) * p / 100
     low = int(at)
     high = min(low + 1, len(ordered) - 1)
+    if at == low or ordered[low] == ordered[high]:  # also where one of them never happened
+        return ordered[low]
     return ordered[low] + (ordered[high] - ordered[low]) * (at - low)
 
 
@@ -78,7 +95,10 @@ def estimate(samples: Samples, statistic: Statistic, base: Samples | None = None
         if base is None:
             return value
         other = statistic(pooled(base, chosen))
-        return value / other if other else float("inf") if value else 1.0
+        if other == NEVER:
+            return float("nan") if value == NEVER else 0.0
+        # Nothing is any number of times nothing.
+        return value / other if other else 1.0 if not value else NEVER if value == NEVER else float("nan")
 
     draw = random.Random(1)
     rounds = [of(draw.choices(repeats, k=len(repeats))) for _ in range(ROUNDS)]
@@ -125,12 +145,29 @@ def measures(record: Record) -> dict[str, list[float]]:
     elif part == "gif":
         found = rates(data["window"], data["window"]["wall_ns"] / 1e9, "s")
         found |= {"CPU, % of a core": found["CPU, ms/s"] / 10, "pictures/s": data["pictures_per_second"]}
-    elif part in ("latency", "held", "validate"):
+    elif part == "hold" and "rows" in data:
+        rows, held, settling = data["rows"], rates(data["hold"], data["rows"], "row"), rates(data["settle"], data["rows"], "row")
+        found = {"rows moved": rows, "rows beyond the repeats of the hold": max(0, rows - data["expected_rows"] - 2)}
+        found |= {name.replace(", ", ", held, ", 1): value for name, value in held.items()}
+        # What comes after the release is one preview, however far the cursor went.
+        found["CPU, settling, ms"] = settling["CPU, ms/row"] * rows
+        found[IN_ALL] = held["CPU, ms/row"] + settling["CPU, ms/row"]
+        found[TOTAL] = found[IN_ALL] * rows
+        found["CPU while held, % of a core"] = held["CPU, ms/row"] * rows / (data["held_ns"] / 1e6) * 100
+        if (name := "instructions, million/row") in held and name in settling:
+            found[INSTRUCTIONS_IN_ALL] = held[name] + settling[name]
+        if preview := data.get("preview"):
+            # A failure counts as never, so that it can't make a median look better.
+            found[FINAL] = preview["visible"]["read"] if preview["visible"] else NEVER
+            found[ON_THE_WAY] = preview["on_the_way"]
+            shown = preview["on_the_way"] + bool(preview["visible"])
+            found[PER_PREVIEW] = found[IN_ALL] * rows / shown if shown else NEVER
+    elif part in ("latency", "held", "validate", "hold"):
         samples = data["samples"]
         found = {VISIBLE: [s["visible"]["read"] for s in samples], COMMITTED: [s["visible"]["committed"] for s in samples]}
         if part == "held":
             found[SHARED] = [100.0 * s["shared"] for s in samples]
-        if part == "validate":
+        if part in ("validate", "hold"):
             # The reference program says itself how long it took from the key to its picture.
             found[DELAYED] = [
                 s.get("held_for", s["handed_over"] - s["key_arrived"] if "handed_over" in s else 0) for s in samples
@@ -167,6 +204,8 @@ def collect(records: list[Record]) -> dict[Key, Samples]:
 
 
 def number(value: float) -> str:
+    if value == NEVER:
+        return "never"
     return "-" if value != value else f"{value:.0f}" if abs(value) >= 1000 else f"{value:.3g}"
 
 
@@ -176,33 +215,25 @@ def grid(header: list[str], rows: list[list[str]]) -> str:
     return "\n".join([line(header), "|" + "|".join("-" * (w + 2) for w in widths) + "|", *map(line, rows)])
 
 
-def figures(table: dict[Key, Samples], reference: str) -> str:
+def times(table: dict[Key, Samples], key: tuple[str, str, str], label: str, other: str) -> str:
+    samples, base = table.get((*key, label)), table.get((*key, other))
+    if label in (other, FLOOR) or not samples or not base:
+        return "-"
+    found = estimate(samples, median, base)
+    return f"{number(found.value)} [{number(found.low)}, {number(found.high)}]"
+
+
+def figures(table: dict[Key, Samples], reference: str, before: str) -> str:
     rows = []
     for (part, case, name, label), samples in table.items():
         values = pooled(samples, samples)
-        ratio = "-"
-        base = table.get((part, case, name, reference))
-        if label not in (reference, FLOOR) and base:
-            found = estimate(samples, median, base)
-            ratio = f"{number(found.value)} [{number(found.low)}, {number(found.high)}]"
         spread = f"{number(percentile(values, 25))} to {number(percentile(values, 75))}"
         extremes = f"{number(min(values))} to {number(max(values))}"
-        rows.append([part, case, name, label, f"{len(samples)}/{len(values)}", number(median(values)), spread, extremes, ratio])
+        rows.append([part, case, name, label, f"{len(samples)}/{len(values)}", number(median(values)), spread, extremes])
+        rows[-1] += [times(table, (part, case, name), label, other) for other in (reference, before)]
     rows.sort(key=lambda r: r[:3])
-    return grid(
-        [
-            "part",
-            "case",
-            "measure",
-            "program",
-            "repeats/samples",
-            "median",
-            "middle half",
-            "min to max",
-            f"times {reference} [95%]",
-        ],
-        rows,
-    )
+    header = ["part", "case", "measure", "program", "repeats/samples", "median", "middle half", "min to max"]
+    return grid([*header, f"times {reference} [95%]", f"times {before} [95%]"], rows)
 
 
 def spread(samples: Samples, statistic: Statistic = median) -> str:
@@ -242,7 +273,7 @@ class Clock:
 
 def clock(table: dict[Key, Samples], part: str) -> Clock | None:
     """From the reference program's own turns in the same part, since the machine changes between parts."""
-    cases = {"validate": "delay-0", "latency": "key-to-row", "held": "held-key"}
+    cases = {"validate": "delay-0", "latency": "key-to-row", "held": "held-key", "hold": "delay-0"}
     samples = table.get((part, cases[part], VISIBLE, FLOOR))
     if not samples:
         return None
@@ -253,7 +284,7 @@ def clock(table: dict[Key, Samples], part: str) -> Clock | None:
 
 def floors(table: dict[Key, Samples]) -> str:
     rows = []
-    for part in ("validate", "latency", "held"):
+    for part in ("validate", "latency", "held", "hold"):
         if found := clock(table, part):
             fine = "yes" if found.is_fine else f"NO, p95 is over {COARSEST_CLOCK} ms"
             rows.append([part, f"{found.floor:.2f}", f"{found.floor_p95:.2f}", f"±{found.error:.2f}", fine])
@@ -264,26 +295,33 @@ def floors(table: dict[Key, Samples]) -> str:
 
 def delays(table: dict[Key, Samples]) -> str:
     """How much later the median picture came with a delay of known length than without."""
-    found = clock(table, "validate")
-    if not found:
-        return "Added delays: not checked, since the validate part is not in this data."
+    clocks = {part: found for part in ("validate", "hold") if (found := clock(table, part))}
+    if not clocks:
+        return "Added delays: not checked, since neither the validate nor the hold part is in this data."
     rows = []
-    order = sorted(table.items(), key=lambda item: (item[0][3] != FLOOR, item[0][3], len(item[0][1]), item[0][1]))
+    order = sorted(
+        table.items(), key=lambda item: (item[0][0] == "hold", item[0][3] != FLOOR, item[0][3], len(item[0][1]), item[0][1])
+    )
     for (part, case, name, label), samples in order:
         without = table.get((part, "delay-0", name, label))
-        if part == "validate" and name == VISIBLE and case != "delay-0" and without:
+        if part in clocks and name == VISIBLE and case != "delay-0" and without:
             slow, fast = table[part, case, DELAYED, label], table[part, "delay-0", DELAYED, label]
             real = median(pooled(slow, slow)) - median(pooled(fast, fast))
             # The same repeats are drawn for both.
-            tagged: dict[int, list[Any]] = {
-                r: [(True, v) for v in samples[r]] + [(False, v) for v in without[r]] for r in samples.keys() & without.keys()
-            }
-            seen = estimate(tagged, _difference_of_medians)
-            within = "yes" if abs(seen.value - real) <= found.error else "NO"
+            seen = estimate(both(samples, without), _difference_of_medians)
+            within = "yes" if abs(seen.value - real) <= clocks[part].error else "NO"
             what = f"{number(seen.value)} [{number(seen.low)}, {number(seen.high)}]"
             asked = case.removeprefix("delay-")
-            rows.append([label, asked, f"{real:.2f}", what, f"{seen.value - real:+.2f}", within if label == FLOOR else "-"])
-    return grid(["program", "ms asked", "ms really added", "ms seen [95%]", "error, ms", "within the stated error"], rows)
+            since = "release" if part == "hold" else "key"
+            rows.append(
+                [label, since, asked, f"{real:.2f}", what, f"{seen.value - real:+.2f}", within if label == FLOOR else "-"]
+            )
+    return grid(["program", "from", "ms asked", "ms really added", "ms seen [95%]", "error, ms", "within the stated error"], rows)
+
+
+def both(samples: Samples, base: Samples) -> dict[int, list[Any]]:
+    """The repeats that both have, with each value tagged for `_difference_of_medians`."""
+    return {r: [(True, v) for v in samples[r]] + [(False, v) for v in base[r]] for r in samples.keys() & base.keys()}
 
 
 def _difference_of_medians(tagged: list[Any]) -> float:
@@ -291,42 +329,80 @@ def _difference_of_medians(tagged: list[Any]) -> float:
     return median(v for with_delay, v in tagged if with_delay) - median(v for with_delay, v in tagged if not with_delay)
 
 
-def goals(table: dict[Key, Samples], label: str, reference: str, before: str) -> list[list[str]]:
-    """Each goal with what was found. A goal without data stays in the table as unknown, and so do those of latency when
-    the clock is too coarse. CPU goals come twice: load moves the time, but hardly the instructions."""
+HELD_KINDS = ("text", "small-png", "photo-png", "photo-jpeg")
+HELD_CASES = tuple(f"{kind}-{key}-preview" for kind in HELD_KINDS for key in "jk")
+PLAIN_CASES = tuple(f"{SKIMMED}-{key}-plain" for key in "jk")
+
+
+def goals(table: dict[Key, Samples], label: str, reference: str, before: str) -> tuple[list[list[str]], list[str]]:
+    """Each goal with what was found, and where processor time and instructions disagree. A goal without data stays in the
+    table as unknown, and so do those of latency when the clock is too coarse."""
     rows: list[list[str]] = []
-    costs = (("CPU", "CPU, ms/key"), ("instructions", "instructions, million/key"))
+    disagree: list[str] = []
+
+    def find(key: tuple[str, str, str], statistic: Statistic, base: str | None) -> Estimate | None:
+        samples, other = table.get((*key, label)), table.get((*key, base)) if base else None
+        return estimate(samples, statistic, other) if samples and (other or not base) else None
+
+    def row(goal: str, found: Estimate | None, limit: float, says: str) -> None:
+        what = f"{number(found.value)} [{number(found.low)}, {number(found.high)}]" if found else "-"
+        rows.append([label, goal, what, number(limit), says])
 
     def judge(goal: str, limit: float, key: tuple[str, str, str], statistic: Statistic = median, base: str | None = None) -> None:
-        samples = table.get((*key, label))
-        other = table.get((*key, base)) if base else None
-        if not samples or (base and not other):
-            rows.append([label, goal, "-", number(limit), "unknown"])
-            return
-        found = estimate(samples, statistic, other)
-        what = f"{number(found.value)} [{number(found.low)}, {number(found.high)}]"
+        found = find(key, statistic, base)
         timed = clock(table, key[0]) if key[2] == VISIBLE else None
         coarse = key[2] == VISIBLE and not (timed and timed.is_fine)
-        rows.append([label, goal, what, number(limit), "unknown" if coarse else verdict(found, limit)])
+        row(goal, found, limit, "unknown" if coarse or not found else verdict(found, limit))
+
+    def judge_cost(what: str, limit: float, part: str, case: str, base: str, measures: tuple[str, str] = COSTS) -> None:
+        """Processor time is what the goal is about. Instructions stand beside it and pass or fail nothing."""
+        cpu, instructions = (find((part, case, measure), median, base) for measure in measures)
+        goal = f"{what}, times {base}: {case}"
+        says = verdict(cpu, limit) if cpu else "unknown"
+        if part == "hold" and says != "fail" and (fewer := shows_fewer(table, case, label, base)):
+            says = f"no pass. {fewer}"
+        row(f"CPU {goal}", cpu, limit, says)
+        says = "-"
+        if cpu and instructions:
+            same = (cpu.value <= limit) == (instructions.value <= limit)
+            says = "supports" if same else "DISAGREES"
+            if not same:
+                sides = [f"{number(e.value)} ({'within' if e.value <= limit else 'over'})" for e in (cpu, instructions)]
+                disagree.append(f"{label}, {goal}: the limit is {number(limit)}, CPU time {sides[0]}, instructions {sides[1]}")
+        row(f"  instructions {goal}", instructions, limit, says)
 
     judge("steady idle CPU, % of a core", 0.5, ("idle", "idle", "CPU, % of a core"))
     judge("idle PSS, MiB (preferred)", 150, ("idle", "idle", "PSS, MiB"))
+    for case in (*HELD_CASES, *PLAIN_CASES):
+        judge_cost("per row of a held key", 2, "hold", case, reference, (IN_ALL, INSTRUCTIONS_IN_ALL))
     for folder in ("small", "medium", "large"):
         for rate in ("repeat", "fast"):
             for preview in ("preview", "plain"):
-                case = f"{folder}-{rate}-{preview}"
-                for what, measure in costs:
-                    judge(f"{what} per key, times {reference}: {case}", 2, (f"nav-{folder}", case, measure), base=reference)
-    for what, measure in costs:
-        judge(f"{what} per key, times {reference}: browse", 2, ("browse", "browse", measure), base=reference)
+                judge_cost("per key", 2, f"nav-{folder}", f"{folder}-{rate}-{preview}", reference)
+    judge_cost("per key", 2, "browse", "browse", reference)
     if label != before:
         for case in ("top-preview", "bottom-preview", "top-plain", "bottom-plain"):
-            for what, measure in costs:
-                judge(f"{what} at an edge, times {before}: {case}", 0.2, ("edges", case, measure), base=before)
+            judge_cost("at an edge", 0.2, "edges", case, before)
     for part, case, what in (("latency", "key-to-row", "one key"), ("held", "held-key", "held key")):
         for p, limit in ((95, 16), (99, 33)):
             judge(f"{what} to visible, p{p}, ms", limit, (part, case, VISIBLE), lambda v, p=p: percentile(v, p))
     judge(f"start until a key works, times {reference}", 1.25, ("startup", "start", "first key acted on, ms"), base=reference)
+    for case in HELD_CASES:
+        final, passed = (table.get(("hold", case, measure, label)) for measure in (FINAL, ON_THE_WAY))
+        wrong = [value == NEVER for value in pooled(final, final)] if final else []
+        goals_of_case = [(f"holds without the right preview at rest: {case}", wrong)]
+        if case.startswith(SKIMMED):
+            few = [value < FEWEST_PREVIEWS for value in pooled(passed, passed)] if passed else []
+            goals_of_case.append((f"holds with under {FEWEST_PREVIEWS} previews on the way: {case}", few))
+        for goal, failed in goals_of_case:
+            enough = final and len(final) >= FEWEST_REPEATS
+            says = "fail" if any(failed) else "pass" if enough else "unknown"
+            rows.append([label, goal, f"{sum(failed)} of {len(failed)}" if failed else "-", "0", says])
+        theirs = table.get(("hold", case, FINAL, reference))
+        later = estimate(both(final, theirs), _difference_of_medians) if final and theirs else None
+        # In ms, since it is 0 for a preview that was there before the key went up.
+        goal = f"final preview after the release, ms later than {reference}: {case}"
+        row(goal, later, LATER, verdict(later, LATER) if later else "unknown")
     for kind in ("png", "jpeg", "webp", "pdf", "source", "archive"):
         judge(f"preview, times {reference}: {kind}", 1, ("previews", kind, "finished, ms"), base=reference)
     judge("memory growth, MiB/round", 0.1, ("memory", "rounds", "PSS slope, MiB/round, 2nd half"))
@@ -337,7 +413,76 @@ def goals(table: dict[Key, Samples], label: str, reference: str, before: str) ->
             ("chooser", case, "first key acted on, ms"),
             base=reference,
         )
-    return rows
+    return rows, disagree
+
+
+def hold_problems(record: Record) -> list[str]:
+    """What went wrong with the previews of a hold. Each counts against the program."""
+    preview = record["data"].get("preview")
+    if not record["valid"] or not preview:
+        return []
+    problems = [preview["failure"]] if preview["failure"] else []
+    if record["case"].startswith(SKIMMED) and preview["on_the_way"] < FEWEST_PREVIEWS:
+        problems.append(
+            f"only {preview['on_the_way']} previews on the way over {record['data']['rows']} rows, not {FEWEST_PREVIEWS}"
+        )
+    if preview["from_elsewhere"]:
+        problems.append(f"previews of rows that the cursor never was on: {preview['from_elsewhere']}")
+    return problems
+
+
+def hold_failures(records: list[Record]) -> str:
+    rows = [[r["binary"]["label"], r["case"], str(r["repeat"]), problem] for r in records for problem in hold_problems(r)]
+    return grid(["program", "case", "repeat", "failure"], rows) if rows else "None."
+
+
+def shows_fewer(table: dict[Key, Samples], case: str, label: str, reference: str) -> str:
+    """Says so if a program shows clearly fewer previews than the reference while a key is held. Less work isn't speed."""
+    own, other = (table.get(("hold", case, ON_THE_WAY, name)) for name in (label, reference))
+    if not own or not other or label == reference:
+        return ""
+    shown, wanted = median(pooled(own, own)), median(pooled(other, other))
+    return f"FEWER PREVIEWS: {number(shown)} against {number(wanted)}" if shown < COMPARABLE * wanted else ""
+
+
+def skimming(table: dict[Key, Samples], reference: str) -> str:
+    """What a held key costs, beside what it shows for it."""
+    rows = []
+    for (part, case, name, label), samples in sorted(
+        table.items(), key=lambda item: (item[0][1], item[0][3] != reference, item[0][3])
+    ):
+        if part != "hold" or name != "rows moved":
+            continue
+
+        def middle(measure: str, case: str = case, label: str = label) -> float | None:
+            found = table.get(("hold", case, measure, label))
+            return median(pooled(found, found)) if found else None
+
+        moved, shown = median(pooled(samples, samples)), middle(ON_THE_WAY)
+        cells = [middle(measure) for measure in (TOTAL, IN_ALL, PER_PREVIEW, INSTRUCTIONS_IN_ALL)]
+        part_shown = f"{number(shown)} ({shown / moved:.0%} of rows)" if shown is not None else "none: off"
+        rows.append([case, label, number(moved), part_shown, *("-" if c is None else number(c) for c in cells)])
+        rows[-1].append(shows_fewer(table, case, label, reference))
+    header = ["case", "program", "rows", ON_THE_WAY, "CPU ms in all", "ms/row", "ms/preview shown", "million instructions/row"]
+    return grid([*header, f"beside {reference}"], rows)
+
+
+def distances(records: list[Record]) -> str:
+    """How far each program went in the same time. Nothing of a hold is compared in total for that reason."""
+    moved: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+    for r in records:
+        if r["valid"] and "rows" in r["data"]:
+            moved[r["case"]][r["binary"]["label"]].append(r["data"]["rows"])
+    if not moved:
+        return ""
+    labels = sorted({label for by_label in moved.values() for label in by_label})
+    rows = []
+    for case, by_label in moved.items():
+        every = [rows for found in by_label.values() for rows in found]
+        apart = max(every) / min(every) - 1
+        cells = [f"{min(by_label[label])} to {max(by_label[label])}" if label in by_label else "-" for label in labels]
+        rows.append([case, *cells, f"{apart:.0%}" + (", so compare per row only" if apart > 0.05 else "")])
+    return grid(["rows moved", *labels, "apart"], rows)
 
 
 def conditions(records: list[Record], quiet_load: float) -> str:
@@ -420,13 +565,29 @@ def section(records: list[Record], title: str, chosen: argparse.Namespace) -> No
     """Everything about one output size. Sizes are never mixed."""
     table = collect(records)
     labels = {r["binary"]["label"] for r in records} - {chosen.reference, FLOOR}
-    rows = [row for label in sorted(labels) for row in goals(table, label, chosen.reference, chosen.before)]
+    judged = [goals(table, label, chosen.reference, chosen.before) for label in sorted(labels)]
     print(f"# {title}\n\n" + conditions(records, chosen.quiet_load))
     print("\n## Latency clock\n\n" + floors(table) + "\n\n" + delays(table))
-    print("\n## Latency\n\nRaw values. The floor is a row of its own and taken off nothing.\n\n" + percentiles(table))
-    print("\n## Goals\n\nPass or fail needs the whole 95% interval on one side, and 5 repeats.\n")
-    print(grid(["program", "goal", "found [95%]", "limit", "verdict"], rows))
-    print("\n## All figures\n\n" + figures(table, chosen.reference))
+    if any(part in ("latency", "held") for part, *_ in table):
+        print("\n## Latency\n\nRaw values. The floor is a row of its own and taken off nothing.\n\n" + percentiles(table))
+    if moved := distances(records):
+        print(
+            "\n## A key held down\n\nWhat it costs, and what it shows for that. The one on which the hold ends is shown too, and counts per preview.\n"
+        )
+        print(skimming(table, chosen.reference))
+        print("\nFailures with previews (one that never came right counts as never in the figures):\n\n" + hold_failures(records))
+        print("\nHow far the cursor went:\n\n" + moved)
+    print(
+        "\n## Goals\n\nPass or fail needs the whole 95% interval on one side, and 5 repeats. CPU goals are judged on processor time."
+    )
+    print("Instructions pass or fail nothing: they support it or not, by the side of the limit that the median is on.\n")
+    print(grid(["program", "goal", "found [95%]", "limit", "verdict"], [row for rows, _ in judged for row in rows]))
+    disagree = [line for _, lines in judged for line in lines]
+    print(
+        "\nProcessor time and instructions disagree on the side of the limit:\n"
+        + "\n".join(f"- {line}" for line in disagree or ["nowhere"])
+    )
+    print("\n## All figures\n\n" + figures(table, chosen.reference, chosen.before))
     print("\n## Invalid\n\n" + invalid(records) + notes(records) + "\n")
 
 

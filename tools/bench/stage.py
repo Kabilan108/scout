@@ -27,13 +27,14 @@ class Invalid(Exception):
 def areas(width: int, height: int) -> dict[str, tuple[int, int, int, int]]:
     """Parts of the window. The columns take 14%, 36% and 50% of it. The first two are inside the middle column and the
     preview, away from borders and the scroll bar. The strip is where a row has neither its name nor its size. The dot
-    is in the middle of the preview."""
+    is in the middle of the preview, and its strip says from where to where a barcode may be."""
     left, right = round(width * 0.1406), width // 2
     return {
         "list": (left + 4, 34, right - left - 20, height - 70),
         "preview": (right + 4, 34, width - right - 8, height - 70),
         "strip": (left + (right - left) * 3 // 5, 34, 4, height - 70),
         "dot": ((right + width) // 2 - 8, height // 2 - 8, 16, 16),
+        "preview-strip": (right, 34, 0, height - 70),
     }
 
 
@@ -106,11 +107,14 @@ class Stage:
         output = f"output HEADLESS-1 mode {options['size']}@{options['refresh']}Hz scale {options['scale']}"
         subprocess.run(["swaymsg", "--", output], check=True, stdout=subprocess.DEVNULL)
         self.output = self._output()
+        # Programs repeat a held key by themselves, at the pace that the compositor names.
+        for setting in (f"repeat_delay {options['repeat_delay']}", f"repeat_rate {options['repeat_rate']}"):
+            subprocess.run(["swaymsg", "--", f"input * {setting}"], check=True, stdout=subprocess.DEVNULL)
         scale = options["scale"]
         self.areas = areas(*(round(int(v) / scale) for v in options["size"].split("x")))
         for name, area in self.areas.items():
             # Whole pictures are in pixels, and parts of the screen are asked for in logical ones.
-            self.tell("area", name, *(area if name in ("strip", "dot") else [round(v * scale) for v in area]))
+            self.tell("area", name, *(area if name in ("strip", "dot", "preview-strip") else [round(v * scale) for v in area]))
         self.tell("settle", 200, 8000)
 
     def _output(self) -> dict[str, Any]:
@@ -293,7 +297,7 @@ class Floor:
         self.stage.tell("pace", 20_000, self.DELAYS[milliseconds])
 
     def stamps(self, count: int) -> list[tuple[int, int]]:
-        """When each of the last keys came, and when its picture had been handed over."""
+        """When each of the last keys came, or went up, and when its picture had been handed over."""
         assert self.process.stdout
         return [(int(a), int(b)) for a, b in (self.process.stdout.readline().split() for _ in range(count))]
 

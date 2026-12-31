@@ -75,18 +75,7 @@ pub fn compare(options: &Options, a: &OsString, b: &OsString, lists: &[OsString]
     let programs = [Program::parse(a)?, Program::parse(b)?];
     let mut inputs = Vec::new();
     if let Some((seed, count)) = random {
-        inputs.extend((seed..seed + count).map(|seed| {
-            let mut list = random_list(seed);
-            if options.plain {
-                list.operations.retain(|o| !matches!(o, Operation::RenameAll { .. } | Operation::Restore { .. }));
-                // Qt creates these even for something it then can't trash.
-                list.tree.extend(
-                    serde_json::from_value::<Vec<Item>>(serde_json::json!([{"path": "trash/files/"}, {"path": "trash/info/"}]))
-                        .unwrap_or_default(),
-                );
-            }
-            (format!("random {seed}"), list)
-        }));
+        inputs.extend((seed..seed + count).map(|seed| (format!("random {seed}"), random_list(seed))));
     } else {
         let mut files: Vec<PathBuf> = lists.iter().map(std::convert::Into::into).collect();
         if files.is_empty() {
@@ -174,7 +163,14 @@ fn try_list(options: &Options, programs: &[Program; 2], list: &List) -> Result<A
     };
     let missed_a_cancel = [finished("A", a), finished("B", b)].concat();
     let mut out = Vec::new();
+    let crosses = |source: &str, into: &str| {
+        let elsewhere = |path: &str| other.as_ref().is_some_and(|other| Path::new(path).starts_with(other));
+        elsewhere(source) != elsewhere(into)
+    };
     for (i, (one, two)) in a.iter().zip(b).enumerate().filter(|(_, (one, two))| one != two) {
+        if matches!(&operations[i], Operation::Move(o) if grouped(one, two, &o.sources, |source| crosses(source, &o.into))) {
+            continue;
+        }
         let operation = serde_json::to_string(&list.operations[i])?;
         out.push(format!("operation {} {operation}: {one:?} in A, {two:?} in B", i + 1));
     }
@@ -187,6 +183,19 @@ fn try_list(options: &Options, programs: &[Program; 2], list: &List) -> Result<A
     let cancelled = a.iter().filter(|o| o.state == "cancelled").count();
     let covered = format!("{done} of {} operations succeeded, {cancelled} cancelled", a.len());
     Ok(Attempt { report: Report { answers, covered, differences: out }, missed_a_cancel })
+}
+
+/// Whether two moves did the same and only list it in the order that rust/differences.md gives: the Rust version in the
+/// order of the sources, and Qt first what stayed on its disk and then what `crosses` to another.
+fn grouped(qt: &Outcome, rust: &Outcome, sources: &[String], crosses: impl Fn(&str) -> bool) -> bool {
+    let given: Vec<&String> = sources.iter().filter(|source| rust.moved.iter().any(|(from, _)| from == *source)).collect();
+    let (across, within): (Vec<_>, Vec<_>) = rust.moved.iter().cloned().partition(|(from, _)| crosses(from));
+    let lists_what_it_moved = |outcome: &Outcome| outcome.moved.iter().map(|(_, to)| to).eq(&outcome.created);
+    (&qt.state, &qt.errors) == (&rust.state, &rust.errors)
+        && rust.moved.iter().map(|(from, _)| from).eq(given)
+        && qt.moved == [within, across].concat()
+        && lists_what_it_moved(qt)
+        && lists_what_it_moved(rust)
 }
 
 fn below(item: &Item, prefix: &str) -> Option<Item> {
@@ -365,6 +374,29 @@ mod tests {
         }
         let copies = |seed| random_list(seed).operations.iter().any(|o| matches!(o, Operation::Copy(_)));
         assert!(copies(4) && !copies(3) && !copies(7));
+    }
+
+    #[test]
+    fn only_the_documented_order_of_moves_is_accepted() {
+        let move_of = |names: &[&str]| {
+            let moved: Vec<_> = names.iter().map(|name| (format!("/{name}"), format!("/to/{name}"))).collect();
+            let created = moved.iter().map(|(_, to)| to.clone()).collect();
+            Outcome { state: "done".into(), errors: vec![], created, moved }
+        };
+        let sources = ["other/x", "a", "other/y", "b"].map(|name| format!("/{name}"));
+        let same = |qt: &Outcome, rust: &Outcome| grouped(qt, rust, &sources, |source| source.starts_with("/other"));
+        let (qt, rust) = (move_of(&["a", "b", "other/x", "other/y"]), move_of(&["other/x", "a", "other/y", "b"]));
+        assert!(same(&qt, &rust));
+        assert!(same(&move_of(&["b", "other/x"]), &move_of(&["other/x", "b"])));
+        // Any other order, an item that is missing, another place, or another end.
+        assert!(!same(&rust, &qt) && !same(&move_of(&["b", "a", "other/x", "other/y"]), &rust));
+        assert!(!same(&move_of(&["a", "b", "other/x"]), &rust));
+        assert!(!same(&qt, &Outcome { state: "failed".into(), ..move_of(&["other/x", "a", "other/y", "b"]) }));
+        let mut elsewhere = move_of(&["other/x", "a", "other/y", "b"]);
+        elsewhere.moved[1].1 = "/to/a (2)".into();
+        assert!(!same(&qt, &elsewhere));
+        elsewhere.created[1] = "/to/a (2)".into();
+        assert!(!same(&qt, &elsewhere));
     }
 
     #[test]

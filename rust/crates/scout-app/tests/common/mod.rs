@@ -111,6 +111,15 @@ impl Window {
         self.settle();
     }
 
+    /// Presses a key that the system then repeats so many times.
+    pub fn hold(&mut self, key: Key, mods: Mods, repeats: usize) {
+        self.press(key.clone(), mods);
+        for _ in 0..repeats {
+            self.rt.repeat_key(KeyEvent { key: key.clone(), mods });
+            self.settle();
+        }
+    }
+
     /// Runs a command line without drawing afterwards.
     pub fn run_now(&mut self, line: &str) {
         self.rt.update(|s, tx| {

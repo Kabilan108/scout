@@ -614,12 +614,19 @@ mod tests {
     #[allow(unsafe_code)]
     fn a_new_program_has_no_blocked_or_ignored_signals() {
         use std::os::unix::process::CommandExt;
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", "grep '^Sig[BI]' /proc/self/status"]);
+        // Without a shell in between, since some ignore signals themselves.
+        let mut command = Command::new("grep");
+        command.args(["^Sig[BI]", "/proc/self/status"]);
         // SAFETY: these calls are async-signal-safe, and the set outlives them.
         unsafe {
             command.pre_exec(|| {
+                // Whoever started the tests may have ignored or blocked some, as a script does for what it runs in the
+                // background. SIGKILL and SIGSTOP refuse this.
+                for signal in 1..=libc::SIGRTMAX() {
+                    libc::signal(signal, libc::SIG_DFL);
+                }
                 let mut set: libc::sigset_t = std::mem::zeroed();
+                libc::sigprocmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
                 libc::sigaddset(&mut set, libc::SIGUSR1);
                 libc::sigprocmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
                 libc::signal(libc::SIGUSR2, libc::SIG_IGN);

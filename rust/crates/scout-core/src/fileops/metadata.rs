@@ -4,10 +4,10 @@ use std::ffi::OsStr;
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 
-use rustix::fs::{FileType, Mode, fchmod, fgetxattr, flistxattr};
+use rustix::fs::{FileType, Mode, fchmod, flistxattr};
 use rustix::io::{Errno, Result};
 
-use super::run::SetAttribute;
+use super::run::{GetAttribute, SetAttribute};
 use super::sys::Stat;
 use crate::{display_name, os_message};
 
@@ -16,11 +16,11 @@ const ACCESS_LISTS: &[u8] = b"system.posix_acl_";
 
 /// The user's own attributes and the access lists. The others belong to the system the file is on: labels, and
 /// capabilities, which a copy doesn't get for the same reason that it isn't setuid.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub(super) struct Attributes(Vec<(Vec<u8>, Vec<u8>)>);
 
 impl Attributes {
-    pub fn read(file: impl AsFd) -> Result<Self> {
+    pub fn read(get: &GetAttribute, file: impl AsFd) -> Result<Self> {
         let names = match read_all(|buffer| flistxattr(&file, buffer)) {
             Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(Self::default()),
             other => other?,
@@ -28,7 +28,7 @@ impl Attributes {
         let mut attributes = Vec::new();
         for name in names.split(|&b| b == 0) {
             if name.starts_with(b"user.") || name.starts_with(ACCESS_LISTS) {
-                match read_all(|buffer| fgetxattr(&file, name, buffer)) {
+                match read_all(|buffer| get(file.as_fd(), name, buffer)) {
                     Ok(value) => attributes.push((name.to_vec(), value)),
                     // Removed meanwhile.
                     Err(Errno::NODATA) => {}

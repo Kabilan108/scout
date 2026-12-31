@@ -91,6 +91,11 @@ fn looks_staged(name: &OsStr) -> bool {
     Path::new(name).file_name().is_some_and(|name| name.as_bytes().windows(ending.len()).any(|part| part == ending.as_bytes()))
 }
 
+/// Whether this process is making a copy now.
+pub(super) fn is_making_any() -> bool {
+    !live().is_empty()
+}
+
 /// Whether the path has a name on it that a copy could have. Saves [`holds`] a look at every folder above it.
 pub(super) fn looks_unfinished(path: &Path) -> bool {
     path.components().any(|part| looks_staged(part.as_os_str()))

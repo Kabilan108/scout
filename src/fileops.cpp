@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -21,6 +22,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <memory>
+#include <optional>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/xattr.h>
@@ -703,18 +705,57 @@ public:
         return *queue;
     }
 
-    // Compares with what each task has claimed so far, which is paths alone
-    // until its worker looks them up. Looking them up here could hang the
-    // window on a dead network mount.
-    bool busyWith(const Claims &claims) {
+    // Compares `paths` with what each task has claimed. Until a task's worker
+    // has looked up its paths, since it was queued or another task ended, they
+    // could lead anywhere through a symlink, so the task counts as busy with
+    // everything; it gets a moment for the lookup first. Looking them up here
+    // could hang the window on a dead network mount.
+    TaskManager::Busy busyWith(const QStringList &paths) {
+        constexpr qint64 kLookupMs = 200;
+        const QDeadlineTimer deadline(kLookupMs);
         QMutexLocker lock(&m_mutex);
-        return std::any_of(m_turns.begin(), m_turns.end(), [&](const Turn *turn) { return turn->m_claims.overlap(claims); });
+        Claims claims;
+        std::optional<quint64> claimed; // m_ended when `claims` were looked up
+        for (;;) {
+            // A task that ended may have changed what `paths` lead to.
+            if (claimed != m_ended) {
+                if (deadline.hasExpired())
+                    return {TaskManager::Busy::Starting};
+                claimed = m_ended;
+                lock.unlock();
+                claims = Claims::of(paths);
+                lock.relock();
+                continue;
+            }
+            bool starting = false;
+            qint64 left = 0;
+            for (const Turn *turn : std::as_const(m_turns)) {
+                // Cancelled before it ran, it never will.
+                if (!turn->m_running && turn->m_task.isCancelled())
+                    continue;
+                if (turn->m_claims.overlap(claims))
+                    return {TaskManager::Busy::InUse};
+                if (!turn->m_running && !(turn->m_lookedUp && turn->m_lookedUpAt == m_ended)) {
+                    starting = true;
+                    const qint64 due = m_lastEnd.isValid() ? std::min(turn->m_queued.elapsed(), m_lastEnd.elapsed())
+                                                           : turn->m_queued.elapsed();
+                    left = std::max(left, kLookupMs - due);
+                }
+            }
+            if (!starting)
+                return {};
+            left = std::min(left, deadline.remainingTime());
+            if (left <= 0)
+                return {TaskManager::Busy::Starting};
+            m_changed.wait(&m_mutex, QDeadlineTimer(left));
+        }
     }
 
     // A place in the queue, and then permission to run until it is destroyed.
     class Turn {
     public:
-        explicit Turn(const Task &task) : m_claims(Claims::of(task, false)) {
+        explicit Turn(const Task &task) : m_task(task), m_claims(Claims::of(task, false)) {
+            m_queued.start();
             QMutexLocker lock(&m_queue.m_mutex);
             m_endedBefore = m_queue.m_ended;
             m_queue.m_turns.append(this);
@@ -723,7 +764,10 @@ public:
         ~Turn() {
             QMutexLocker lock(&m_queue.m_mutex);
             m_queue.m_turns.removeOne(this);
-            m_queue.m_ended += m_running ? 1 : 0;
+            if (m_running) {
+                ++m_queue.m_ended;
+                m_queue.m_lastEnd.start();
+            }
             m_queue.m_changed.wakeAll();
         }
 
@@ -768,7 +812,9 @@ public:
     private:
         friend class TaskQueue;
         TaskQueue &m_queue = TaskQueue::instance();
+        const Task &m_task; // outlives the turn, which ends before the task's finished() is sent
         Claims m_claims;
+        QElapsedTimer m_queued;
         bool m_lookedUp = false;
         quint64 m_lookedUpAt = 0; // m_ended when it looked them up
         QElapsedTimer m_lookup;
@@ -805,6 +851,7 @@ private:
     QWaitCondition m_changed;
     QList<const Turn *> m_turns;
     quint64 m_ended = 0;
+    QElapsedTimer m_lastEnd;
 };
 
 } // namespace
@@ -1515,7 +1562,7 @@ Task *TaskManager::launch(Task *task) {
     return task;
 }
 
-bool TaskManager::busyWith(const QStringList &paths) { return TaskQueue::instance().busyWith(Claims::of(paths)); }
+TaskManager::Busy TaskManager::busyWith(const QStringList &paths) { return TaskQueue::instance().busyWith(paths); }
 
 int TaskManager::activeCount() const {
     return int(std::count_if(m_tasks.begin(), m_tasks.end(), [](Task *t) { return !t->isFinished(); }));

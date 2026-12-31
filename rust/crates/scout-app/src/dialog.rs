@@ -448,7 +448,7 @@ fn stem(name: &str) -> std::ops::Range<usize> {
 }
 
 /// Keys that Qt's line edit has no use for, which then reach the window behind it.
-fn is_for_the_window(event: &KeyEvent) -> bool {
+pub(crate) fn is_for_the_window(event: &KeyEvent) -> bool {
     let (ctrl, alt, shift) = (event.mods.ctrl, event.mods.alt, event.mods.shift);
     let letter = match &event.key {
         Key::Command(c) => Some(*c),

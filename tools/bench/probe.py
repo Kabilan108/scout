@@ -74,6 +74,10 @@ class Instructions:
         )
         os.close(orders)
         os.close(answers)
+        # It answers once it is attached.
+        self._order("disable")
+
+    def start(self) -> None:
         self._order("enable")
 
     def _order(self, order: str) -> None:
@@ -101,46 +105,78 @@ class Instructions:
 
 def machine_counters() -> dict[str, int]:
     """Since boot: pages that programs had to free themselves to get memory, and microseconds in which some program waited
-    for memory, for a disk or for a processor."""
+    for memory, for a disk or for a processor. `io_full_us` is when nothing could go on because of the disk."""
     vmstat = dict(line.split() for line in Path("/proc/vmstat").read_text().splitlines())
     counters = {"direct_reclaim_pages": int(vmstat["pgscan_direct"])}
     for name in ("memory", "io", "cpu"):
         pressure = Path(f"/proc/pressure/{name}")
         if pressure.exists():
-            counters[f"{name}_pressure_us"] = int(pressure.read_text().splitlines()[0].rpartition("=")[2])
+            some, *full = (int(line.rpartition("=")[2]) for line in pressure.read_text().splitlines())
+            counters[f"{name}_pressure_us"] = some
+            if name == "io" and full:
+                counters["io_full_us"] = full[0]
     return counters
+
+
+def wait_for_disk(limit: float = 180) -> float:
+    """Until the disk held everything up for less than 2% of the last 10 seconds. Returns how long that took. One that is
+    still writing what a build left behind stops any program for seconds, and what measures it too."""
+    began = time.monotonic()
+    pressure = Path("/proc/pressure/io")
+    while pressure.exists() and time.monotonic() - began < limit:
+        full = pressure.read_text().splitlines()[-1]
+        if float(full.split("avg10=")[1].split()[0]) < 2:
+            break
+        time.sleep(1)
+    return time.monotonic() - began
+
+
+def stood_still(during: dict[str, int], elapsed: float) -> str:
+    """Why nothing measured in `elapsed` seconds says anything about a program, or nothing: the disk held up everything."""
+    seconds = during.get("io_full_us", 0) / 1e6
+    return f"the disk held up the whole machine for {seconds:.1f} s of {elapsed:.0f}" if seconds > max(0.5, elapsed / 20) else ""
 
 
 def can_count() -> bool:
     try:
-        Instructions(os.getpid()).stop()
+        count = Instructions(os.getpid())
+        count.start()
+        count.stop()
     except (OSError, RuntimeError, StopIteration, ValueError):
         return False
     return True
 
 
 class Window:
-    """Counts what a process does between its start and `stop`.
+    """Counts what a process does between its start and `stop`, in as many `segments` as were asked for.
 
     Processor time comes from the process's clock, so it is complete. Context switches exist per live thread only:
     a sampler looks 10 times a second, so a thread that ends counts up to its last sample. `cpu_unseen_ns` is the
     processor time no sampled thread accounts for, which bounds what was missed."""
 
-    def __init__(self, pid: int, compositor: int, instructions: bool = False) -> None:
+    def __init__(self, pid: int, compositor: int, instructions: bool = False, segments: int = 1) -> None:
         self.pid, self.compositor = pid, compositor
-        self.instructions = Instructions(pid) if instructions else None
-        self.before = threads(pid)
-        self.latest = dict(self.before)
+        # Attached before anything is counted, since that takes a while.
+        self.counters = [Instructions(pid) for _ in range(segments)] if instructions else []
+        self.latest: dict[str, dict[str, Any]] = {}
         self.main_states: dict[str, int] = {}
-        self.machine = machine_counters()
-        self.compositor_before = threads(compositor)
         self.done = threading.Event()
         self.sampler = threading.Thread(target=self._sample, daemon=True)
-        self.children = children_cpu_ms(pid)
-        self.compositor_cpu = cpu_ns(compositor)
-        self.cpu = cpu_ns(pid)
-        self.began = time.monotonic_ns()
+        self._begin()
         self.sampler.start()
+
+    def _begin(self) -> None:
+        self.main_states = {}
+        self.machine = machine_counters()
+        self.compositor_before = threads(self.compositor)
+        self.before = threads(self.pid)
+        self.latest = dict(self.before)
+        self.children = children_cpu_ms(self.pid)
+        self.compositor_cpu = cpu_ns(self.compositor)
+        self.cpu = cpu_ns(self.pid)
+        self.began = time.monotonic_ns()
+        if self.counters:
+            self.counters[0].start()
 
     def _sample(self) -> None:
         while not self.done.wait(0.1):
@@ -153,20 +189,30 @@ class Window:
             except OSError:
                 return
 
+    def split(self) -> dict[str, Any]:
+        """What happened in this segment. The next one begins where it ends."""
+        counted = self._end()
+        self._begin()
+        return counted
+
     def stop(self) -> dict[str, Any]:
-        cpu, ended = cpu_ns(self.pid), time.monotonic_ns()
-        compositor_cpu = cpu_ns(self.compositor)
-        instructions = self.instructions.stop() if self.instructions else {}
+        counted = self._end()
         self.done.set()
         self.sampler.join()
+        return counted
+
+    def _end(self) -> dict[str, Any]:
+        cpu, ended = cpu_ns(self.pid), time.monotonic_ns()
+        compositor_cpu = cpu_ns(self.compositor)
+        instructions = self.counters.pop(0).stop() if self.counters else {}
         alive = threads(self.pid)
-        self.latest |= alive
+        latest = self.latest | alive
         compositor_waiting = sum(
             now["waiting_ns"] - self.compositor_before.get(tid, now)["waiting_ns"]
             for tid, now in threads(self.compositor).items()
         )
         rows = []
-        for tid, now in self.latest.items():
+        for tid, now in latest.items():
             old = self.before.get(tid, {"voluntary": 0, "involuntary": 0, "cpu_ns": 0, "waiting_ns": 0})
             row = {key: now[key] - old[key] for key in ("voluntary", "involuntary", "cpu_ns", "waiting_ns")}
             rows.append({"tid": int(tid), "name": now["name"], "ended": tid not in alive, **row})

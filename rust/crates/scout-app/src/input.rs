@@ -2,9 +2,11 @@
 
 use rune::{Key as RuneKey, KeyEvent, Tx, WakeKey};
 use scout_core::clipboard::ClipboardFiles;
-use scout_core::commands::{CommandId as Id, find};
+use scout_core::commands::{self, CommandId as Id, find};
 use scout_core::keymap::{self, Key, KeyPress, KeyResult};
 
+use crate::dialog;
+use crate::prompt::Style;
 use crate::search::Search;
 use crate::window::Scout;
 
@@ -64,7 +66,44 @@ fn only_moves(line: &str) -> bool {
 }
 
 impl Scout {
+    /// Leaves a key alone that the system repeats, unless it moves, scrolls, marks or types. A release can reach the
+    /// window late, and one tap then comes as several. True if it did.
+    pub(crate) fn ignore_repeat(&self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        let ignored = tx.key_repeat() && !self.runs_while_held(event);
+        if ignored {
+            tx.live_only();
+        }
+        ignored
+    }
+
+    fn runs_while_held(&self, event: &KeyEvent) -> bool {
+        let space = matches!(&event.key, RuneKey::Text(text) if text == " ");
+        if matches!(event.key, RuneKey::Enter | RuneKey::Escape) {
+            return false;
+        }
+        if self.menu.open.is_some() || self.dialog.as_ref().is_some_and(|d| d.list.is_some()) {
+            return !space;
+        }
+        if let Some(prompt) = &self.prompt {
+            return prompt.style() != Style::Confirm;
+        }
+        if self.naming() && !dialog::is_for_the_window(event) {
+            return true;
+        }
+        let Some(token) = token(event) else { return false };
+        if self.overlays.open.is_some() {
+            return !matches!(token.as_str(), "q" | "w" | "x" | "c");
+        }
+        self.keys.alone(&token).is_some_and(|binding| match binding.command.as_str() {
+            "enter" => self.current.at_cursor().is_some_and(|entry| entry.is_dir),
+            command => commands::runs_while_held(command),
+        })
+    }
+
     pub(crate) fn on_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.ignore_repeat(event, tx) {
+            return true;
+        }
         if self.menu.open.is_some() {
             self.menu_key(event, tx);
             return true;
