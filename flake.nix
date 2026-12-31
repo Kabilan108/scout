@@ -55,20 +55,25 @@
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.scout ];
-          # sway, grim, wtype, dbus and the portal run tools/harness.
+          # sway, grim, wtype, dbus and the portal run tools/harness; tools/bench also needs the rest.
           packages = with pkgs; [
             clang-tools
             dbus
             gdb
             (lib.getBin glib)
             grim
+            imagemagick
             poppler-utils
+            python3
             socat
             sway
+            wl-clipboard
             wtype
           ];
           SCOUT_XDP = "${pkgs.xdg-desktop-portal}/libexec/xdg-desktop-portal";
           SCOUT_MIME_DIR = "${pkgs.shared-mime-info}/share";
+          # The one font of every benchmark run.
+          SCOUT_BENCH_FONTS = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
           shellHook = ''
             export QT_PLUGIN_PATH="${pkgs.qt6.qtbase}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.qt6.qtwayland}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.qt6.qtsvg}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.qt6.qtimageformats}/${pkgs.qt6.qtbase.qtPluginPrefix}:${pkgs.kdePackages.kimageformats}/${pkgs.qt6.qtbase.qtPluginPrefix}"
           '';

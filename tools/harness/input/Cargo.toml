@@ -6,8 +6,9 @@ license = "MIT"
 description = "Keeps one virtual keyboard open and waits for the screen to react"
 
 [dependencies]
-rustix = { version = "1", features = ["fs", "net"] }
+rustix = { version = "1", features = ["event", "fs", "net", "process", "time"] }
 wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 

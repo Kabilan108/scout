@@ -8,17 +8,35 @@
 //!   unless every single key changes the screen), `same` (fail if it changes within QUIET) or `any`.
 //! - `settle QUIET LIMIT` waits for the screen to hold still.
 //! - `change QUIET LIMIT` waits until the screen differs from the end of the last command, then settles.
+//!
+//! These are for `tools/bench`. Their "ok" is followed by a tab and a number or a line of JSON; see timing.rs.
+//!
+//! - `area NAME X Y WIDTH HEIGHT` names a part of the screen.
+//! - `keep NAME` remembers the screen as the last command left it.
+//! - `differing NAME AREA` counts the pixels of an area that differ from a kept picture.
+//! - `colored AREA RRGGBB TOLERANCE` counts the pixels of an area that have a color.
+//! - `pace MICROSECONDS ARGS...` types ARGS at a fixed rate without looking at the screen.
+//! - `time QUIET LIMIT PID PAUSE AWAIT ARGS...` sends one key and times every picture that follows. PID is a process
+//!   to stop just before the key, for PAUSE milliseconds, or 0. AWAIT is `AREA:RRGGBB:TOLERANCE:COUNT`, a color the
+//!   last picture must have, or `-`.
+//! - `opening AREA MOST READY ACTED LIMIT ARGS...` answers `ok armed`, then times a window that opens, sends it a key
+//!   once it looks like the kept picture READY, and times when it looks like ACTED. It has a second answer.
+//!
+//! `harness-input --control MS` is a program to measure instead of scout; see control.rs.
 
+mod control;
 mod frame;
 mod keys;
 mod screen;
+mod timing;
 
+use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use frame::Frame;
+use frame::{Area, Frame};
 use screen::{Result, Screen};
 
 const POLL: Duration = Duration::from_millis(16);
@@ -29,22 +47,31 @@ struct Session {
     screen: Screen,
     /// How the screen looked when the last command ended.
     last: Frame,
+    /// Named parts of the screen, and pictures to compare with.
+    areas: Vec<(String, Area)>,
+    kept: HashMap<String, Frame>,
 }
 
 fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if let [option, delay] = arguments.as_slice()
+        && option == "--control"
+    {
+        return control::run(milliseconds(delay.to_str().ok_or("not a number")?)?);
+    }
     let [socket, server] = arguments.as_slice() else { return Err("usage: harness-input SOCKET SWAY_PID".into()) };
     let server = server.to_str().and_then(|s| s.parse().ok()).ok_or("SWAY_PID is not a number")?;
     let mut screen = Screen::connect(Path::new(socket), server)?;
     let last = screen.capture()?;
-    let mut session = Session { screen, last };
+    let mut session = Session { screen, last, areas: Vec::new(), kept: HashMap::new() };
     let mut stdout = std::io::stdout();
     writeln!(stdout, "ok")?;
     for line in std::io::stdin().lock().lines() {
         let line = line?;
         let fields: Vec<&str> = line.split('\t').collect();
         match session.run(&fields) {
-            Ok(()) => writeln!(stdout, "ok")?,
+            Ok(answer) if answer.is_empty() => writeln!(stdout, "ok")?,
+            Ok(answer) => writeln!(stdout, "ok\t{answer}")?,
             Err(e) => writeln!(stdout, "fail\t{}", e.to_string().replace('\n', " "))?,
         }
     }
@@ -56,8 +83,23 @@ fn milliseconds(text: &str) -> Result<Duration> {
 }
 
 impl Session {
-    fn run(&mut self, fields: &[&str]) -> Result<()> {
+    fn run(&mut self, fields: &[&str]) -> Result<String> {
         match fields {
+            ["area", name, numbers @ ..] => return self.set_area(name, numbers),
+            ["keep", name] => return self.keep(name),
+            ["differing", name, area] => return self.differing(name, area),
+            ["colored", area, color, tolerance] => return self.colored(area, color, tolerance),
+            ["pace", interval, arguments @ ..] => {
+                return self.pace(Duration::from_micros(interval.parse()?), &keys::parse(arguments)?);
+            }
+            ["time", quiet, limit, pid, pause, awaited, arguments @ ..] => {
+                let held = timing::held(pid, milliseconds(pause)?)?;
+                let awaited = self.awaited(awaited)?;
+                return self.time(milliseconds(quiet)?, milliseconds(limit)?, held, awaited.as_ref(), &keys::parse(arguments)?);
+            }
+            ["opening", area, most, ready, acted, limit, arguments @ ..] => {
+                return self.opening(area, most.parse()?, [ready, acted], milliseconds(limit)?, &keys::parse(arguments)?);
+            }
             ["keys", expect, quiet, limit, arguments @ ..] => {
                 self.keys(expect, milliseconds(quiet)?, milliseconds(limit)?, &keys::parse(arguments)?)
             }
@@ -68,7 +110,8 @@ impl Session {
                 self.settle(milliseconds(quiet)?, milliseconds(limit)?)
             }
             _ => Err(format!("unknown command {:?}", fields.join(" ")).into()),
-        }
+        }?;
+        Ok(String::new())
     }
 
     fn keys(&mut self, expect: &str, quiet: Duration, limit: Duration, actions: &[keys::Action]) -> Result<()> {
