@@ -11,6 +11,7 @@
   fontconfig,
   libarchive,
   libheif,
+  libwebp,
   libxkbcommon,
   poppler-utils,
   shared-mime-info,
@@ -40,7 +41,10 @@ let
       lockFile = ./rust/Cargo.lock;
       allowBuiltinFetchGit = true;
     };
-    buildInputs = [ libarchive ];
+    buildInputs = [
+      libarchive
+      libwebp
+    ];
     cargoBuildFlags = [
       "--package"
       "scout-app"

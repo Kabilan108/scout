@@ -552,6 +552,210 @@ fn colors_convert_in_every_strip_or_in_none() {
     assert!(convert(0, &Cancel::default(), 2).is_none());
 }
 
+/// A WebP with these chunks after its header, put in the extended form when there are `flags`.
+fn webp_of(flags: Option<u8>, (width, height): (u32, u32), chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut body = b"WEBP".to_vec();
+    let mut add = |name: &[u8; 4], data: &[u8]| {
+        body.extend([&name[..], &(data.len() as u32).to_le_bytes(), data, &[0][..data.len() % 2]].concat());
+    };
+    if let Some(flags) = flags {
+        let size = [width - 1, height - 1].map(|side| side.to_le_bytes());
+        add(b"VP8X", &[&[flags, 0, 0, 0][..], &size[0][..3], &size[1][..3]].concat());
+    }
+    chunks.iter().for_each(|(name, data)| add(name, data));
+    [&b"RIFF"[..], &(body.len() as u32).to_le_bytes(), &body].concat()
+}
+
+/// The one chunk of a WebP in the simple form.
+fn webp_picture(file: &[u8]) -> (&[u8; 4], &[u8]) {
+    let length = u32::from_le_bytes(file[16..20].try_into().expect("four bytes")) as usize;
+    (file[12..16].try_into().expect("four bytes"), &file[20..20 + length])
+}
+
+#[test]
+fn still_webps_match_libwebps_own_program() {
+    let none = Cancel::default();
+    // The PNGs are what `dwebp` makes of them.
+    for (name, reference, alpha) in [
+        ("photo.webp", "photo-webp.png", false),
+        ("clear.webp", "clear-webp.png", true),
+        ("clear-lossless.webp", "clear-lossless.webp", true),
+        ("three.webp", "three.png", false),
+    ] {
+        let data = fs::read(fixture(name)).expect("the fixture");
+        let wanted = raster_whole(&fs::read(fixture(reference)).expect("the fixture"), 600);
+        for side in [600, 97, 96, 40, 7] {
+            let ours = webp::decode(&data, side, &none).unwrap_or_else(|| panic!("{name} at {side}"));
+            let small = images::shrink(wanted.width, wanted.height, &wanted.rgba, side).expect("Rune shrinks it");
+            let (mean, most) = difference(&ours.frames[0], &small);
+            assert!(mean < 0.6 && most <= 3, "{name} at {side}: {mean:.3}, {most}");
+            assert!(side < 97 || most == 0, "{name} at {side}: {mean:.3}, {most}");
+            assert_eq!(ours.original, images::stated_size(&data));
+        }
+        assert_eq!(picture(&fixture(name)).has_alpha, alpha, "{name}");
+        // Rune's own decoder repeats a color for four pixels where libwebp blends it with the next ones.
+        let (mean, most) = difference(&webp::decode(&data, 600, &none).expect("decodes").frames[0], &raster_whole(&data, 600));
+        assert!(mean < 2.0 && most < 40, "{name}: {mean:.3}, {most}");
+    }
+}
+
+#[test]
+fn webps_keep_their_colors_and_stand_upright() {
+    use ::image::metadata::Orientation;
+    use rune_codecs::png::{EncodeOptions, encode_rgba8_with_options};
+    let none = Cancel::default();
+    let photo = fs::read(fixture("photo.webp")).expect("the fixture");
+    let (kind, data) = webp_picture(&photo);
+    let mut jpeg = JpegDecoder::new(ZCursor::new(fs::read(fixture("adobe-rgb.jpg")).expect("the fixture")));
+    jpeg.decode_headers().expect("a JPEG");
+    let adobe = jpeg.icc_profile().expect("a profile");
+    let turned = |prefix: &[u8], orientation: u8| {
+        [prefix, b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0", &[orientation, 0, 0, 0, 0, 0, 0, 0]].concat()
+    };
+    let size = (97, 71);
+    let decode = |file: &[u8]| {
+        let loaded = webp::decode(file, 600, &none).expect("decodes");
+        assert_eq!(loaded.original, Some(size));
+        loaded.frames.into_iter().next().expect("a picture")
+    };
+    let plain = decode(&photo);
+    let options = EncodeOptions { iccp: Some(("adobe", &adobe)), ..EncodeOptions::default() };
+    let wanted = raster_whole(&encode_rgba8_with_options(97, 71, &plain.rgba, &options).expect("encode"), 600);
+    let colored = decode(&webp_of(Some(1 << 5), size, &[(b"ICCP", &adobe), (kind, data)]));
+    assert_eq!(difference(&colored, &wanted), (0.0, 0));
+    assert_ne!(colored.rgba, plain.rgba);
+    // An unknown chunk before the picture, and nonsense for a profile.
+    let nonsense = decode(&webp_of(Some(1 << 5), size, &[(b"ICCP", b"nonsense"), (b"what", b"odd"), (kind, data)]));
+    assert_eq!(difference(&nonsense, &plain), (0.0, 0));
+
+    for orientation in 1..=8 {
+        let wanted = images::upright(plain.clone(), Orientation::from_exif(orientation).expect("one of eight"));
+        for (flags, prefix) in [(1 << 3, &b""[..]), (1 << 3, b"Exif\0\0"), (0, b"")] {
+            let file = webp_of(Some(flags), size, &[(kind, data), (b"EXIF", &turned(prefix, orientation))]);
+            assert_eq!(difference(&decode(&file), &wanted), (0.0, 0), "{orientation}");
+            let (mean, most) = difference(&wanted, &raster_whole(&file, 600));
+            assert!(mean < 2.0 && most < 40, "Rune turns it another way: {orientation}, {mean:.3}, {most}");
+        }
+    }
+}
+
+#[test]
+fn damaged_webps_are_refused() {
+    let none = Cancel::default();
+    for name in ["photo.webp", "clear.webp", "clear-lossless.webp"] {
+        let whole = fs::read(fixture(name)).expect("the fixture");
+        let refused = |file: &[u8]| webp::decode(file, 600, &none).is_none();
+        // All places in the small files, and some of the large one's.
+        let step = whole.len().div_ceil(2000);
+        for length in (0..whole.len()).step_by(step) {
+            assert!(refused(&whole[..length]), "{name} cut to {length} bytes");
+        }
+        // Cut short, but with lengths in its headers that agree with what is left.
+        let picture = webp_picture(&whole).1;
+        if &whole[12..16] != b"VP8X" {
+            for length in (0..picture.len()).step_by(7) {
+                let file = webp_of(None, (0, 0), &[(webp_picture(&whole).0, &picture[..length])]);
+                // The very last bytes may not be needed.
+                let Some(loaded) = webp::decode(&file, 600, &none) else { continue };
+                let complete = webp::decode(&whole, 600, &none).expect("decodes");
+                assert_eq!(loaded.frames[0].rgba, complete.frames[0].rgba, "{name} with {length} bytes of picture");
+                assert!(picture.len() - length < 4, "{name} with {length} bytes of picture");
+            }
+        }
+        // Whatever is damaged, it ends, and what comes out has the size that was checked.
+        for at in (0..200).chain((200..whole.len()).step_by(step)) {
+            for change in [0xFF, 0x01, 0x80] {
+                let mut file = whole.clone();
+                file[at] ^= change;
+                let size = images::stated_size(&file);
+                if let Some(loaded) = webp::decode(&file, 600, &none) {
+                    assert_eq!(loaded.original, size, "{name} with byte {at} changed");
+                    assert_eq!(loaded.frames[0].rgba.len(), (loaded.frames[0].width * loaded.frames[0].height * 4) as usize);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn webps_that_claim_too_much_are_refused_before_decoding() {
+    let none = Cancel::default();
+    let photo = fs::read(fixture("photo.webp")).expect("the fixture");
+    let (kind, data) = webp_picture(&photo);
+    let started = Instant::now();
+    // 16,383 is the most the format has room for: 268 megapixels.
+    let mut large = data.to_vec();
+    large[6..10].copy_from_slice(&[0xFF, 0x3F, 0xFF, 0x3F]);
+    let mut extended = webp_of(Some(0), (16_777_216, 200), &[(kind, data)]);
+    let files = [
+        webp_of(None, (0, 0), &[(kind, &large)]),
+        webp_of(Some(0), (16_383, 16_383), &[(kind, &large)]),
+        // The two headers disagree.
+        webp_of(Some(0), (98, 71), &[(kind, data)]),
+        webp_of(Some(0), (70_000, 2), &[(kind, data)]),
+        std::mem::take(&mut extended),
+        webp_of(Some(0), (97, 71), &[]),
+    ];
+    for (i, file) in files.iter().enumerate() {
+        assert!(webp::decode(file, 600, &none).is_none(), "{i}");
+        let shown = show(&write(&folder(), "large.webp", file));
+        assert_eq!(card(&shown).1, "Unable to read image data", "{i}");
+    }
+    // Within the pixels allowed, but not within the memory: 118 megapixels with an alpha channel.
+    let lossless = fs::read(fixture("clear-lossless.webp")).expect("the fixture");
+    let (kind, data) = webp_picture(&lossless);
+    let mut tall = data.to_vec();
+    let bits = u32::from_le_bytes(tall[1..5].try_into().expect("four bytes")) & !0x0FFF_FFFF;
+    tall[1..5].copy_from_slice(&(bits | 11_999 | 9_999 << 14).to_le_bytes());
+    let tall = webp_of(None, (0, 0), &[(kind, &tall)]);
+    assert_eq!(images::stated_size(&tall), Some((12_000, 10_000)));
+    assert!(webp::decode(&tall, 600, &none).is_none());
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_webp_can_be_stopped_partway() {
+    for (name, alpha) in [("photo.webp", false), ("clear.webp", true), ("clear-lossless.webp", true)] {
+        let data = fs::read(fixture(name)).expect("the fixture");
+        let whole = webp::decode(&data, 600, &Cancel::default()).expect("decodes").frames.remove(0);
+        // Parts that end within a header, and ones that hold many rows.
+        for part in [1, 7, 100, data.len() / 3] {
+            let mut decoder = libwebp::Decoder::new(&data, 97, 71, alpha).expect("a WebP");
+            assert!(decoder.row(0).is_none());
+            let (mut rows, mut stops): (Vec<Vec<u8>>, Vec<usize>) = (Vec::new(), Vec::new());
+            while decoder.advance(part).unwrap_or_else(|| panic!("{name} by {part}")) == libwebp::Progress::Suspended {
+                assert!(!decoder.is_fed());
+                // What was finished stays as it is.
+                assert!(rows.iter().enumerate().all(|(y, row)| decoder.row(y) == Some(&row[..])));
+                rows = (0..decoder.finished_rows()).map(|y| decoder.row(y).expect("finished").to_vec()).collect();
+                assert!(decoder.row(decoder.finished_rows()).is_none());
+                stops.push(rows.len());
+            }
+            assert_eq!(decoder.finished_rows(), 71);
+            assert!(part > 100 || stops.iter().any(|&rows| rows > 0 && rows < 71), "{name} by {part}: {stops:?}");
+            let mut found = Vec::new();
+            for y in 0..71 {
+                let row = decoder.row(y).expect("finished");
+                if alpha {
+                    found.extend(row)
+                } else {
+                    found.extend(row.as_chunks::<3>().0.iter().flat_map(|&[r, g, b]| [r, g, b, 255]))
+                }
+            }
+            assert!(found[..] == whole.rgba[..], "{name} by {part}");
+        }
+    }
+    let data = fs::read(fixture("photo.webp")).expect("the fixture");
+    // Dropped halfway, as after a cancel.
+    let mut half = libwebp::Decoder::new(&data, 97, 71, true).expect("a WebP");
+    half.advance(data.len() / 2).expect("undamaged");
+    drop(half);
+    assert!(libwebp::Decoder::new(&data, 98, 71, false).is_none(), "another size than the file's");
+    let cancel = Cancel::default();
+    cancel.cancel();
+    assert!(webp::decode(&data, 600, &cancel).is_none());
+}
+
 #[test]
 fn jpeg_xl_drawn_in_bands_matches_the_whole() {
     let none = Cancel::default();
@@ -719,6 +923,9 @@ fn files_cut_anywhere_end_in_time() {
         "lossless.jpg",
         "three.webp",
         "three-times.webp",
+        "photo.webp",
+        "clear.webp",
+        "clear-lossless.webp",
         "three.bmp",
         "three.jxl",
         "turned.jxl",

@@ -7,9 +7,11 @@ mod helper;
 mod highlight;
 mod images;
 mod jpeg;
+mod libwebp;
 mod raster;
 mod shrink;
 mod text;
+mod webp;
 mod worker;
 
 use std::ffi::OsString;
