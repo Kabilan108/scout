@@ -144,7 +144,17 @@ QString trashEntry(const QString &source, QString *error, const QString &home = 
 QString trashOriginalPath(const QString &trashedPath);
 // The .trashinfo file that belongs to a trashed path; empty if it isn't one.
 QString trashInfoPath(const QString &trashedPath);
-// Renames every (from, to) pair, staging through temporary names so swaps and
-// cycles work. Never replaces a path that isn't itself being renamed away.
-// Returns the pairs that were applied; problems go to `errors`.
-QList<QPair<QString, QString>> renameAll(const QList<QPair<QString, QString>> &renames, QStringList *errors);
+// Checks renames as renameAll does, changing nothing. Returns the problem, or
+// an empty string: a path that leads through something else being renamed, one
+// file named twice, a new name that is taken, a name that can't be one.
+// `stamps` gets the identity of each source, for renameAll's `expected`.
+QString checkRenames(const QList<QPair<QString, QString>> &renames, QList<FileStamp> *stamps = nullptr);
+// Renames every (from, to) pair, also when they swap names or pass them on in a
+// circle. Never replaces a path that isn't itself being renamed away. Changes
+// nothing if checkRenames finds a problem, or if a source isn't the file that
+// `expected` (when given) describes. All or nothing: after a failure, every
+// rename is taken back. An entry that can't be put back is named in `errors` as
+// "recovery needed: <from> is now at <path>", and returned as (from, path).
+// Otherwise returns the pairs that were applied.
+QList<QPair<QString, QString>> renameAll(const QList<QPair<QString, QString>> &renames, QStringList *errors,
+                                         const QList<FileStamp> &expected = {});

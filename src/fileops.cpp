@@ -13,7 +13,9 @@
 #include <QThreadPool>
 #include <QWaitCondition>
 
+#include <algorithm>
 #include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
@@ -1419,57 +1421,257 @@ QString trashOriginalPath(const QString &trashedPath) {
     return {};
 }
 
-QList<QPair<QString, QString>> renameAll(const QList<QPair<QString, QString>> &renames, QStringList *errors) {
-    QList<QPair<QString, QString>> done;
-    QSet<QString> sources, targets;
-    for (const auto &[from, to] : renames)
-        sources.insert(from);
-    for (const auto &[from, to] : renames) {
+namespace {
+
+using Identity = QPair<quint64, quint64>; // device and inode
+
+// Where a folder path leads, followed one entry at a time as the kernel does.
+struct Walk {
+    QString real; // with symlinks resolved, as far as the folder exists
+    QList<Identity> passed; // every entry on the way, symlinks included
+};
+
+Walk walkFolder(const QString &folder) {
+    QStringList left = folder.split(u'/', Qt::SkipEmptyParts);
+    if (!folder.startsWith(u'/'))
+        left = QDir::currentPath().split(u'/', Qt::SkipEmptyParts) + left;
+    Walk walk;
+    QString here = QStringLiteral("/");
+    int links = 0;
+    while (!left.isEmpty()) {
+        const QString part = left.takeFirst();
+        if (part == QLatin1String("."))
+            continue;
+        if (part == QLatin1String("..")) {
+            here = parentOf(here);
+            continue;
+        }
+        const QString entry = joinPath(here, part);
+        const QByteArray encoded = QFile::encodeName(entry);
         struct stat st {};
-        if (lstat(QFile::encodeName(from).constData(), &st) != 0) {
-            errors->append(QStringLiteral("%1: %2").arg(baseName(from), errnoString()));
-            return done;
+        const bool exists = lstat(encoded.constData(), &st) == 0;
+        if (exists)
+            walk.passed.append({quint64(st.st_dev), quint64(st.st_ino)});
+        if (exists && S_ISLNK(st.st_mode) && ++links <= 40) {
+            char target[PATH_MAX];
+            const ssize_t n = readlink(encoded.constData(), target, sizeof target);
+            if (n > 0 && n < ssize_t(sizeof target)) {
+                const QString to = QFile::decodeName(QByteArray(target, n));
+                if (to.startsWith(u'/'))
+                    here = QStringLiteral("/");
+                left = to.split(u'/', Qt::SkipEmptyParts) + left;
+                continue;
+            }
         }
-        if (targets.contains(to)) {
-            errors->append(QStringLiteral("two entries would be named %1").arg(baseName(to)));
-            return done;
+        if (!exists || !S_ISDIR(st.st_mode)) {
+            walk.real = (QStringList{entry} + left).join(u'/');
+            return walk;
         }
-        targets.insert(to);
-        if (!sources.contains(to) && lstat(QFile::encodeName(to).constData(), &st) == 0) {
-            errors->append(QStringLiteral("%1 already exists").arg(baseName(to)));
-            return done;
+        here = entry;
+    }
+    walk.real = here;
+    return walk;
+}
+
+bool isUsableName(const QString &path) {
+    const QString name = baseName(path);
+    return !path.contains(QChar(0)) && !name.isEmpty() && name != QLatin1String(".") && name != QLatin1String("..");
+}
+
+// ".<name>.scout-<purpose>-<random>", shortened to fit a file name without cutting a character in half.
+QString hiddenName(const QString &name, const char *purpose) {
+    constexpr qsizetype kLongestName = 255;
+    const QByteArray ending = QStringLiteral(".scout-%1-%2")
+                                  .arg(QLatin1String(purpose))
+                                  .arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0'))
+                                  .toLatin1();
+    const QByteArray bytes = QFile::encodeName(name);
+    qsizetype kept = std::min(bytes.size(), kLongestName - 1 - ending.size());
+    for (int i = 0; i < 3 && kept > 0 && kept < bytes.size() && (uchar(bytes[kept]) & 0xC0) == 0x80; ++i)
+        --kept;
+    return QFile::decodeName('.' + bytes.left(kept) + ending);
+}
+
+struct RenamePlan {
+    // Where each path leads, so that every entry has one spelling.
+    QStringList from, to;
+    QList<FileStamp> stamps;
+};
+
+QString planRenames(const QList<QPair<QString, QString>> &renames, RenamePlan *plan) {
+    QList<Walk> fromWalks, toWalks;
+    for (const auto &[from, to] : renames) {
+        for (const QString &path : {from, to})
+            if (!isUsableName(path))
+                return QStringLiteral("%1 is not a usable name").arg(baseName(path).replace(QChar(0), u'?'));
+        fromWalks << walkFolder(parentOf(from));
+        toWalks << walkFolder(parentOf(to));
+        plan->from << joinPath(fromWalks.last().real, baseName(from));
+        plan->to << joinPath(toWalks.last().real, baseName(to));
+    }
+    const QSet<QString> sources(plan->from.cbegin(), plan->from.cend());
+    // The entries that get a new name, known by device and inode however they are reached.
+    QHash<Identity, QString> moving;
+    for (int i = 0; i < renames.size(); ++i) {
+        struct stat st {};
+        if (plan->from[i] != plan->to[i] && lstat(QFile::encodeName(renames[i].first).constData(), &st) == 0)
+            moving.insert({quint64(st.st_dev), quint64(st.st_ino)}, renames[i].first);
+    }
+    QSet<QString> targets, seen;
+    QHash<Identity, QString> files;
+    for (int i = 0; i < renames.size(); ++i) {
+        const auto &[from, to] = renames[i];
+        struct stat st {};
+        if (lstat(QFile::encodeName(from).constData(), &st) != 0)
+            return QStringLiteral("%1: %2").arg(baseName(from), errnoString());
+        plan->stamps << fileStamp(from);
+        if (targets.contains(plan->to[i]))
+            return QStringLiteral("two entries would be named %1").arg(baseName(to));
+        targets.insert(plan->to[i]);
+        struct stat taken {};
+        if (!sources.contains(plan->to[i]) && lstat(QFile::encodeName(to).constData(), &taken) == 0)
+            return QStringLiteral("%1 already exists").arg(baseName(to));
+        // Paths through an entry stop leading there once it is renamed, and marks and undo would follow them.
+        if (plan->from[i] != plan->to[i]) {
+            for (const Walk *walk : {&fromWalks[i], &toWalks[i]}) {
+                for (const Identity &entry : walk->passed) {
+                    if (const auto renamed = moving.constFind(entry); renamed != moving.cend())
+                        return QStringLiteral("%1 is inside %2, which is being renamed too").arg(baseName(from), baseName(*renamed));
+                }
+            }
         }
+        if (seen.contains(plan->from[i]))
+            return QStringLiteral("%1 is listed twice").arg(baseName(from));
+        seen.insert(plan->from[i]);
+        // Hard links, or one entry through two mounts.
+        const Identity file{quint64(st.st_dev), quint64(st.st_ino)};
+        if (const auto other = files.constFind(file); other != files.cend())
+            return QStringLiteral("%1 is the same file as %2").arg(baseName(from), baseName(*other));
+        files.insert(file, from);
+    }
+    return {};
+}
+
+} // namespace
+
+QString checkRenames(const QList<QPair<QString, QString>> &renames, QList<FileStamp> *stamps) {
+    RenamePlan plan;
+    const QString problem = planRenames(renames, &plan);
+    if (stamps)
+        *stamps = plan.stamps;
+    return problem;
+}
+
+QList<QPair<QString, QString>> renameAll(const QList<QPair<QString, QString>> &renames, QStringList *errors,
+                                         const QList<FileStamp> &expected) {
+    RenamePlan plan;
+    QString problem = planRenames(renames, &plan);
+    for (int i = 0; problem.isEmpty() && !expected.isEmpty() && i < renames.size(); ++i)
+        if (expected.value(i) != plan.stamps[i])
+            problem = QStringLiteral("%1 has changed since").arg(baseName(renames[i].first));
+    if (!problem.isEmpty()) {
+        errors->append(problem);
+        return {};
+    }
+    QList<int> moves; // indexes of the pairs that rename something
+    for (int i = 0; i < renames.size(); ++i)
+        if (plan.from[i] != plan.to[i])
+            moves << i;
+    const int count = int(moves.size());
+
+    // Where each entry is now, and what it is.
+    struct Place {
+        QString path;
+        FileStamp stamp;
+        void movedTo(const QString &to) {
+            path = to;
+            // A rename changes the change time, which stands in for the birth time on some file systems.
+            if (const FileStamp now = fileStamp(to); now.dev == stamp.dev && now.ino == stamp.ino)
+                stamp = now;
+        }
+    };
+    struct Step {
+        int move;
+        QString from, to;
+    };
+    QList<Place> places;
+    for (int i : moves)
+        places.append({plan.from[i], plan.stamps[i]});
+    QList<Step> steps;
+    const auto moveTo = [&](int move, const QString &to, bool hiding) -> QString {
+        Place &place = places[move];
+        const auto &[from, newPath] = renames[moves[move]];
+        if (fileStamp(place.path) != place.stamp)
+            return QStringLiteral("%1 has changed since").arg(baseName(from));
+        if (const int err = renameNoReplace(place.path, to); err != 0) {
+            const QString why = QString::fromLocal8Bit(strerror(err));
+            return hiding ? QStringLiteral("%1: %2").arg(baseName(from), why)
+                          : QStringLiteral("%1 → %2: %3").arg(baseName(from), baseName(newPath), why);
+        }
+        steps.append({move, place.path, to});
+        place.movedTo(to);
+        return {};
+    };
+
+    // Each rename waits until its new name is free. Only a circle needs a hidden name, and only one at a
+    // time, so little is left out of sight if scout is killed.
+    QHash<QString, int> heir; // the move that takes each name
+    QSet<QString> taken;
+    for (int m = 0; m < count; ++m) {
+        heir.insert(plan.to[moves[m]], m);
+        taken.insert(plan.from[moves[m]]);
+    }
+    QList<int> ready;
+    for (int m = count - 1; m >= 0; --m)
+        if (!taken.contains(plan.to[moves[m]]))
+            ready << m;
+    QList<bool> left(count, true);
+    int firstLeft = 0;
+    const auto release = [&](const QString &name) {
+        if (taken.remove(name) && heir.contains(name))
+            ready << heir.value(name);
+    };
+    while (problem.isEmpty()) {
+        while (!ready.isEmpty() && problem.isEmpty()) {
+            const int m = ready.takeLast();
+            problem = moveTo(m, plan.to[moves[m]], false);
+            if (problem.isEmpty()) {
+                left[m] = false;
+                release(plan.from[moves[m]]);
+            }
+        }
+        while (firstLeft < count && !left[firstLeft])
+            ++firstLeft;
+        if (!problem.isEmpty() || firstLeft == count)
+            break;
+        const QString &from = plan.from[moves[firstLeft]];
+        problem = moveTo(firstLeft, joinPath(parentOf(from), hiddenName(baseName(from), "rename")), true);
+        if (problem.isEmpty())
+            release(from);
     }
 
-    // Stage everything under temporary names first, so a -> b, b -> a works.
-    struct Staged {
-        QString from, temp, to;
-    };
-    QList<Staged> staged;
-    for (const auto &[from, to] : renames) {
-        if (from == to)
-            continue;
-        const QString temp = uniqueDestination(
-            parentOf(from), QStringLiteral(".%1.scout-rename-%2").arg(baseName(from)).arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
-        const int err = temp.isEmpty() ? EEXIST : renameNoReplace(from, temp);
-        if (err != 0) {
-            errors->append(QStringLiteral("%1: %2").arg(baseName(from), QString::fromLocal8Bit(strerror(err))));
-            for (auto it = staged.rbegin(); it != staged.rend(); ++it)
-                if (renameNoReplace(it->temp, it->from) != 0)
-                    errors->append(QStringLiteral("%1 was left as %2").arg(baseName(it->from), baseName(it->temp)));
-            return done;
-        }
-        staged.append({from, temp, to});
+    QList<QPair<QString, QString>> done;
+    if (problem.isEmpty()) {
+        for (int i : moves)
+            done.append(renames[i]);
+        return done;
     }
-    for (const Staged &s : staged) {
-        const int err = renameNoReplace(s.temp, s.to);
-        if (err == 0) {
-            done.append({s.from, s.to});
+    errors->append(problem);
+    // Takes back the last step first. An entry isn't there if a later step of its own couldn't be taken
+    // back, or if another file has taken its place.
+    for (auto step = steps.crbegin(); step != steps.crend(); ++step) {
+        Place &place = places[step->move];
+        if (place.path == step->to && fileStamp(step->to) == place.stamp && renameNoReplace(step->to, step->from) == 0)
+            place.movedTo(step->from);
+    }
+    for (int m = 0; m < count; ++m) {
+        const auto &[from, to] = renames[moves[m]];
+        const QString &now = places[m].path;
+        if (now == plan.from[moves[m]])
             continue;
-        }
-        errors->append(QStringLiteral("%1 → %2: %3").arg(baseName(s.from), baseName(s.to), QString::fromLocal8Bit(strerror(err))));
-        if (renameNoReplace(s.temp, s.from) != 0)
-            errors->append(QStringLiteral("%1 was left as %2").arg(baseName(s.from), baseName(s.temp)));
+        const QString where = now == plan.to[moves[m]] ? to : joinPath(parentOf(from), baseName(now));
+        errors->append(QStringLiteral("recovery needed: %1 is now at %2").arg(from, where));
+        done.append({from, where});
     }
     return done;
 }

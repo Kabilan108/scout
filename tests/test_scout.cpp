@@ -23,6 +23,7 @@
 #include <QDBusArgument>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFontDatabase>
@@ -82,6 +83,8 @@ Gate copyGate, unlinkGate;
 std::function<int()> syncHook; // returns an errno
 std::atomic_bool breakReaddir = false; // reading any folder named "broken" fails after one entry
 std::function<void(const char *to)> renameHook; // runs just before each renameat2(), as another program could
+// A nonzero errno makes that renameat2() fail. Set only while no task runs.
+std::function<int(const QString &from, const QString &to)> renameFault;
 
 } // namespace
 
@@ -99,6 +102,12 @@ extern "C" int unlinkat(int dir, const char *path, int flags) noexcept {
 extern "C" int renameat2(int fromDir, const char *from, int toDir, const char *to, unsigned int flags) noexcept {
     if (renameHook)
         renameHook(to);
+    if (renameFault) {
+        if (const int err = renameFault(QFile::decodeName(from), QFile::decodeName(to))) {
+            errno = err;
+            return -1;
+        }
+    }
     return int(syscall(SYS_renameat2, fromDir, from, toDir, to, flags));
 }
 
@@ -244,6 +253,16 @@ private:
         writeFile(base + QStringLiteral("/notes.md"), "# Notes\n\nsome text\n");
         writeFile(base + QStringLiteral("/.hidden"));
         return base;
+    }
+
+    // Every entry below `root`, hidden ones too, without following symlinks.
+    static QStringList treeNames(const QString &root) {
+        QStringList names;
+        QDirIterator it(root, QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            names << it.next().mid(root.size() + 1);
+        names.sort();
+        return names;
     }
 
     static void keys(MainWindow &w, const QString &text) {
@@ -2250,6 +2269,278 @@ private slots:
         // Nothing is left behind under a staging name.
         for (const QString &name : QDir(base).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot))
             QVERIFY2(!name.contains(QStringLiteral("scout-rename")), qPrintable(name));
+    }
+
+    void renameAllRefusesPathsThroughRenamedEntries() {
+        const QString base = makeTree();
+        const auto at = [&](const char *name) { return base + u'/' + QString::fromUtf8(name); };
+        const auto pair = [&](const char *from, const char *to) { return QPair<QString, QString>(at(from), at(to)); };
+        writeFile(at("src/file"), "F");
+        writeFile(at("a"), "A");
+        writeFile(at("b"), "B");
+        // What renameAll said, once it is clear that it changed nothing.
+        const auto refusal = [&](const QList<QPair<QString, QString>> &renames) {
+            const QStringList before = treeNames(base);
+            QStringList errors;
+            const auto done = renameAll(renames, &errors);
+            const QStringList after = treeNames(base);
+            if (!done.isEmpty() || after != before)
+                return QStringLiteral("changed things: %1 done, errors %2, now %3").arg(done.size()).arg(errors.join(u';'), after.join(u' '));
+            return errors.join(u';');
+        };
+        const auto inside = [](const char *name, const char *folder) {
+            return QStringLiteral("%1 is inside %2, which is being renamed too").arg(QLatin1String(name), QLatin1String(folder));
+        };
+        // src/file was staged as a hidden name in src, and then src was renamed: the file ended up hidden in moved/.
+        QCOMPARE(refusal({pair("src/file", "src/new"), pair("src", "moved")}), inside("file", "src"));
+        QCOMPARE(refusal({pair("src", "moved"), pair("src/file", "src/new")}), inside("file", "src"));
+        // A new name inside a folder that is renamed too.
+        QCOMPARE(refusal({pair("alpha", "omega"), pair("a", "alpha/a")}), inside("a", "alpha"));
+        // The same through a symlink to that folder, or to one inside it.
+        const auto link = [&](const QString &target, const char *name) {
+            return symlink(QFile::encodeName(target).constData(), QFile::encodeName(at(name)).constData()) == 0;
+        };
+        QVERIFY(link(at("alpha"), "alias"));
+        QVERIFY(link(at("alpha/inner"), "inner"));
+        QCOMPARE(refusal({pair("alias/one.md", "alias/1.md"), pair("alpha", "omega")}), inside("one.md", "alpha"));
+        QCOMPARE(refusal({pair("inner/deep.txt", "inner/d"), pair("alpha", "omega")}), inside("deep.txt", "alpha"));
+        // Through a symlink that is renamed too: marks and undo would follow the path to another file afterwards.
+        QVERIFY(QDir().mkdir(at("omega")));
+        QVERIFY(link(at("omega"), "other"));
+        QVERIFY(link(QStringLiteral("./alias"), "far"));
+        QCOMPARE(refusal({pair("alias", "old"), pair("other", "alias"), pair("alias/one.md", "alias/1.md")}), inside("one.md", "alias"));
+        QCOMPARE(refusal({pair("far/one.md", "far/1.md"), pair("alias", "old")}), inside("one.md", "alias"));
+        QCOMPARE(refusal({pair("alpha/one.md", "far/1.md"), pair("alias", "old")}), inside("one.md", "alias"));
+        // A file has one new name, however it is reached.
+        QCOMPARE(refusal({pair("a", "x"), pair("a", "y"), pair("b", "a")}), QStringLiteral("a is listed twice"));
+        QCOMPARE(refusal({pair("alpha/one.md", "x"), pair("alias/one.md", "y")}), QStringLiteral("one.md is listed twice"));
+        QVERIFY(::link(QFile::encodeName(at("alpha/one.md")).constData(), QFile::encodeName(at("hard.md")).constData()) == 0);
+        QCOMPARE(refusal({pair("alpha/one.md", "alpha/1.md"), pair("hard.md", "h.md")}), QStringLiteral("hard.md is the same file as one.md"));
+        QVERIFY(QFile::remove(at("hard.md")));
+        // Names that can't be one.
+        QCOMPARE(refusal({pair("a", "..")}), QStringLiteral(".. is not a usable name"));
+        QCOMPARE(refusal({{at("a"), at("n") + QChar(0) + u'c'}}), QStringLiteral("n?c is not a usable name"));
+
+        // Renaming the symlink itself moves nothing else.
+        QStringList errors;
+        const QList<QPair<QString, QString>> swap = {pair("alpha/one.md", "alpha/inner"), pair("alias/inner", "alias/one.md")};
+        QCOMPARE(renameAll(swap, &errors), swap);
+        const QList<QPair<QString, QString>> back = {pair("alias/one.md", "alias/inner"), pair("alpha/inner", "alpha/one.md")};
+        QCOMPARE(renameAll(back, &errors), back);
+        const QList<QPair<QString, QString>> beside = {pair("far/one.md", "far/1.md"), pair("other", "old")};
+        QCOMPARE(renameAll(beside, &errors), beside);
+        QCOMPARE(readAll(at("alpha/1.md")), QStringLiteral("# One\n"));
+        QVERIFY(QFileInfo(at("old")).isSymLink());
+        // Another way to say the same name, and a folder that keeps its name.
+        QCOMPARE(renameAll({pair("alpha/1.md", "alias/1.md")}, &errors), (QList<QPair<QString, QString>>{}));
+        const QList<QPair<QString, QString>> kept = {pair("alpha", "alpha"), pair("alpha/1.md", "alpha/one.md")};
+        QCOMPARE(renameAll(kept, &errors), kept.mid(1));
+        QCOMPARE(errors, QStringList{});
+        QVERIFY2(!treeNames(base).join(u' ').contains(QStringLiteral("scout-rename")), qPrintable(treeNames(base).join(u' ')));
+    }
+
+    void renameAllHidesOneNameAtATimeAtMost() {
+        const QString base = makeTree();
+        const QString folder = base + QStringLiteral("/beta");
+        const auto path = [&](int i) { return folder + QStringLiteral("/%1").arg(i, 2, 10, QLatin1Char('0')); };
+        for (int i = 0; i < 30; ++i)
+            writeFile(path(i), QByteArray::number(i));
+        int hidden = 0, most = 0;
+        renameFault = [&](const QString &from, const QString &to) {
+            hidden += int(to.contains(QStringLiteral(".scout-rename-"))) - int(from.contains(QStringLiteral(".scout-rename-")));
+            most = std::max(most, hidden);
+            return 0;
+        };
+        const auto unhook = qScopeGuard([] { renameFault = nullptr; });
+        // The most names hidden at once, or -1 if something went wrong.
+        const auto run = [&](const QList<QPair<QString, QString>> &renames) {
+            hidden = most = 0;
+            QStringList errors;
+            const auto done = renameAll(renames, &errors);
+            return errors.isEmpty() && done == renames ? most : -1;
+        };
+        // Everything moves up by one: a free name is always found at the end.
+        QList<QPair<QString, QString>> up, round, pairs;
+        for (int i = 0; i < 30; ++i)
+            up.append({path(i), path(i + 1)});
+        QCOMPARE(run(up), 0);
+        QCOMPARE(readAll(path(1)), QStringLiteral("0"));
+        QCOMPARE(readAll(path(30)), QStringLiteral("29"));
+        // One long circle, and many short ones.
+        for (int i = 1; i <= 30; ++i) {
+            round.append({path(i), path(i % 30 + 1)});
+            pairs.append({path(i), path(((i - 1) ^ 1) + 1)});
+        }
+        QCOMPARE(run(round), 1);
+        QCOMPARE(readAll(path(1)), QStringLiteral("29"));
+        QCOMPARE(readAll(path(2)), QStringLiteral("0"));
+        QCOMPARE(run(pairs), 1);
+        QCOMPARE(readAll(path(1)), QStringLiteral("0"));
+        QCOMPARE(readAll(path(2)), QStringLiteral("29"));
+        QCOMPARE(QDir(folder).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).size(), 30);
+
+        // A swap and a circle of three.
+        const QString a = base + QStringLiteral("/a"), b = base + QStringLiteral("/b"), c = base + QStringLiteral("/c");
+        writeFile(a, "A");
+        writeFile(b, "B");
+        writeFile(c, "C");
+        QCOMPARE(run({{a, b}, {b, a}}), 1);
+        QCOMPARE(readAll(a) + readAll(b), QStringLiteral("BA"));
+        QCOMPARE(run({{a, b}, {b, c}, {c, a}}), 1);
+        QCOMPARE(readAll(a) + readAll(b) + readAll(c), QStringLiteral("CBA"));
+
+        // The longest names fit a hidden name too, without half a character.
+        const char32_t smiley = 0x1F600;
+        const QString longest[] = {QString(255, u'x'), QString(127, QChar(0xfc)),
+                                   u'a' + QString::fromUcs4(&smiley, 1).repeated(63)};
+        for (const QString &name : longest)
+            writeFile(folder + u'/' + name, name.toUtf8());
+        const QString x = folder + u'/' + longest[0], u = folder + u'/' + longest[1], s = folder + u'/' + longest[2];
+        QCOMPARE(run({{x, u}, {u, s}, {s, x}}), 1);
+        QCOMPARE(readAll(u), longest[0]);
+        QCOMPARE(readAll(x), longest[2]);
+        QVERIFY(!treeNames(base).join(u' ').contains(QStringLiteral("scout-rename")));
+    }
+
+    void failedRenamesArePutBack() {
+        const QString base = makeTree();
+        const QString folder = base + QStringLiteral("/beta");
+        const auto at = [&](const char *name) { return folder + u'/' + QLatin1String(name); };
+        const auto pair = [&](const char *from, const char *to) { return QPair<QString, QString>(at(from), at(to)); };
+        const char *names[] = {"one", "two", "three", "four"};
+        for (const char *name : names)
+            writeFile(at(name), name);
+        const QStringList before = treeNames(base);
+        const auto intact = [&] {
+            for (const char *name : names)
+                if (readAll(at(name)) != QLatin1String(name))
+                    return false;
+            return treeNames(base) == before;
+        };
+        const auto unhook = qScopeGuard([] { renameFault = nullptr; });
+
+        // By the time the last one fails, two has given its name to one.
+        renameFault = [](const QString &, const QString &to) { return to.endsWith(QLatin1String("/fail")) ? EACCES : 0; };
+        QStringList errors;
+        auto done = renameAll({pair("one", "two"), pair("two", "five"), pair("three", "six"), pair("four", "fail")}, &errors);
+        QCOMPARE(done.size(), 0);
+        QCOMPARE(errors, QStringList{QStringLiteral("four → fail: Permission denied")});
+        QVERIFY2(intact(), qPrintable(treeNames(base).join(u' ')));
+
+        // A circle needs a hidden name, and that can't be had.
+        renameFault = [](const QString &, const QString &to) { return to.contains(QLatin1String(".scout-rename-")) ? EACCES : 0; };
+        errors.clear();
+        done = renameAll({pair("one", "two"), pair("two", "one"), pair("three", "3")}, &errors);
+        QCOMPARE(done.size(), 0);
+        QCOMPARE(errors, QStringList{QStringLiteral("one: Permission denied")});
+        QVERIFY2(intact(), qPrintable(treeNames(base).join(u' ')));
+
+        // Another program replaces one while two is being renamed. Their file is left alone.
+        renameFault = [&](const QString &, const QString &to) {
+            if (to == at("five")) {
+                writeFile(at("theirs"), "theirs");
+                syscall(SYS_renameat2, AT_FDCWD, QFile::encodeName(at("one")).constData(), AT_FDCWD, QFile::encodeName(at("one-kept")).constData(), 0);
+                syscall(SYS_renameat2, AT_FDCWD, QFile::encodeName(at("theirs")).constData(), AT_FDCWD, QFile::encodeName(at("one")).constData(), 0);
+            }
+            return 0;
+        };
+        errors.clear();
+        done = renameAll({pair("one", "two"), pair("two", "five")}, &errors);
+        QCOMPARE(done.size(), 0);
+        QCOMPARE(errors, QStringList{QStringLiteral("one has changed since")});
+        QCOMPARE(readAll(at("one")), QStringLiteral("theirs"));
+        QCOMPARE(readAll(at("one-kept")), QStringLiteral("one"));
+        QCOMPARE(readAll(at("two")), QStringLiteral("two"));
+        QVERIFY(!QFileInfo::exists(at("five")));
+    }
+
+    void renamesThatCannotBePutBackAreFollowed() {
+        const QString base = makeTree();
+        const QString a = base + QStringLiteral("/a"), b = base + QStringLiteral("/b");
+        writeFile(a, "A");
+        writeFile(b, "B");
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        w.marks()->add({a, b});
+        // Every rename from a hidden name fails: the swap gets halfway, and a can't come back.
+        renameFault = [](const QString &from, const QString &) { return from.contains(QLatin1String(".scout-rename-")) ? EACCES : 0; };
+        auto unhook = qScopeGuard([] { renameFault = nullptr; });
+        QVERIFY(!w.applyRenames({{a, b}, {b, a}}));
+        renameFault = nullptr;
+        const QStringList hidden = QDir(base).entryList({QStringLiteral(".a.scout-rename-*")}, QDir::AllEntries | QDir::Hidden | QDir::System);
+        QCOMPARE(hidden.size(), 1);
+        const QString stranded = base + u'/' + hidden.first();
+        QCOMPARE(readAll(stranded), QStringLiteral("A"));
+        QCOMPARE(readAll(b), QStringLiteral("B"));
+        QVERIFY(!QFileInfo::exists(a));
+        // The error says where it is, and the marks and undo follow it there.
+        QVERIFY(w.failureCard()->isVisible());
+        const QString where = QStringLiteral("recovery needed: %1 is now at %2").arg(a, stranded);
+        QVERIFY2(w.failureCard()->lines().join(u'\n').contains(where), qPrintable(w.failureCard()->lines().join(u'\n')));
+        QVERIFY(w.marks()->contains(stranded));
+        QVERIFY(w.marks()->contains(b));
+        QVERIFY(!w.marks()->contains(a));
+        QCOMPARE(w.undoDepth(), 1);
+        w.runCommandLine(QStringLiteral("undo"));
+        QCOMPARE(readAll(a), QStringLiteral("A"));
+        QCOMPARE(readAll(b), QStringLiteral("B"));
+        QVERIFY(w.marks()->contains(a));
+        QVERIFY2(!treeNames(base).join(u' ').contains(QStringLiteral("scout-rename")), qPrintable(treeNames(base).join(u' ')));
+    }
+
+    void bulkRenameRefusesUnsafeEdits() {
+        const QString base = makeTree();
+        writeFile(base + QStringLiteral("/src/file"), "F");
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        const QStringList before = treeNames(base);
+        // Marks in two folders: src, and a file inside it.
+        w.marks()->add({base + QStringLiteral("/src"), base + QStringLiteral("/src/file")});
+        w.bulkRenameWith([&](const QStringList &lines) {
+            QStringList out;
+            for (const QString &l : lines)
+                out << (l == QLatin1String("src") ? QStringLiteral("moved") : l == base + QStringLiteral("/src/file") ? base + QStringLiteral("/src/new") : l);
+            return out;
+        });
+        const bool asked = w.prompt()->isOpen();
+        if (asked)
+            keys(w, QStringLiteral("y"));
+        QCOMPARE(treeNames(base), before);
+        QVERIFY(!asked);
+        QVERIFY2(w.statusBar()->message().contains(QStringLiteral("file is inside src")), qPrintable(w.statusBar()->message()));
+
+        // A NUL would cut the name short.
+        w.marks()->clear();
+        w.bulkRenameWith([](const QStringList &lines) {
+            QStringList out = lines;
+            for (QString &l : out)
+                if (l == QLatin1String("notes.md"))
+                    l = QStringLiteral("n") + QChar(0) + QStringLiteral("c");
+            return out;
+        });
+        QVERIFY(!w.prompt()->isOpen());
+        QVERIFY2(w.statusBar()->message().contains(QStringLiteral("is not a usable name; nothing renamed")), qPrintable(w.statusBar()->message()));
+        QCOMPARE(treeNames(base), before);
+
+        // A file that another program replaces after the confirmation is left alone.
+        w.bulkRenameWith([](const QStringList &lines) {
+            QStringList out = lines;
+            for (QString &l : out)
+                if (l == QLatin1String("notes.md"))
+                    l = QStringLiteral("notes2.md");
+            return out;
+        });
+        QVERIFY(w.prompt()->isOpen());
+        writeFile(base + QStringLiteral("/theirs"), "theirs");
+        QVERIFY(::rename(QFile::encodeName(base + QStringLiteral("/theirs")).constData(), QFile::encodeName(base + QStringLiteral("/notes.md")).constData()) == 0);
+        keys(w, QStringLiteral("y"));
+        QTRY_VERIFY(!w.prompt()->isOpen());
+        QVERIFY(!QFileInfo::exists(base + QStringLiteral("/notes2.md")));
+        QCOMPARE(readAll(base + QStringLiteral("/notes.md")), QStringLiteral("theirs"));
+        QVERIFY2(w.statusBar()->message().contains(QStringLiteral("notes.md has changed since")), qPrintable(w.statusBar()->message()));
+        QCOMPARE(w.undoDepth(), 0);
     }
 
     void bulkRenameThroughEditor() {
