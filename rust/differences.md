@@ -146,5 +146,7 @@ Tony decides on the first section before the switch. The others are for referenc
 - On overlayfs, a folder moved to another disk can stay behind empty, with an error: it gets a new creation time when what is in
   it goes.
 - Undo can't tell a file from one that replaced it within the same few milliseconds.
+- A new file can get the number of one that a running task has just deleted. Until that task ends, it can't be renamed: "a task is
+  using it".
 - Names longer than 245 bytes can't be trashed.
 - Programs started from scout get no activation token, so the compositor may not give them the focus.
