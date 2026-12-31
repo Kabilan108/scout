@@ -618,6 +618,54 @@ void Task::noteWaiting() {
 
 namespace {
 
+using Identity = QPair<quint64, quint64>; // device and inode
+
+// Where a folder path leads, followed one entry at a time as the kernel does.
+struct Walk {
+    QString real; // with symlinks resolved, as far as the folder exists
+    QList<QPair<QString, Identity>> passed; // every entry on the way, symlinks included
+};
+
+Walk walkFolder(const QString &folder) {
+    QStringList left = folder.split(u'/', Qt::SkipEmptyParts);
+    Walk walk;
+    QString here = QStringLiteral("/");
+    int links = 0;
+    while (!left.isEmpty()) {
+        const QString part = left.takeFirst();
+        if (part == QLatin1String("."))
+            continue;
+        if (part == QLatin1String("..")) {
+            here = parentOf(here);
+            continue;
+        }
+        const QString entry = joinPath(here, part);
+        const QByteArray encoded = QFile::encodeName(entry);
+        struct stat st {};
+        const bool exists = lstat(encoded.constData(), &st) == 0;
+        if (exists)
+            walk.passed.append({entry, {quint64(st.st_dev), quint64(st.st_ino)}});
+        if (exists && S_ISLNK(st.st_mode) && ++links <= 40) {
+            char target[PATH_MAX];
+            const ssize_t n = readlink(encoded.constData(), target, sizeof target);
+            if (n > 0 && n < ssize_t(sizeof target)) {
+                const QString to = QFile::decodeName(QByteArray(target, n));
+                if (to.startsWith(u'/'))
+                    here = QStringLiteral("/");
+                left = to.split(u'/', Qt::SkipEmptyParts) + left;
+                continue;
+            }
+        }
+        if (!exists || !S_ISDIR(st.st_mode)) {
+            walk.real = (QStringList{entry} + left).join(u'/');
+            return walk;
+        }
+        here = entry;
+    }
+    walk.real = here;
+    return walk;
+}
+
 // The entries a task works on: what it takes, and the names it is going to use.
 class Claims {
 public:
@@ -674,12 +722,16 @@ private:
 
     void add(const QString &path) {
         const QString clean = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
-        const QString folder = parentOf(clean), real = m_lookUp ? realFolder(folder) : folder;
-        for (const QString &dir : real == folder ? QStringList{folder} : QStringList{folder, real}) {
+        const QString folder = parentOf(clean);
+        const Walk walk = m_lookUp ? walkTo(folder) : Walk{folder, {}};
+        for (const QString &dir : walk.real == folder ? QStringList{folder} : QStringList{folder, walk.real}) {
             insert(&m_entries, joinPath(dir, baseName(clean)));
             for (QString above = dir; !m_above.contains(above); above = parentOf(above))
                 insert(&m_above, above);
         }
+        // Renaming a link or folder on the way would send the rest of the task elsewhere.
+        for (const auto &[entry, file] : walk.passed)
+            m_above << entry << fileKey(file);
         // An unfinished copy belongs to the task that is making it, which claims the final name.
         static const QRegularExpression partial(QStringLiteral("/\\.([^/]+)\\.scout-partial-[0-9a-f]{8}(?=/|$)"));
         QString finished = clean;
@@ -693,25 +745,23 @@ private:
         keys->insert(path);
         struct stat st {};
         if (m_lookUp && lstat(QFile::encodeName(path).constData(), &st) == 0)
-            keys->insert(QStringLiteral("%1:%2").arg(st.st_dev).arg(st.st_ino));
+            keys->insert(fileKey({quint64(st.st_dev), quint64(st.st_ino)}));
     }
 
-    // With symlinks resolved as far as the folder exists.
-    QString realFolder(const QString &folder) {
-        const auto known = m_real.constFind(folder);
-        if (known != m_real.constEnd())
-            return *known;
-        QString real = QFileInfo(folder).canonicalFilePath();
-        if (real.isEmpty())
-            real = folder == QLatin1String("/") ? folder : joinPath(realFolder(parentOf(folder)), baseName(folder));
-        m_real.insert(folder, real);
-        return real;
+    static QString fileKey(const Identity &file) { return QStringLiteral("%1:%2").arg(file.first).arg(file.second); }
+
+    // Looked up once for all the entries in `folder`.
+    Walk walkTo(const QString &folder) {
+        auto known = m_walks.constFind(folder);
+        if (known == m_walks.constEnd())
+            known = m_walks.insert(folder, walkFolder(folder));
+        return *known;
     }
 
     bool m_lookUp = true;
     QSet<QString> m_entries;
-    QSet<QString> m_above; // the folders the entries are in, up to the root
-    QHash<QString, QString> m_real;
+    QSet<QString> m_above; // the folders the entries are in, up to the root, and every entry on the way there
+    QHash<QString, Walk> m_walks;
 };
 
 // Tasks start in the order they were given, except that unrelated ones may
@@ -1742,54 +1792,6 @@ QString trashOriginalPath(const QString &trashedPath) {
 
 namespace {
 
-using Identity = QPair<quint64, quint64>; // device and inode
-
-// Where a folder path leads, followed one entry at a time as the kernel does.
-struct Walk {
-    QString real; // with symlinks resolved, as far as the folder exists
-    QList<Identity> passed; // every entry on the way, symlinks included
-};
-
-Walk walkFolder(const QString &folder) {
-    QStringList left = folder.split(u'/', Qt::SkipEmptyParts);
-    Walk walk;
-    QString here = QStringLiteral("/");
-    int links = 0;
-    while (!left.isEmpty()) {
-        const QString part = left.takeFirst();
-        if (part == QLatin1String("."))
-            continue;
-        if (part == QLatin1String("..")) {
-            here = parentOf(here);
-            continue;
-        }
-        const QString entry = joinPath(here, part);
-        const QByteArray encoded = QFile::encodeName(entry);
-        struct stat st {};
-        const bool exists = lstat(encoded.constData(), &st) == 0;
-        if (exists)
-            walk.passed.append({quint64(st.st_dev), quint64(st.st_ino)});
-        if (exists && S_ISLNK(st.st_mode) && ++links <= 40) {
-            char target[PATH_MAX];
-            const ssize_t n = readlink(encoded.constData(), target, sizeof target);
-            if (n > 0 && n < ssize_t(sizeof target)) {
-                const QString to = QFile::decodeName(QByteArray(target, n));
-                if (to.startsWith(u'/'))
-                    here = QStringLiteral("/");
-                left = to.split(u'/', Qt::SkipEmptyParts) + left;
-                continue;
-            }
-        }
-        if (!exists || !S_ISDIR(st.st_mode)) {
-            walk.real = (QStringList{entry} + left).join(u'/');
-            return walk;
-        }
-        here = entry;
-    }
-    walk.real = here;
-    return walk;
-}
-
 // Why `path` can't be renamed or be a new name; empty if it can.
 QString pathProblem(const QString &path) {
     const QString name = baseName(path);
@@ -1856,7 +1858,7 @@ QString planRenames(const QList<QPair<QString, QString>> &renames, RenamePlan *p
         // Paths through an entry stop leading there once it is renamed, and marks and undo would follow them.
         if (plan->from[i] != plan->to[i]) {
             for (const Walk *walk : {&fromWalks[i], &toWalks[i]}) {
-                for (const Identity &entry : walk->passed) {
+                for (const auto &[path, entry] : walk->passed) {
                     if (const auto renamed = moving.constFind(entry); renamed != moving.cend())
                         return QStringLiteral("%1 is inside %2, which is being renamed too").arg(baseName(from), baseName(*renamed));
                 }
