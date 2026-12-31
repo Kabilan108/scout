@@ -144,17 +144,17 @@ impl Scout {
         if self.folder(slot).path != path || number < self.folder(slot).listed {
             return false;
         }
-        self.settle(tx);
+        let moved = self.settle(tx);
         self.folder(slot).listed = number;
         if self.folder(slot).loaded && self.waits_for_drag(path) {
-            return false;
+            return moved;
         }
         let options = self.options;
         let changed = self.folder(slot).fill(listed, options);
         // A name may be waiting to be selected even in a folder that stayed the same.
         let selects = matches!(slot, Slot::Current) && self.wanted.is_some();
         if !changed && !selects {
-            return false;
+            return moved;
         }
         self.place_cursor(slot, tx);
         if matches!(slot, Slot::Current) {
@@ -224,19 +224,29 @@ impl Scout {
         self.cursor_moved(tx);
     }
 
-    /// Recorded now, applied by [`Scout::settle`].
+    /// Recorded now, applied by [`Scout::settle`]. Every move stops at the edges by itself, or one back from there would
+    /// be lost when both come in one frame.
     pub(crate) fn move_cursor(&mut self, rows: i64, tx: &mut Tx) {
-        self.pending_moves += rows;
+        let here = self.current.cursor as i64;
+        let last = self.current.len().saturating_sub(1) as i64;
+        let to = (here + self.pending_moves.unwrap_or(0) + rows).clamp(0, last);
+        self.pending_moves = Some(to - here);
         tx.request_poll();
     }
 
-    /// Applies recorded moves. Every handler that reads or changes the cursor calls this first.
+    /// Applies recorded moves. Every handler that reads or changes the cursor calls this first. True if that changed
+    /// the window: a move that stays on its row does so only when it scrolls back to it.
     pub fn settle(&mut self, tx: &mut Tx) -> bool {
-        let rows = std::mem::take(&mut self.pending_moves);
-        if rows != 0 {
-            self.set_cursor(self.current.cursor as i64 + rows, tx);
-        }
-        rows != 0
+        let Some(rows) = self.pending_moves.take() else { return false };
+        let before = self.place();
+        self.set_cursor(self.current.cursor as i64 + rows, tx);
+        self.place() != before
+    }
+
+    /// Everything that [`Scout::set_cursor`] can change on screen.
+    pub(crate) fn place(&self) -> impl PartialEq + use<> {
+        let matches = self.prompt.as_ref().and_then(|prompt| prompt.info.clone());
+        (self.current.cursor, self.current.viewport.offset.get(), matches)
     }
 
     fn cursor_moved(&mut self, tx: &mut Tx) {
@@ -355,11 +365,28 @@ impl Scout {
 
 #[cfg(test)]
 mod tests {
-    use rune::Env;
+    use rune::{Env, Runtime};
     use scout_core::entry::FileEntry;
 
     use super::*;
     use crate::window::{Places, SIZE, app};
+
+    fn window(root: &Path) -> Runtime<Scout> {
+        let places = Places {
+            home: root.into(),
+            here: root.into(),
+            downloads: root.into(),
+            config: None,
+            state: root.join("state/state.json"),
+            trash: root.join("trash"),
+            stylix: root.join("stylix/palette.json"),
+            temp: root.into(),
+            terminal: None,
+        };
+        let mut window = app(places, Some(root)).headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
+        window.frame(0.016);
+        window
+    }
 
     #[test]
     fn a_listing_started_earlier_changes_nothing() {
@@ -369,19 +396,7 @@ mod tests {
         let old = FileEntry::stat(&at("old")).unwrap();
         std::fs::rename(at("old"), at("new")).unwrap();
         let new = FileEntry::stat(&at("new")).unwrap();
-        let places = Places {
-            home: root.path().into(),
-            here: root.path().into(),
-            downloads: root.path().into(),
-            config: None,
-            state: at("state/state.json"),
-            trash: at("trash"),
-            stylix: at("stylix/palette.json"),
-            temp: root.path().into(),
-            terminal: None,
-        };
-        let mut window = app(places, Some(root.path())).headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
-        window.frame(0.016);
+        let mut window = window(root.path());
         window.update(|s, tx| {
             let folder = s.current.path.clone();
             let late = s.listings + 1;
@@ -389,6 +404,61 @@ mod tests {
             assert!(s.take_listing(late + 1, Slot::Current, &folder, Ok(vec![new]), tx));
             assert!(!s.take_listing(late, Slot::Current, &folder, Ok(vec![old]), tx));
             assert_eq!(s.current.name_at_cursor().unwrap(), "new");
+        });
+    }
+
+    /// The cursor on the first of three files, in a window with nothing on its way.
+    fn three_files(root: &Path) -> (Runtime<Scout>, Vec<FileEntry>) {
+        let names = ["a", "b", "c"].map(|name| root.join(name));
+        names.iter().for_each(|path| std::fs::write(path, "").unwrap());
+        let files: Vec<FileEntry> = names.iter().map(|path| FileEntry::stat(path).unwrap()).collect();
+        let mut window = window(root);
+        let listed = files.clone();
+        window.update(move |s, tx| {
+            let folder = s.current.path.clone();
+            s.listings += 100;
+            assert!(s.take_listing(s.listings, Slot::Current, &folder, Ok(listed), tx));
+        });
+        window.frame(0.016);
+        (window, files)
+    }
+
+    #[test]
+    fn a_listing_with_no_news_still_shows_the_move_it_applied() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut window, files) = three_files(root.path());
+        for (rows, moves) in [(1, true), (1, true), (1, false), (0, false)] {
+            let files = files.clone();
+            let changed = window.update_if(move |s, tx| {
+                let folder = s.current.path.clone();
+                if rows != 0 {
+                    s.move_cursor(rows, tx);
+                }
+                s.listings += 1;
+                s.take_listing(s.listings, Slot::Current, &folder, Ok(files), tx)
+            });
+            assert_eq!(changed, moves, "on row {}", window.state.current.cursor);
+        }
+        assert_eq!(window.state.current.name_at_cursor().unwrap(), "c");
+    }
+
+    #[test]
+    fn a_move_that_stays_on_its_row_still_counts_live_matches() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut window, _) = three_files(root.path());
+        window.update(|s, tx| {
+            s.run_line("search", None, tx);
+            s.set_prompt_text("[ab]", tx);
+            assert_eq!(s.prompt.as_ref().unwrap().info.as_ref().unwrap().text, "1 of 2");
+            s.move_cursor(-1, tx);
+            assert!(!s.settle(tx), "the count is the same");
+            s.set_prompt_info(None);
+            s.move_cursor(-1, tx);
+            assert!(s.settle(tx), "the count shows again");
+            assert_eq!(s.prompt.as_ref().unwrap().info.as_ref().unwrap().text, "1 of 2");
+            s.move_cursor(1, tx);
+            assert!(s.settle(tx));
+            assert_eq!(s.prompt.as_ref().unwrap().info.as_ref().unwrap().text, "2 of 2");
         });
     }
 }

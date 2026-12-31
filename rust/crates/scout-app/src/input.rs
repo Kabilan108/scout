@@ -2,6 +2,7 @@
 
 use rune::{Key as RuneKey, KeyEvent, Tx, WakeKey};
 use scout_core::clipboard::ClipboardFiles;
+use scout_core::commands::{CommandId as Id, find};
 use scout_core::keymap::{self, Key, KeyPress, KeyResult};
 
 use crate::search::Search;
@@ -54,6 +55,12 @@ pub fn token(event: &KeyEvent) -> Option<String> {
         key => key,
     };
     keymap::token_for(&KeyPress { key, shift: mods.shift, ctrl: mods.ctrl, alt: mods.alt })
+}
+
+/// Whether this command line does nothing but set the cursor.
+fn only_moves(line: &str) -> bool {
+    let id = find(line).map(|command| command.id);
+    matches!(id, Some(Id::Top | Id::Bottom | Id::HalfPageDown | Id::HalfPageUp | Id::PageDown | Id::PageUp))
 }
 
 impl Scout {
@@ -208,8 +215,12 @@ impl Scout {
                         self.keep_view(tx);
                     }
                 } else {
+                    let before = self.place();
                     self.settle(tx);
                     self.run_line(&command, count, tx);
+                    if !waited && only_moves(&command) && self.place() == before {
+                        self.keep_view(tx);
+                    }
                 }
                 self.trigger.clear();
             }
