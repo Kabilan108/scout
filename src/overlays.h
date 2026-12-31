@@ -183,9 +183,15 @@ class FailureCard : public Card {
     Q_OBJECT
 public:
     using Card::Card;
-    // `output` is whatever the program printed; its last lines are shown.
-    void setContent(const QString &title, const QString &meta, const QString &output);
+    // The end of a program's output says what went wrong; a list is read from its start.
+    enum class Keep { Last, First };
+    // `output` is whatever the program printed, or a list. Its last lines are
+    // shown, or with Keep::First its first. While some of it doesn't show,
+    // `metaIfCut`, if given, replaces `meta`.
+    void setContent(const QString &title, const QString &meta, const QString &output, Keep keep = Keep::Last,
+                    const QString &metaIfCut = {});
     QString title() const { return m_title; }
+    QString meta() const;
     QStringList lines() const { return m_lines; }
     QSize preferredSize(int maxWidth, int maxHeight) const;
 
@@ -198,10 +204,15 @@ protected:
 
 private:
     QStringList wrapped(int width) const;
+    QStringList rows() const;
+    int room() const;
 
     QString m_title;
     QString m_meta;
+    QString m_metaIfCut;
     QStringList m_lines;
+    Keep m_keep = Keep::Last;
+    bool m_cut = false; // lines were left out or shortened
 };
 
 // The cheat sheet: groups of bindings, each in its own box.

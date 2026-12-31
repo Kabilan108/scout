@@ -940,13 +940,17 @@ void PropertiesShelf::paintEvent(QPaintEvent *) {
     }
 }
 
-void FailureCard::setContent(const QString &title, const QString &meta, const QString &output) {
+void FailureCard::setContent(const QString &title, const QString &meta, const QString &output, Keep keep,
+                             const QString &metaIfCut) {
     static const QRegularExpression escapes(QStringLiteral("\x1b(\\[[0-9;?]*[ -/]*[@-~]|\\][^\x07\x1b\r\n]*(\x07|\x1b\\\\)?)"));
     static const QRegularExpression breaks(QStringLiteral("[\r\n]+"));
     static const QRegularExpression controls(QStringLiteral("[\\x00-\\x1f\\x7f]"));
     constexpr int kLines = 6, kLineLength = 400;
     m_title = title;
     m_meta = meta;
+    m_metaIfCut = metaIfCut;
+    m_keep = keep;
+    m_cut = false;
     m_lines.clear();
     for (QString line : QString(output).remove(escapes).split(breaks)) {
         line = line.replace(controls, QStringLiteral(" ")).trimmed();
@@ -955,11 +959,13 @@ void FailureCard::setContent(const QString &title, const QString &meta, const QS
             if (line.front().isLowSurrogate())
                 line.removeFirst();
             line.prepend(u'…');
+            m_cut = true;
         }
         if (!line.isEmpty())
             m_lines << line;
     }
-    m_lines = m_lines.mid(std::max<qsizetype>(0, m_lines.size() - kLines));
+    m_cut = m_cut || m_lines.size() > kLines;
+    m_lines = keep == Keep::First ? m_lines.mid(0, kLines) : m_lines.mid(std::max<qsizetype>(0, m_lines.size() - kLines));
     if (m_lines.isEmpty())
         m_lines << QStringLiteral("It printed no error message.");
     update();
@@ -982,6 +988,17 @@ QStringList FailureCard::wrapped(int width) const {
     return out;
 }
 
+QStringList FailureCard::rows() const { return wrapped(bodyRect().width() - 2 * card::padding()); }
+
+int FailureCard::room() const {
+    const QRect body = bodyRect();
+    return std::max(0, (body.height() - card::headerHeight() - card::footerHeight()) / lineHeight());
+}
+
+QString FailureCard::meta() const {
+    return !m_metaIfCut.isEmpty() && (m_cut || rows().size() > room()) ? m_metaIfCut : m_meta;
+}
+
 QSize FailureCard::preferredSize(int maxWidth, int maxHeight) const {
     const QMargins shadow = card::shadowMargins();
     const int bodyWidth = std::max(1, std::min(520, maxWidth - shadow.left() - shadow.right()));
@@ -1000,18 +1017,19 @@ void FailureCard::paintEvent(QPaintEvent *) {
     p.setFont(font);
     const int pad = card::padding();
     const QRect inner = body.adjusted(pad, 0, -pad, 0);
-    const int metaWidth = fm.horizontalAdvance(m_meta);
+    const QString meta = this->meta();
+    const int metaWidth = fm.horizontalAdvance(meta);
     const QRect header(inner.left(), body.top() + 2, inner.width(), card::headerHeight() - 4);
     p.setPen(pal.subtext);
-    p.drawText(header, Qt::AlignVCenter | Qt::AlignRight, m_meta);
+    p.drawText(header, Qt::AlignVCenter | Qt::AlignRight, meta);
     p.setPen(pal.red);
     p.drawText(header, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_title, Qt::ElideRight, header.width() - metaWidth - 16));
 
     const int top = body.top() + card::headerHeight();
-    const int room = std::max(0, (body.bottom() + 1 - card::footerHeight() - top) / lineHeight());
-    const QStringList lines = wrapped(inner.width());
-    // The end of the output says what went wrong, so a short card drops the start.
-    const QStringList shown = lines.mid(std::max<qsizetype>(0, lines.size() - room));
+    const int room = this->room();
+    const QStringList lines = rows();
+    // A short card drops what matters least.
+    const QStringList shown = m_keep == Keep::First ? lines.mid(0, room) : lines.mid(std::max<qsizetype>(0, lines.size() - room));
     p.setPen(pal.text);
     for (int i = 0; i < shown.size(); ++i)
         p.drawText(QRect(inner.left(), top + i * lineHeight(), inner.width(), lineHeight()), Qt::AlignVCenter | Qt::AlignLeft, shown[i]);
