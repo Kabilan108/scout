@@ -757,9 +757,7 @@ fn the_scroll_bar_has_room_of_its_own() {
     let mut w = Window::open(root, "home/long.txt");
     let text = |w: &Window| {
         let elements = w.rt.elements();
-        let text = elements
-            .into_iter()
-            .find(|e| e.key.as_deref().is_some_and(|key| key.starts_with("preview-text-") && !key.ends_with("area")));
+        let text = elements.into_iter().find(|e| e.key.as_deref() == Some("preview-text"));
         text.unwrap().rect
     };
     let [x, _, width, height] = w.rect("preview").unwrap();

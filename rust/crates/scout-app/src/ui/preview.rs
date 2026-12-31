@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use rune::{Align, El, GrowthSpec, ImageFilter, Pixels, ScrollPos, Span, Tx, WheelEvent, col, el, row, text};
+use rune::{Align, El, GrowthSpec, ImageFilter, Pixels, ScrollPos, Span, Tx, WheelEvent, col, el, region_with, row, text};
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, human_size, permission_string};
 use scout_core::theme::{Palette, Rgb, mix};
@@ -12,7 +12,7 @@ use scout_preview::{Token, format_time};
 use crate::drag;
 use crate::look::{Look, color};
 use crate::navigation::Slot;
-use crate::preview::{Image, LONG, MARGIN, PIECE, STRIDE, Shown, Text};
+use crate::preview::{Image, KEY, LONG, MARGIN, PIECE, STRIDE, Shown, Text};
 use crate::ui::icon::icon;
 use crate::ui::{columns, properties};
 use crate::window::Scout;
@@ -20,6 +20,10 @@ use crate::window::Scout;
 /// Around images, and beside captions.
 const SPACE: f32 = 10.0;
 const CELL: f32 = 8.0;
+/// How much of a text stays built above and below the pane, in panes, and how close to the end of that the next lines
+/// are built. Held keys show many texts of which only the top is ever seen.
+const OVERSCAN: f32 = 0.1;
+const EDGE: f32 = 0.05;
 /// For each notch of the wheel.
 const WHEEL_LINES: f32 = 3.0;
 const WHEEL_ACROSS: f32 = 60.0;
@@ -46,7 +50,7 @@ fn preview(s: &Scout) -> El {
             el().pl(MARGIN).pt(MARGIN).items_start().child(line(&s.look, words, s.look.palette().text))
         }
         Shown::Waiting { words, .. } => captioned(s, words, None),
-        Shown::Text(text) => code(s, text),
+        Shown::Text(text) => col().child(kept_code(s, text)),
         Shown::Image(image) => {
             let image = captioned(s, &image.caption, Some(image));
             drag::draggable(image, |s| vec![s.preview.entry.path.clone()])
@@ -190,6 +194,20 @@ impl Cells {
     }
 }
 
+/// Used again until something in it changes, since the cursor moves without it. The other previews are a few elements,
+/// or rows that look after themselves. Whatever [`code`] and [`code_line`] read has to be in here.
+fn kept_code(s: &Scout, shown: &Text) -> El {
+    let look = columns::appearance(s, s.look.palette().base);
+    let size = s.preview.size.map(f32::to_bits);
+    let inputs = (shown.version, shown.stride, is_sideways(shown), s.line_numbers, size, look);
+    region_with("preview-code", inputs, || col().w_full().h_full().child(code(s, shown).w_full().h_full().min_h(0.0)))
+}
+
+/// Scrolled away from the start of its lines.
+fn is_sideways(shown: &Text) -> bool {
+    shown.scrolled.offset()[0] > 0.0
+}
+
 fn code(s: &Scout, shown: &Text) -> El {
     let look = &s.look;
     let cells = Cells::of(look);
@@ -201,26 +219,28 @@ fn code(s: &Scout, shown: &Text) -> El {
     let bar_width = if overflows { columns::BAR } else { 0.0 };
     // A little more than the last character needs, since not every character is as wide as a digit.
     let width = gutter + 2.0 * MARGIN + cells.width * (shown.columns + 1) as f32;
-    let scrolled = shown.scrolled.clone();
+    let room = s.preview.size[0] - bar_width;
+    let (scrolled, sideways) = (shown.scrolled.clone(), is_sideways(shown));
     let lines = col()
         .key("lines")
         .py(MARGIN)
-        .w(width.max(s.preview.size[0] - bar_width))
+        .w(width.max(room))
         .growth(GrowthSpec::default())
         .virtual_rows(
             shown.lines.len(),
             height,
             |_: &Scout, i| i.to_string().into(),
             move |s: &Scout, i| match &s.preview.shown {
-                Shown::Text(shown) => code_line(s, shown, i, gutter, cells),
+                Shown::Text(shown) => code_line(s, shown, i, gutter, sideways, cells),
                 _ => el().h(height),
             },
         )
         .virtual_rows_version(shown.version)
+        .virtual_overscan(OVERSCAN, EDGE)
         .virtual_row_heights(move |_: &Scout, _| height)
         .virtual_row_heights_version(height.to_bits());
     let viewport = col()
-        .key(shown.key())
+        .key(KEY)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -230,30 +250,32 @@ fn code(s: &Scout, shown: &Text) -> El {
         .child(lines);
     let bar = columns::scroll_bar(look.palette()).gutter();
     let beside = |viewport| bar.fill_viewport(viewport).pr(bar_width);
-    if !shown.has_long_lines {
+    if width <= room {
         return beside(viewport);
     }
     let viewport = viewport.on_scroll_offset_state(move |s: &mut Scout, at: ScrollPos, tx: &mut Tx| {
-        let stride = (at.offset[0] / STRIDE) as usize;
-        match &mut s.preview.shown {
-            Shown::Text(shown) if shown.stride != stride => {
-                shown.stride = stride;
-                tx.instant();
-            }
-            _ => tx.live_only(),
+        let Shown::Text(shown) = &mut s.preview.shown else { return tx.live_only() };
+        let stride = if shown.has_long_lines { (at.offset[0] / STRIDE) as usize } else { 0 };
+        if shown.stride == stride && is_sideways(shown) == sideways {
+            return tx.live_only();
         }
+        shown.stride = stride;
+        tx.instant();
     });
     beside(viewport)
 }
 
-fn code_line(s: &Scout, shown: &Text, i: usize, gutter: f32, cells: Cells) -> El {
+fn code_line(s: &Scout, shown: &Text, i: usize, gutter: f32, sideways: bool, cells: Cells) -> El {
     let (look, p) = (&s.look, s.look.palette());
     let height = look.line_height();
     let mut line = row().w_full().h(height);
     if gutter > 0.0 {
         let number = text((i + 1).to_string()).font(look.font()).color(color(p.muted)).nowrap();
-        // Text that scrolls sideways goes under the numbers.
-        let numbers = row().w(gutter).h(height).pr(cells.width).justify_end().fill(color(p.base)).sticky_left(0.0);
+        let mut numbers = row().w(gutter).h(height).pr(cells.width).justify_end();
+        if sideways {
+            // The text goes under them. Rune draws what sticks again with everything else that changes in the window.
+            numbers = numbers.fill(color(p.base)).sticky_left(0.0);
+        }
         line = line.child(numbers.child(number));
     }
     let Some(words) = shown.lines.get(i).filter(|words| !words.is_empty()) else { return line };
@@ -299,16 +321,40 @@ fn piece(words: &str, start: usize, tokens: &[(u32, Token)], look: &Look) -> El 
     text(words).font(look.font()).color(color(p.text)).nowrap().spans(spans)
 }
 
-/// A notch scrolls three lines at once. Touchpads scroll as everywhere else.
+/// A notch scrolls three lines at once. Touchpads scroll as everywhere else, but for the first step sideways: Rune would
+/// take it before the line numbers are built so that they stay.
 fn wheel(s: &mut Scout, event: WheelEvent, tx: &mut Tx) -> bool {
-    let (Some(down), across) = (event.ticks, event.ticks_x.unwrap_or(0.0)) else { return false };
     let Shown::Text(shown) = &s.preview.shown else { return false };
-    let sideways = event.mods.shift || event.mods.alt;
-    let (across, down) = if sideways { (across + down, 0.0) } else { (across, down) };
-    let (x, y) = shown.scrolled(-across * WHEEL_ACROSS, -down * WHEEL_LINES, &s.look);
-    tx.scroll_to_instant(shown.key(), x, y);
-    tx.live_only();
+    let sideways = is_sideways(shown);
+    let (across, down) = match event.ticks {
+        Some(down) => {
+            let across = event.ticks_x.unwrap_or(0.0);
+            let turned = event.mods.shift || event.mods.alt;
+            let (across, down) = if turned { (across + down, 0.0) } else { (across, down) };
+            (-across * WHEEL_ACROSS, -down * WHEEL_LINES)
+        }
+        None if !sideways && event.dx.abs() > event.dy.abs() => (-event.dx, 0.0),
+        None => return false,
+    };
+    let (x, y) = shown.scrolled(across, down, &s.look);
+    tx.scroll_to_instant(KEY, x, y);
+    if is_sideways(shown) == sideways {
+        tx.live_only();
+    } else {
+        tx.instant();
+    }
     true
+}
+
+impl Scout {
+    /// Call when the pane shows another text. It takes over the elements of the last one, which may be scrolled to
+    /// anywhere or still on the move.
+    pub(crate) fn text_starts(&mut self, tx: &mut Tx) {
+        if let Shown::Text(shown) = &self.preview.shown {
+            let [x, y] = shown.scrolled.offset();
+            tx.scroll_to_instant(KEY, x, y);
+        }
+    }
 }
 
 #[cfg(test)]
