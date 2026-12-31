@@ -4461,6 +4461,7 @@ private slots:
             }
             sources << stays;
         }
+        const auto reset = qScopeGuard([] { chownHook = {}; });
         TaskManager tasks;
         QSignalSpy finished(&tasks, &TaskManager::taskFinished);
         Task *move = tasks.start(Task::Move, sources, into);
@@ -4475,7 +4476,6 @@ private slots:
         QCOMPARE(groupOf(into + QStringLiteral("/stays")), *another);
         QCOMPARE(modeOf(into + QStringLiteral("/stays")), mode_t(02755));
         // As if the user weren't in that group.
-        const auto reset = qScopeGuard([] { chownHook = {}; });
         chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
         Task *kept = tasks.start(Task::Move, {foreign}, into);
         QTRY_COMPARE(finished.size(), 2);
@@ -4538,9 +4538,11 @@ private slots:
             {QStringLiteral("/secret.txt"), 0640, 0600}, {QStringLiteral("/shared.txt"), 0664, 0644},
             {QStringLiteral("/public.txt"), 0644, 0644}, {QStringLiteral("/shunned.txt"), 0604, 0604},
             {QStringLiteral("/pkg/inner.txt"), 0644, 0644}, {QStringLiteral("/pkg"), 0770, 0700},
+            // Its setgid bit would hand the new group on.
+            {QStringLiteral("/tools/inner.txt"), 0644, 0644}, {QStringLiteral("/tools"), 02755, 0755},
         };
         for (const auto &[name, mode, copied] : modes) {
-            if (!name.endsWith(QStringLiteral("/pkg")))
+            if (!name.endsWith(QStringLiteral("/pkg")) && !name.endsWith(QStringLiteral("/tools")))
                 writeFile(src + name);
             QVERIFY(setGroup(src + name, *another));
             QCOMPARE(chmod(QFile::encodeName(src + name).constData(), mode), 0);
@@ -4551,7 +4553,7 @@ private slots:
         TaskManager tasks;
         QSignalSpy finished(&tasks, &TaskManager::taskFinished);
         QStringList sources;
-        for (const char *name : {"/secret.txt", "/shared.txt", "/public.txt", "/shunned.txt", "/pkg", "/mine.txt"})
+        for (const char *name : {"/secret.txt", "/shared.txt", "/public.txt", "/shunned.txt", "/pkg", "/tools", "/mine.txt"})
             sources << src + QLatin1String(name);
         Task *copy = tasks.start(Task::Copy, sources, beta);
         QTRY_COMPARE(finished.size(), 1);
@@ -4583,9 +4585,15 @@ private slots:
         QVERIFY(other.isValid());
         const QString from = makeTree() + QStringLiteral("/from"), into = other.path();
         const QString secret = from + QStringLiteral("/secret.txt"), readable = from + QStringLiteral("/public.txt"),
-                      stays = from + QStringLiteral("/stays.txt");
-        for (const auto &[file, mode] : {std::pair{secret, 0640}, std::pair{readable, 0644}, std::pair{stays, 0640}}) {
-            writeFile(file);
+                      stays = from + QStringLiteral("/stays.txt"), tools = from + QStringLiteral("/tools"),
+                      staysTools = from + QStringLiteral("/stays-tools");
+        writeFile(tools + QStringLiteral("/inner.txt"));
+        writeFile(staysTools + QStringLiteral("/inner.txt"));
+        for (const auto &[file, mode] : {std::pair{secret, 0640}, std::pair{readable, 0644}, std::pair{stays, 0640},
+                                         std::pair{tools + QStringLiteral("/inner.txt"), 0644}, std::pair{tools, 02755},
+                                         std::pair{staysTools + QStringLiteral("/inner.txt"), 0644}, std::pair{staysTools, 02755}}) {
+            if (!QFileInfo::exists(file))
+                writeFile(file);
             QVERIFY(setGroup(file, *another));
             QCOMPARE(chmod(QFile::encodeName(file).constData(), mode_t(mode)), 0);
         }
@@ -4593,27 +4601,34 @@ private slots:
         chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
         TaskManager tasks;
         QSignalSpy finished(&tasks, &TaskManager::taskFinished);
-        Task *move = tasks.start(Task::Move, {secret, readable}, into);
+        Task *move = tasks.start(Task::Move, {secret, readable, tools}, into);
         QTRY_COMPARE(finished.size(), 1);
+        const QString kept = QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata");
         QCOMPARE(move->progress().errors,
-                 (QStringList{QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata").arg(secret),
+                 (QStringList{kept.arg(secret),
                               QStringLiteral("%1: copied without its group %2, so group %3 gets only what others get (%4)")
                                   .arg(secret, groupName(*another), groupName(groupOf(into + QStringLiteral("/secret.txt"))),
-                                       QString::fromLocal8Bit(strerror(EPERM)))}));
+                                       QString::fromLocal8Bit(strerror(EPERM))),
+                              kept.arg(tools), QStringLiteral("%1: copied without its setgid bit (%2)").arg(tools, QString::fromLocal8Bit(strerror(EPERM)))}));
         QCOMPARE(move->progress().moved, (QList<QPair<QString, QString>>{{readable, into + QStringLiteral("/public.txt")}}));
         QCOMPARE(modeOf(secret), mode_t(0640));
         QCOMPARE(groupOf(secret), *another);
         QCOMPARE(modeOf(into + QStringLiteral("/secret.txt")), mode_t(0600));
         QVERIFY(!QFileInfo::exists(readable));
         QCOMPARE(modeOf(into + QStringLiteral("/public.txt")), mode_t(0644));
+        QCOMPARE(modeOf(tools), mode_t(02755));
+        QVERIFY(QFile::exists(tools + QStringLiteral("/inner.txt")));
+        QCOMPARE(modeOf(into + QStringLiteral("/tools")), mode_t(0755));
         // A group the user is in stays, so nothing is lost.
         chownHook = {};
-        Task *kept = tasks.start(Task::Move, {stays}, into);
+        Task *moved = tasks.start(Task::Move, {stays, staysTools}, into);
         QTRY_COMPARE(finished.size(), 2);
-        QCOMPARE(kept->progress().errors, QStringList());
-        QVERIFY(!QFileInfo::exists(stays));
+        QCOMPARE(moved->progress().errors, QStringList());
+        QVERIFY(!QFileInfo::exists(stays) && !QFileInfo::exists(staysTools));
         QCOMPARE(groupOf(into + QStringLiteral("/stays.txt")), *another);
         QCOMPARE(modeOf(into + QStringLiteral("/stays.txt")), mode_t(0640));
+        QCOMPARE(groupOf(into + QStringLiteral("/stays-tools")), *another);
+        QCOMPARE(modeOf(into + QStringLiteral("/stays-tools")), mode_t(02755));
     }
 
     void partlyReadFoldersFailTheCopy() {

@@ -936,19 +936,18 @@ public:
         if (listLost)
             mode &= ~mode_t(S_IRWXG | S_IRWXO);
         // In another group, its members get no more than everybody else.
-        QString groupLost;
-        if (const mode_t narrowed = (mode & ~mode_t(S_IRWXG)) | (mode & ((mode & S_IRWXO) << 3)); !groupKept && narrowed != mode) {
+        const mode_t narrowed = (mode & ~mode_t(S_IRWXG)) | (mode & ((mode & S_IRWXO) << 3));
+        const bool groupNarrowed = !groupKept && narrowed != mode;
+        const gid_t newGroup = made.st_gid;
+        if (groupNarrowed)
             mode = narrowed;
-            groupLost = QStringLiteral("%1: copied without its group %2, so %3 gets only what others get (%4)")
-                            .arg(src, groupName(st.st_gid),
-                                 known ? QStringLiteral("group ") + groupName(made.st_gid) : QStringLiteral("its new group"),
-                                 QString::fromLocal8Bit(strerror(groupWhy ? groupWhy : EPERM)));
-        }
         // A copy belongs to whoever made it, and must not lend that user's
         // rights to others. A move keeps them where the owner or group stays.
+        // A folder's setgid bit hands its group on to what is made in it, so
+        // it stays only with that group.
         if (S_ISREG(st.st_mode) && !(m_moving && known && made.st_uid == st.st_uid))
             mode &= ~mode_t(S_ISUID);
-        if (S_ISREG(st.st_mode) && !(m_moving && groupKept))
+        if (!groupKept || (S_ISREG(st.st_mode) && !m_moving))
             mode &= ~mode_t(S_ISGID);
         // After the list, whose write rewrites the mode; the source's mode agrees
         // with its list, so this changes the list only where the mode was narrowed.
@@ -968,8 +967,12 @@ public:
                           .arg(src, lost.join(QStringLiteral(", ")),
                                listLost ? QStringLiteral(", so only its owner has access") : QString(),
                                QString::fromLocal8Bit(strerror(why)));
-        if (!groupLost.isEmpty())
-            m_lost << groupLost;
+        // Looked up only now: until the mode is set, a list can still let the new group in.
+        if (groupNarrowed)
+            m_lost << QStringLiteral("%1: copied without its group %2, so %3 gets only what others get (%4)")
+                          .arg(src, groupName(st.st_gid),
+                               known ? QStringLiteral("group ") + groupName(newGroup) : QStringLiteral("its new group"),
+                               QString::fromLocal8Bit(strerror(groupWhy ? groupWhy : EPERM)));
     }
 
     // Copies `src` into `target` for a Copy task, reporting what the copy couldn't keep.
