@@ -96,6 +96,18 @@ class Instructions:
         return {"instructions": int(fields[0]), "instructions_counted_percent": float(fields[4])}
 
 
+def machine_counters() -> dict[str, int]:
+    """Since boot: pages that programs had to free themselves to get memory, and microseconds in which some program waited
+    for memory, for a disk or for a processor."""
+    vmstat = dict(line.split() for line in Path("/proc/vmstat").read_text().splitlines())
+    counters = {"direct_reclaim_pages": int(vmstat["pgscan_direct"])}
+    for name in ("memory", "io", "cpu"):
+        pressure = Path(f"/proc/pressure/{name}")
+        if pressure.exists():
+            counters[f"{name}_pressure_us"] = int(pressure.read_text().splitlines()[0].rpartition("=")[2])
+    return counters
+
+
 def can_count() -> bool:
     try:
         Instructions(os.getpid()).stop()
@@ -117,6 +129,7 @@ class Window:
         self.before = threads(pid)
         self.latest = dict(self.before)
         self.main_states: dict[str, int] = {}
+        self.machine = machine_counters()
         self.compositor_before = threads(compositor)
         self.done = threading.Event()
         self.sampler = threading.Thread(target=self._sample, daemon=True)
@@ -164,6 +177,7 @@ class Window:
             "compositor_waiting_ns": compositor_waiting,
             # What the main thread was seen at, 10 times a second: running, waiting for input, stuck on a disk.
             "main_thread": self.main_states,
+            "machine": {name: count - self.machine[name] for name, count in machine_counters().items()},
             "voluntary": sum(r["voluntary"] for r in rows),
             "involuntary": sum(r["involuntary"] for r in rows),
             "threads": rows,

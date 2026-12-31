@@ -93,6 +93,13 @@ A goal passes or fails only if all of its interval is on one side and there are 
   its renderer during a measurement makes it invalid. Startup and dialogs are over before Rune changes.
 - The order of programs is shuffled anew in each repeat, from `--seed`.
 
+## When a result stands out
+
+Each measured window says what the threads did, how long they waited for a processor (`waiting_ns`), what the main thread was
+seen at, and how much the whole machine waited for memory, disks and processors (`machine`). A main thread in state `D` with
+much `direct_reclaim_pages` waits in the kernel or the graphics driver because other programs want memory. That is the machine
+and not scout. `below dump process -b TIME -e TIME` shows who else was busy, where `below` runs.
+
 ## Limits
 
 - PSS shares out libraries among all processes that have them open, so other running scouts lower it. USS doesn't have that.

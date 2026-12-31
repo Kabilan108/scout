@@ -141,3 +141,5 @@ def build(root: Path) -> None:
     _image_folder(unfinished / "images")
     _gif_folder(unfinished / "moving")
     unfinished.rename(root)
+    # So many new files keep the disk busy for a while, and a program that starts then waits for it.
+    os.sync()
