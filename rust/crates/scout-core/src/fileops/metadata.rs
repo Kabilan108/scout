@@ -7,8 +7,9 @@ use std::os::unix::ffi::OsStrExt;
 use rustix::fs::{FileType, Mode, fchmod, flistxattr};
 use rustix::io::{Errno, Result};
 
-use super::run::{GetAttribute, SetAttribute};
+use super::run::{GetAttribute, Host};
 use super::sys::Stat;
+use crate::entry::owner_group;
 use crate::{display_name, os_message};
 
 const ACCESS_LIST: &[u8] = b"system.posix_acl_access";
@@ -42,14 +43,27 @@ impl Attributes {
         Ok(Self(attributes))
     }
 
-    /// Gives a finished copy of `source` its attributes and then exactly its mode. Returns what the copy can't take:
+    /// Gives a finished copy of `source` its group, its attributes and then its mode. Returns what the copy can't take:
     /// "copied without user.tag (Operation not supported)". `moving` is for a copy that replaces its source.
-    pub fn finish(&self, set: &SetAttribute, copy: impl AsFd, source: &Stat, moving: bool) -> Option<String> {
+    pub fn finish(&self, host: &Host, copy: impl AsFd, source: &Stat, moving: bool) -> Vec<String> {
+        let copy = copy.as_fd();
+        // The group's rights were meant for the original's group, which the user may give the copy if they are in it, as
+        // `cp -p` does. Before the mode, since this can take away setuid and setgid.
+        let mut made = Stat::of(copy).ok();
+        let mut refused = Errno::PERM;
+        if made.is_some_and(|made| made.gid != source.gid) {
+            refused = (host.set_group)(copy, source.gid).err().unwrap_or(refused);
+            made = Stat::of(copy).ok();
+        }
+        let group_kept = made.is_some_and(|made| made.gid == source.gid);
+
         let mut lost = Vec::new();
         let mut why = None;
         let mut list_lost = false;
         for (name, value) in &self.0 {
-            if let Err(error) = set(copy.as_fd(), name, value) {
+            // Or the new group would have the old one's rights until the mode is set.
+            let narrowed = (name == ACCESS_LIST && !group_kept).then(|| narrowed_list(value));
+            if let Err(error) = (host.set_attribute)(copy, name, narrowed.as_ref().unwrap_or(value)) {
                 why.get_or_insert(error);
                 lost.push(described(name));
                 list_lost |= name == ACCESS_LIST;
@@ -60,22 +74,27 @@ impl Attributes {
         if list_lost {
             mode -= Mode::RWXG | Mode::RWXO;
         }
-        // A copy belongs to whoever made it, and must not lend that user's rights to others. A move keeps them where the
-        // owner or the group stays.
-        let made = Stat::of(&copy).ok().filter(|_| moving);
-        if source.kind == FileType::RegularFile {
-            if made.is_none_or(|made| made.uid != source.uid) {
-                mode -= Mode::SUID;
-            }
-            if made.is_none_or(|made| made.gid != source.gid) {
-                mode -= Mode::SGID;
-            }
+        // In another group, its members get no more than everybody else.
+        let narrowed = mode - (Mode::RWXG - Mode::from_raw_mode((mode & Mode::RWXO).as_raw_mode() << 3));
+        let group_narrowed = !group_kept && narrowed != mode;
+        if group_narrowed {
+            mode = narrowed;
         }
-        // After the list, whose write changes the mode. The source's mode agrees with its list, so this leaves the list as
-        // it was. Some file systems have no modes to set, and the copy is complete without one.
-        let _ = fchmod(&copy, mode);
+        // A copy belongs to whoever made it, and must not lend that user's rights to others. A move keeps them where the
+        // owner or the group stays. A folder's setgid bit hands its group on to what is made in it, so it only stays with
+        // that group.
+        let is_file = source.kind == FileType::RegularFile;
+        if is_file && !(moving && made.is_some_and(|made| made.uid == source.uid)) {
+            mode -= Mode::SUID;
+        }
+        if !group_kept || (is_file && !moving) {
+            mode -= Mode::SGID;
+        }
+        // After the list, whose write changes the mode. This leaves the list as it was set. Some file systems have no modes
+        // to set, and the copy is complete without one.
+        let _ = fchmod(copy, mode);
         if moving {
-            let kept = Stat::of(&copy).map_or(Mode::empty(), |made| made.mode);
+            let kept = Stat::of(copy).map_or(Mode::empty(), |made| made.mode);
             for (bit, name) in [(Mode::SUID, "its setuid bit"), (Mode::SGID, "its setgid bit")] {
                 if source.mode.contains(bit) && !kept.contains(bit) {
                     why.get_or_insert(Errno::PERM);
@@ -83,10 +102,40 @@ impl Attributes {
                 }
             }
         }
-        let why = os_message(&why?.into());
-        let alone = if list_lost { ", so only its owner has access" } else { "" };
-        Some(format!("copied without {}{alone} ({why})", lost.join(", ")))
+        let mut said = Vec::new();
+        if let Some(why) = why {
+            let alone = if list_lost { ", so only its owner has access" } else { "" };
+            said.push(format!("copied without {}{alone} ({})", lost.join(", "), os_message(&why.into())));
+        }
+        if group_narrowed {
+            let name = |group: u32| owner_group(0, group).1;
+            let new = made.map_or("its new group".into(), |made| format!("group {}", name(made.gid)));
+            let why = os_message(&refused.into());
+            said.push(format!("copied without its group {}, so {new} gets only what others get ({why})", name(source.gid)));
+        }
+        said
     }
+}
+
+/// The access list in which the group has no more than everybody else, as changing the mode afterwards would leave it: that
+/// changes the most that anyone but the owner may do, and the group's own rights only where the list names nobody else.
+fn narrowed_list(list: &[u8]) -> Vec<u8> {
+    const GROUP: u16 = 0x04;
+    const MOST: u16 = 0x10;
+    const OTHERS: u16 = 0x20;
+    // After the version, for each entry: what it is for, its rights, and the user or group, in little endian.
+    const VERSION: usize = 4;
+    const ENTRY: usize = 8;
+    let mut list = list.to_vec();
+    let number = |entry: &[u8], at: usize| u16::from_le_bytes([entry[at], entry[at + 1]]);
+    let entries = || list.get(VERSION..).unwrap_or_default().chunks_exact(ENTRY);
+    let place = |tag: u16| entries().position(|entry| number(entry, 0) == tag);
+    if let Some((others, group)) = place(OTHERS).zip(place(MOST).or_else(|| place(GROUP))) {
+        let rights = |index: usize| VERSION + index * ENTRY + 2;
+        let narrowed = number(&list, rights(group)) & number(&list, rights(others));
+        list[rights(group)..][..2].copy_from_slice(&narrowed.to_le_bytes());
+    }
+    list
 }
 
 fn described(name: &[u8]) -> String {

@@ -466,25 +466,38 @@ fn allowed(launch: &Launch) -> bool {
     filter.is_none_or(|filter| filter(launch))
 }
 
+/// How many lines a card holds.
+const CARD_LINES: usize = 6;
+
 /// The end of a failed program's output, fit for a card: no escape codes or control characters, the last
 /// six lines that say something, long ones cut. Never empty. Qt source: FailureCard in overlays.cpp.
 pub fn readable_tail(output: &[u8]) -> Vec<String> {
-    const LINES: usize = 6;
     let text = without_escapes(&String::from_utf8_lossy(output));
-    let mut lines: Vec<String> = text
-        .rsplit(['\r', '\n'])
-        .filter_map(|line| {
-            let line = line.replace(|c: char| c.is_ascii_control(), " ");
-            let line = cut_start(line.trim());
-            (!line.is_empty()).then_some(line)
-        })
-        .take(LINES)
-        .collect();
+    let mut lines: Vec<String> = readable(text.rsplit(['\r', '\n'])).map(|(line, _)| line).take(CARD_LINES).collect();
     lines.reverse();
     if lines.is_empty() {
         lines.push("It printed no error message.".into());
     }
     lines
+}
+
+/// The start of a list, made fit for a card in the same way, and whether anything of it was left out.
+pub fn readable_start(list: &[&str]) -> (Vec<String>, bool) {
+    let list: Vec<String> = list.iter().map(|line| without_escapes(line)).collect();
+    let mut lines: Vec<_> = readable(list.iter().flat_map(|line| line.split(['\r', '\n']))).collect();
+    let cut = lines.len() > CARD_LINES || lines.iter().any(|(_, cut)| *cut);
+    lines.truncate(CARD_LINES);
+    (lines.into_iter().map(|(line, _)| line).collect(), cut)
+}
+
+/// The lines that say something, and whether each was cut.
+fn readable<'a>(lines: impl Iterator<Item = &'a str>) -> impl Iterator<Item = (String, bool)> {
+    lines.filter_map(|line| {
+        let line = line.replace(|c: char| c.is_ascii_control(), " ");
+        let short = cut_start(line.trim());
+        let cut = short.len() != line.trim().len();
+        (!short.is_empty()).then_some((short, cut))
+    })
 }
 
 /// Keeps the end, which says what went wrong. Counts UTF-16 units.

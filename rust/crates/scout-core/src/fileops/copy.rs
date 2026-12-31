@@ -310,8 +310,8 @@ impl Copier<'_> {
     }
 
     fn finish(&mut self, attributes: &Attributes, made: &OwnedFd, source: &Stat, path: &Path) {
-        let lost = attributes.finish(&*self.run.host.set_attribute, made, source, self.moving);
-        self.lost.extend(lost.map(|lost| (path.to_owned(), lost)));
+        let lost = attributes.finish(&self.run.host, made, source, self.moving);
+        self.lost.extend(lost.into_iter().map(|lost| (path.to_owned(), lost)));
     }
 
     /// Where the copy of a source entry goes: the open folder and the name in it.
