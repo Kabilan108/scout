@@ -9,6 +9,7 @@ import unittest
 
 import bench
 import material
+import parts
 import portal
 import probe
 import report
@@ -98,7 +99,7 @@ class Sums(unittest.TestCase):
         line = lambda added: [
             c.strip() for c in report.delays(self.timed([1.0, 2.0, 3.0], added)).splitlines()[-1].split("|")[1:-1]
         ]
-        self.assertEqual(line(10.5), ["floor", "10", "10.00", "10.5 [10.5, 10.5]", "+0.50", "yes"])
+        self.assertEqual(line(10.5), ["floor", "key", "10", "10.00", "10.5 [10.5, 10.5]", "+0.50", "yes"])
         self.assertEqual(line(5)[-2:], ["-5.00", "NO"])
         self.assertIn("not checked", report.delays({}))
 
@@ -108,8 +109,83 @@ class Sums(unittest.TestCase):
             if floor:
                 table["latency", "key-to-row", report.VISIBLE, "floor"] = {r: floor for r in range(7)}
             table["latency", "key-to-row", report.VISIBLE, "after"] = {r: [9.0, 10.0] for r in range(7)}
-            rows = {row[1]: row for row in report.goals(table, "after", "qt", "before")}
+            rows = {row[1]: row for row in report.goals(table, "after", "qt", "before")[0]}
             self.assertEqual(rows["one key to visible, p95, ms"][4], wanted)
+
+    def test_processor_time_judges_and_instructions_only_support(self) -> None:
+        """At an edge the limit is 0.2 of `before`."""
+
+        def judged(cpu: float, instructions: float) -> tuple[str, str, int]:
+            key = ("edges", "top-plain")
+            table = {(*key, measure, "before"): {r: [10.0] for r in range(7)} for measure in report.COSTS}
+            for measure, value in zip(report.COSTS, (cpu, instructions)):
+                table[(*key, measure, "after")] = {r: [value] for r in range(7)}
+            rows, disagree = report.goals(table, "after", "qt", "before")
+            by_goal = {row[1].strip(): row[4] for row in rows}
+            goal = "at an edge, times before: top-plain"
+            return by_goal[f"CPU {goal}"], by_goal[f"instructions {goal}"], len(disagree)
+
+        self.assertEqual(judged(1, 1), ("pass", "supports", 0))
+        self.assertEqual(judged(1, 9), ("pass", "DISAGREES", 1))
+        self.assertEqual(judged(9, 1), ("fail", "DISAGREES", 1))
+
+    def held(
+        self, label: str, repeat: int, cpu_ms: float, rows: int, visible: float | None, wrong: str | None = None
+    ) -> report.Record:
+        window = {"cpu_ns": cpu_ms * 1e6, "children_cpu_ms": 0, "voluntary": 0, "involuntary": 0, "compositor_cpu_ns": 0}
+        preview = {"visible": visible and {"read": visible, "committed": visible}, "failure": wrong}
+        found = record(label, repeat, 0, part="hold", case="png-preview")
+        data = {
+            "rows": rows,
+            "held_ns": 2e9,
+            "hold": window,
+            "settle": window | {"cpu_ns": 30e6},
+            "list_still_ms": 0,
+            "preview": preview,
+        }
+        return found | {"data": data}
+
+    def test_a_hold_counts_what_was_put_off(self) -> None:
+        found = report.measures(self.held("qt", 0, 90, 60, 25))
+        self.assertEqual((found[report.IN_ALL], found["CPU, settling, ms"], found[report.FINAL]), ([2], [30], [25]))
+        self.assertEqual((found["CPU, held, ms/row"], found["CPU while held, % of a core"]), ([1.5], [4.5]))
+
+    def test_a_wrong_preview_is_a_failure_and_not_a_gap(self) -> None:
+        records = [self.held("qt", i, 90, 60, 25) for i in range(7)] + [self.held("after", i, 90, 60, 20) for i in range(6)]
+        records.append(self.held("after", 6, 90, 60, None, "at rest it shows the preview of row 12, and the cursor is on row 70"))
+        table = report.collect(records)
+        rows = {row[1]: row for row in report.goals(table, "after", "qt", "before")[0]}
+        self.assertEqual(rows["holds without the right preview at rest: png"][2:], ["1 of 7", "0", "fail"])
+        self.assertEqual(max(report.pooled(table["hold", "png-preview", report.FINAL, "after"], range(7))), report.NEVER)
+        self.assertIn("row 12", report.hold_failures(records))
+        self.assertIn("never", report.figures(table, "qt", "before"))
+
+    def test_different_distances_are_pointed_out(self) -> None:
+        records = [self.held("qt", 0, 90, 66, 25), self.held("after", 0, 90, 60, 25)]
+        self.assertIn("10%, so compare per row only", report.distances(records))
+        self.assertNotIn("only", report.distances([self.held("qt", 0, 90, 60, 25), self.held("after", 0, 90, 61, 25)]))
+
+    def test_the_same_policy_control_tells_skipped_work_from_speed(self) -> None:
+        labels = {"after-cpu", "after-same-policy-cpu", "qt", "x", "y"}
+        self.assertEqual(report.same_policy_pairs(labels, ["x=y", "x2=y2"]), {"after-cpu": "after-same-policy-cpu", "x": "y"})
+        records = [
+            self.held(l, i, ms, 60, 25)
+            for i in range(5)
+            for l, ms in (("qt", 570), ("after-cpu", 30), ("after-same-policy-cpu", 270))
+        ]
+        text = report.skipped_work(report.collect(records), {"after-cpu": "after-same-policy-cpu"}, "qt")
+        [line] = [[c.strip() for c in row.split("|")[5:-1]] for row in text.splitlines() if report.IN_ALL in row]
+        self.assertEqual(line, ["0.1 [0.1, 0.1]", "0.5 [0.5, 0.5]", "1", "5", "4 [4, 4]"])
+
+    def test_never_is_worse_than_any_number(self) -> None:
+        self.assertEqual(report.percentile([1, 2, report.NEVER], 50), 2)
+        self.assertEqual(report.percentile([1, report.NEVER, report.NEVER], 50), report.NEVER)
+        self.assertEqual(
+            report.verdict(
+                report.estimate({i: [report.NEVER] for i in range(7)}, report.median, {i: [1.0] for i in range(7)}), 1
+            ),
+            "fail",
+        )
 
     def test_held_keys_that_share_a_picture(self) -> None:
         sample = lambda ms, shared: {"visible": {"read": ms, "committed": ms - 1}, "shared": shared}
@@ -127,7 +203,7 @@ class Sums(unittest.TestCase):
         self.assertEqual(len(table["edges", "top-plain", "CPU, ms/key", "before"]), 6)
         self.assertIn("1 of 14", report.invalid(records))
         self.assertIn("it broke", report.invalid(records))
-        rows = {row[1]: row for row in report.goals(table, "after", "qt", "before")}
+        rows = {row[1]: row for row in report.goals(table, "after", "qt", "before")[0]}
         self.assertEqual(rows["CPU at an edge, times before: top-plain"][4], "pass")
         self.assertEqual(rows["steady idle CPU, % of a core"][4], "unknown")
 
@@ -160,6 +236,7 @@ class Runner(unittest.TestCase):
         if not probe.can_count():
             self.skipTest("perf can't count here")
         count = probe.Instructions(os.getpid())
+        count.start()
         sum(range(1_000_000))
         self.assertGreater(count.stop()["instructions"], 1_000_000)
 
@@ -173,6 +250,33 @@ class Runner(unittest.TestCase):
             counted = window.stop()
             sleeper.kill()
         self.assertEqual((counted["cpu_ns"], counted["instructions"]), (0, 0))
+
+    def test_the_right_preview_is_the_last_one_and_stays(self) -> None:
+        def final(*shown: int | None, now: int | None = 70, settled: bool = True) -> tuple[float | None, str | None]:
+            frames = [[0, 1_000_000 * (i + 1), number, False] for i, number in enumerate(shown)]
+            found = parts._final_preview(
+                {"frames": frames, "before": 10, "released": 0, "settled": settled, "quiet_ms": 100}, 70, now
+            )
+            return found["visible"] and found["visible"]["read"], found["failure"]
+
+        self.assertEqual(final(12, None, 70), (3, None))
+        # Seen on the way, then replaced by another file's: the first time doesn't count.
+        self.assertEqual(final(70, 69, 70, 70), (3, None))
+        self.assertIn("the preview of row 12", str(final(12, now=12)[1]))
+        self.assertIn("no file's preview", str(final(None, now=None)[1]))
+        self.assertIn("came later", str(final(12)[1]))
+        self.assertIn("never settled", str(final(12, 70, settled=False)[1]))
+
+    def test_barcodes_tell_their_numbers_apart(self) -> None:
+        codes = [tuple(material.barcode(number)) for number in range(256)]
+        fewest = min(sum(a != b for a, b in zip(one, other)) for i, one in enumerate(codes) for other in codes[:i])
+        self.assertGreaterEqual(fewest, 2)
+
+    def test_a_standstill_of_the_disk_is_no_result(self) -> None:
+        judge = lambda full, elapsed: probe.stood_still({"io_full_us": full}, elapsed)
+        self.assertIn("2.6 s of 6", judge(2_600_000, 6))
+        self.assertEqual([judge(400_000, 6), judge(2_600_000, 60), probe.stood_still({}, 6)], ["", "", ""])
+        self.assertGreaterEqual(probe.wait_for_disk(0), 0)
 
     def test_names_sort_by_row(self) -> None:
         names = [material.item(row) for row in range(1200)]

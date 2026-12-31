@@ -111,11 +111,11 @@ def _practise(turn: Turn, scout: Scout, keys: str = "jjjjkkkk") -> None:
 RATES = {"repeat": (33_333, 36, 29), "fast": (8_333, 90, 83)}
 
 
-def _hide_preview(turn: Turn) -> None:
+def _hide_preview(turn: Turn, least: int = 2000) -> None:
     turn.stage.tell("settle", 150, 8000)
     turn.stage.tell("keep", "shown")
     turn.stage.keys("zp", settle=300)
-    if turn.stage.count("differing", "shown", "preview") < 2000:
+    if turn.stage.count("differing", "shown", "preview") < least:
         raise Invalid("zp did not hide the preview")
 
 
@@ -140,6 +140,140 @@ def navigation(folder: str) -> Callable[[Turn], None]:
             scout.close()
 
     return part
+
+
+START_ROW = 10
+
+
+def _code_columns(turn: Turn, kind: str) -> tuple[int, int]:
+    """Where a preview has the two columns of its barcode. Pictures fill the pane's width. Text begins after the line
+    numbers, whose width differs a little between the programs, and its blocks are wide enough for both."""
+    left, width = turn.stage.areas["preview"][0] - 3, turn.stage.areas["preview"][2] + 7
+    if kind == FLOOR:
+        return left - 1 + 58, left - 1 + 94
+    if kind == "text":
+        return left + 64, left + 99
+    clock, data = material.BAR_MIDDLES
+    return left + round(width * clock), left + round(width * data)
+
+
+def _hold(turn: Turn, kind: str, key: str, milliseconds: int, quiet: int, released: Callable[[], None]) -> dict[str, Any]:
+    """Presses a key once and lets go once. `released` runs as it goes up."""
+    if (answer := turn.stage.tell("hold", "names", *_code_columns(turn, kind), milliseconds, quiet, 20_000, key)) != "released":
+        raise RuntimeError(f"harness-input says {answer!r}")
+    released()
+    return json.loads(turn.stage.answer())
+
+
+def _final_preview(result: dict[str, Any], row: int, now: int | None) -> dict[str, Any]:
+    """When the preview of the row that the cursor ended on came to stay. One of another file doesn't count, however long it
+    was there. The first frame is what was on screen as the key went up, so one that was there already has its time. `now` is
+    what the pane shows once the program rests."""
+    frames, last = result["frames"], result["frames"][-1][2]
+    failure = None
+    if not result["settled"]:
+        failure = "the window never settled"
+    elif now != row:
+        failure = "no file's preview" if now is None else f"the preview of row {now}"
+        failure = f"at rest it shows {failure}, and the cursor is on row {row}"
+    elif last != row:
+        failure = f"the preview came later than {result['quiet_ms']} ms after everything else"
+    first = len(frames)
+    while first and frames[first - 1][2] == row:
+        first -= 1
+    seen = first < len(frames) and not failure
+    since = (
+        {name: (frames[first][i] - result["released"]) / 1e6 for i, name in enumerate(("committed", "read"))} if seen else None
+    )
+    return {"row": row, "shown": now, "visible": since, "failure": failure}
+
+
+def _held_rows(turn: Turn, scout: Scout, kind: str, preview: bool) -> tuple[dict[str, Any], list[str]]:
+    if not probe.drain(scout.pid):
+        raise Invalid("scout was busy before the key")
+    options, quiet = turn.options, 1500
+    window = probe.Window(scout.pid, turn.stage.sway, options["instructions"], segments=2)
+    parts: list[dict[str, Any]] = []
+    result = _hold(turn, kind, "j", options["hold_ms"], quiet, lambda: parts.append(window.split()))
+    result["quiet_ms"] = quiet
+    rested = probe.drain(scout.pid, 15)
+    parts.append(window.stop())
+    scout.alive()
+    now = json.loads(turn.stage.tell("code", "names", *_code_columns(turn, kind)))
+    # Only after all else: this shows a message and redraws the window.
+    name = Path(scout.cursor()).name
+    row = int(name.split("-")[1].split(".")[0])
+    if name != material.held_item(kind, row):
+        raise Invalid(f"the cursor is on {name}")
+    if row >= material.HELD_FILES - 1:
+        raise Invalid("the key was held until the last row")
+    if row - START_ROW < 5:
+        raise Invalid(f"the held key moved the cursor by {row - START_ROW} rows only")
+    moves = [read for _, read, _, moved in result["frames"] if moved]
+    data = {
+        "rows": row - START_ROW,
+        # One for the press, one when the delay is over, and then one for each interval.
+        "expected_rows": 2 + int((options["hold_ms"] - options["repeat_delay"]) * options["repeat_rate"] / 1000),
+        "held_ns": result["released"] - result["pressed"],
+        "hold": parts[0],
+        "settle": parts[1],
+        "rested": rested,
+        "list_still_ms": (moves[-1] - result["released"]) / 1e6 if moves else 0,
+        "frames": result["frames"],
+        "released": result["released"],
+    }
+    if preview:
+        data["preview"] = _final_preview(result, row, now)
+    return data, [] if rested else ["scout was still busy 15 s after the key went up"]
+
+
+def hold(turn: Turn) -> None:
+    """A key really held down: one press, the program's own repeats, one release. Without and with previews, over the same
+    rows. What was put off until the release counts too, in a segment of its own."""
+    if turn.binary.label == FLOOR:
+        return _hold_floor(turn)
+    for kind in material.HELD:
+        folder = turn.files / "held" / kind
+        scout = Scout(turn.stage, turn.binary, folder / material.held_item(kind, START_ROW))
+        try:
+            scout.wait_shown()
+            scout.warm_up(3.5)
+            _practise(turn, scout)
+            for preview in ("preview", "plain"):
+                if preview == "plain":
+                    _hide_preview(turn, 500)
+                    turn.stage.keys("gg")
+                    turn.stage.keys("j" * START_ROW)
+                scout.expect(folder / material.held_item(kind, START_ROW))
+                # The message about the copied path goes away by itself, which must not happen while the key is held.
+                turn.stage.keys("-k", "Escape", settle=300)
+                data, problems = _held_rows(turn, scout, kind, preview == "preview")
+                turn.emit(f"{kind}-{preview}", data, scout.backend(), problems)
+        finally:
+            scout.close()
+
+
+def _hold_floor(turn: Turn) -> None:
+    """The reference program draws a barcode as soon as the key goes up, or after a delay of known length."""
+    subject = Floor(turn.stage, turn.binary)
+    try:
+        samples: dict[int, list[dict[str, Any]]] = {delay: [] for delay in DELAYS}
+        number = 0
+        for _ in range(turn.options["delay_samples"]):
+            for delay in turn.random.sample(DELAYS, len(DELAYS)):
+                subject.set_delay(delay)
+                result = _hold(turn, FLOOR, "l", 100, 100, lambda: None) | {"quiet_ms": 100}
+                number += 1
+                shown = _final_preview(result, number, result["frames"][-1][2])
+                if shown["failure"]:
+                    raise Invalid(f"the reference program: {shown['failure']}")
+                [(arrived, drawn)] = subject.stamps(1)
+                stamps = {"key_arrived": (arrived - result["released"]) / 1e6, "handed_over": (drawn - result["released"]) / 1e6}
+                samples[delay].append({"visible": shown["visible"], "shared": False} | stamps)
+        for delay, found in samples.items():
+            turn.emit(f"delay-{delay}", {"samples": found}, subject.backend())
+    finally:
+        subject.close()
 
 
 def edges(turn: Turn) -> None:
@@ -520,6 +654,7 @@ class Part:
     seconds: int  # for one program, about
     fine: bool = False  # times pictures, so the output runs at the high rate
     floor: bool = False  # also measures the reference program
+    floor_cases: tuple[str, ...] = ()  # the reference program's, where they aren't the same
 
 
 def _walks(folder: str) -> Part:
@@ -531,6 +666,14 @@ def parts(starts: int) -> dict[str, Part]:
         "validate": Part(validate, tuple(f"delay-{d}" for d in DELAYS), 22, fine=True, floor=True),
         "latency": Part(latency, ("key-to-row",), 18, fine=True, floor=True),
         "held": Part(held, ("held-key",), 13, fine=True, floor=True),
+        "hold": Part(
+            hold,
+            tuple(f"{kind}-{p}" for kind in material.HELD for p in ("preview", "plain")),
+            52,
+            fine=True,
+            floor=True,
+            floor_cases=tuple(f"delay-{d}" for d in DELAYS),
+        ),
         "idle": Part(idle, ("idle",), 12),
         "nav-small": _walks("small"),
         "nav-medium": _walks("medium"),

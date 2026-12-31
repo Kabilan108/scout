@@ -157,21 +157,21 @@ impl Screen {
 
     /// The whole output as it is.
     pub fn capture(&mut self) -> Result<Frame> {
-        self.copy_now(None)
+        Ok(self.copy_now(None)?.frame)
     }
 
     /// The part set with `look_at` as it is.
-    pub fn glance(&mut self) -> Result<Frame> {
+    pub fn glance(&mut self) -> Result<Shot> {
         self.copy_now(self.part)
     }
 
-    fn copy_now(&mut self, part: Option<Area>) -> Result<Frame> {
+    fn copy_now(&mut self, part: Option<Area>) -> Result<Shot> {
         self.stop_waiting();
         let (request, shape) = self.request(false, part)?;
         while self.state.copied.is_none() {
             self.queue.blocking_dispatch(&mut self.state)?;
         }
-        Ok(self.read(&request, shape)?.frame)
+        self.read(&request, shape)
     }
 
     /// The next picture that isn't the last one this function gave, or nothing if none came before `deadline`.

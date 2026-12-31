@@ -21,6 +21,9 @@
 //!   last picture must have, or `-`.
 //! - `rows STRIP RRGGBB MICROSECONDS QUIET LIMIT PID PAUSE ARGS...` types ARGS at a fixed rate and times every move of
 //!   a band of that color along a strip. PID and PAUSE are as in `time`.
+//! - `hold LIST CLOCK DATA MS QUIET LIMIT ARGS...` holds the key that ARGS types down for MS, answers `ok released`, and
+//!   follows a list and the barcode of a preview, whose columns are at CLOCK and DATA. It has a second answer.
+//! - `code LIST CLOCK DATA` reads that barcode.
 //! - `changes AREA MS` counts the pictures that change an area within so many milliseconds.
 //! - `opening AREA MOST READY ACTED LIMIT ARGS...` answers `ok armed`, then times a window that opens, sends it a key
 //!   once it looks like the kept picture READY, and times when it looks like ACTED. It has a second answer.
@@ -104,6 +107,12 @@ impl Session {
                 let waits = [milliseconds(quiet)?, milliseconds(limit)?];
                 return self.rows(strip, color, interval, waits, held, &keys::parse(arguments)?);
             }
+            ["hold", list, clock, data, hold, quiet, limit, arguments @ ..] => {
+                let waits = [milliseconds(quiet)?, milliseconds(limit)?];
+                let key = keys::parse(arguments)?.into_iter().next().ok_or("no key to hold")?;
+                return self.hold(key, milliseconds(hold)?, waits, list, [clock.parse()?, data.parse()?]);
+            }
+            ["code", list, clock, data] => return self.code(list, [clock.parse()?, data.parse()?]),
             ["changes", area, time] => return self.changes(area, milliseconds(time)?),
             ["opening", area, most, ready, acted, limit, arguments @ ..] => {
                 return self.opening(area, most.parse()?, [ready, acted], milliseconds(limit)?, &keys::parse(arguments)?);

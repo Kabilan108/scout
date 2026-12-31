@@ -124,7 +124,7 @@ impl Session {
         held: Option<(Pid, Duration)>,
         actions: &[Action],
     ) -> Result<String> {
-        let mut place = self.screen.glance()?.band(color, SAME);
+        let mut place = self.screen.glance()?.frame.band(color, SAME);
         let start = Instant::now();
         while let Some(shot) = self.screen.next_change(Instant::now() + BEFORE_KEYS)? {
             place = shot.frame.band(color, SAME);
@@ -185,11 +185,81 @@ impl Session {
         Ok(format!(r#"{{"start":{first},"pressed":[{pressed}],"resumed":{resumed},"frames":[{frames}]}}"#))
     }
 
+    /// Holds a key down for `hold` and lets go: one press, one release. The programs repeat it themselves, as with a real
+    /// keyboard. Then watches the list and the barcode of the preview until neither has changed for `quiet`. `list` and the
+    /// two columns of the code are in logical pixels, and all of it is read back as one part of the screen.
+    /// Answers "ok released" when the key goes up, since the caller has things to count from then on.
+    pub fn hold(
+        &mut self,
+        key: Action,
+        hold: Duration,
+        [quiet, limit]: [Duration; 2],
+        list: &str,
+        code: [usize; 2],
+    ) -> Result<String> {
+        let Action::Press(key) = key else { return Err("nothing to hold".into()) };
+        let list = self.area(list)?;
+        let [clock, data] = code.map(|x| x.saturating_sub(list.x));
+        let part = Area { width: data + 4, ..list };
+        self.screen.look_at(Some(part));
+        let mut last = self.screen.glance()?.frame;
+        // The scale of the output: the picture is in pixels.
+        let scaled = |x: usize| x * last.width / part.width;
+        let (clock, data, names) =
+            (scaled(clock), scaled(data), Area { x: 0, y: 0, width: scaled(list.width), height: usize::MAX / 2 });
+        let before = last.barcode(clock, data);
+        let pressed = self.screen.send(Action::Press(key))?;
+        sleep(hold);
+        let released = self.screen.send(Action::Release(key))?;
+        println!("ok\treleased");
+        // What is there as the key goes up, which nothing may change afterwards.
+        let first = self.screen.glance()?;
+        let mut shown = first.frame.barcode(clock, data);
+        let line = |shot: &Shot, code: Option<u8>, moved: bool| {
+            let number = code.map_or("null".to_owned(), |c| c.to_string());
+            format!("[{},{},{number},{moved}]", shot.committed, shot.read)
+        };
+        let mut frames = vec![line(&first, shown, false)];
+        last = first.frame;
+        let mut still = Instant::now();
+        let end = still + limit;
+        loop {
+            let now = Instant::now();
+            if now >= end || now >= still + quiet {
+                break;
+            }
+            let Some(shot) = self.screen.next_change(end.min(still + quiet))? else { continue };
+            let (code, moved) = (shot.frame.barcode(clock, data), shot.frame.differing(&last, names, SAME) > 0);
+            if shown != code || moved {
+                frames.push(line(&shot, code, moved));
+                still = Instant::now();
+                shown = code;
+            }
+            last = shot.frame;
+        }
+        self.screen.look_at(None);
+        let before = before.map_or("null".to_owned(), |c| c.to_string());
+        let settled = Instant::now() < end;
+        let frames = frames.join(",");
+        Ok(format!(r#"{{"pressed":{pressed},"released":{released},"before":{before},"settled":{settled},"frames":[{frames}]}}"#))
+    }
+
+    /// The number of the barcode on screen now, or nothing.
+    pub fn code(&mut self, list: &str, code: [usize; 2]) -> Result<String> {
+        let list = self.area(list)?;
+        let part = Area { width: code[1] - list.x + 4, ..list };
+        self.screen.look_at(Some(part));
+        let frame = self.screen.glance()?.frame;
+        self.screen.look_at(None);
+        let [clock, data] = code.map(|x| (x - list.x) * frame.width / part.width);
+        Ok(frame.barcode(clock, data).map_or("null".to_owned(), |c| c.to_string()))
+    }
+
     /// How many pictures within `time` changed a part of the screen, which is in logical pixels.
     pub fn changes(&mut self, area: &str, time: Duration) -> Result<String> {
         self.screen.look_at(Some(self.area(area)?));
         let end = Instant::now() + time;
-        let (mut last, mut count) = (self.screen.glance()?, 0_u32);
+        let (mut last, mut count) = (self.screen.glance()?.frame, 0_u32);
         while let Some(shot) = self.screen.next_change(end)? {
             count += u32::from(last.difference(&shot.frame).is_some());
             last = shot.frame;
