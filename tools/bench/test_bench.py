@@ -77,6 +77,11 @@ class Sums(unittest.TestCase):
         report.ROUNDS = rounds
         self.assertTrue(0.86 <= hits / 200 <= 0.99, hits)
 
+    def test_an_added_delay_is_shown_against_none(self) -> None:
+        table = {("validate", f"held-{ms}", "visible, ms", "qt"): {0: [4.0 + ms, 5.0 + ms, 9.0 + ms]} for ms in (0, 25)}
+        self.assertEqual(report.delays(table).splitlines()[-1].split("|")[3:6], [" 25       ", " 25      ", " 5          "])
+        self.assertIn("Not checked", report.delays({}))
+
     def test_verdicts_need_the_whole_interval(self) -> None:
         judge = lambda low, high, n=7: report.verdict(report.Estimate((low + high) / 2, low, high, n), 2)
         self.assertEqual([judge(1, 2), judge(2.1, 3), judge(1, 3), judge(1, 1.5, 4)], ["pass", "fail", "unknown", "unknown"])

@@ -194,6 +194,23 @@ def percentiles(table: dict[Key, Samples]) -> str:
     return grid(["one key to its row", "program", "samples", "p50 [95%]", "p95 [95%]", "p99 [95%]"], rows)
 
 
+def delays(table: dict[Key, Samples]) -> str:
+    """How much later the median picture came with a delay of known length than without."""
+    rows = []
+    for (part, case, name, label), samples in table.items():
+        kind, _, added = case.partition("-")
+        without = table.get((part, f"{kind}-0", name, label))
+        if part == "validate" and name == "visible, ms" and added != "0" and without:
+            cost, slow = median(pooled(without, without)), median(pooled(samples, samples))
+            what = "test program" if kind == "control" else f"{label}, held"
+            rows.append([what, label, added, number(slow - cost), number(cost)])
+    return (
+        grid(["what", "repeats of", "ms added", "ms seen", "ms without"], rows)
+        if rows
+        else "Not checked: the validate part is not in this data."
+    )
+
+
 def goals(table: dict[Key, Samples], label: str, reference: str, before: str) -> list[list[str]]:
     """Each goal with what was found. A goal without data stays in the table as unknown."""
     rows: list[list[str]] = []
@@ -325,6 +342,7 @@ def main() -> int:
     print("# Conditions\n\n" + conditions(records, chosen.quiet_load))
     print("\n# Goals\n\nPass or fail needs the whole 95% interval on one side, and 5 repeats.\n")
     print(grid(["program", "goal", "found [95%]", "limit", "verdict"], rows))
+    print("\n# Does the clock see a delay?\n\n" + delays(table))
     print("\n# Latency\n\n" + percentiles(table))
     print("\n# All figures\n\n" + figures(table, chosen.reference))
     print("\n# Invalid\n\n" + invalid(records) + notes(records))
