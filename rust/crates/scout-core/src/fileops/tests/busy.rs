@@ -241,3 +241,51 @@ fn a_task_that_just_ended_blames_no_file() {
     // Nothing to ask about, whatever the tasks do.
     assert_eq!(first_busy(&[], answers(&[]), |_| true), None);
 }
+
+/// If it were let through between two files, the rest of them would land elsewhere, and the task would end as if all was
+/// well.
+#[test]
+fn renames_on_the_way_cannot_redirect_a_task() {
+    for through_folder in [false, true] {
+        let tree = tree();
+        let path = |name: &str| tree.path().join(name);
+        fs::create_dir(path("target")).unwrap();
+        fs::create_dir(path("elsewhere")).unwrap();
+        // link1 -> link2 -> target, or a/b where a -> real and real/b -> ../target.
+        let (into, renamed) = if through_folder { (path("a/b"), path("real")) } else { (path("link1"), path("link2")) };
+        if through_folder {
+            fs::create_dir(&renamed).unwrap();
+            symlink("real", path("a")).unwrap();
+            symlink("../target", path("real/b")).unwrap();
+        } else {
+            symlink("link2", path("link1")).unwrap();
+            symlink("target", path("link2")).unwrap();
+        }
+        let asked = Arc::new(AtomicU64::new(0));
+        let step = {
+            // Right before the second file goes in, as a user's rename could come.
+            let (second, renamed, asked) = (into.join("file10.txt"), renamed.clone(), Arc::clone(&asked));
+            move |step: Step, to: &Path, _: &Cancel| {
+                if step != Step::Rename || to != second {
+                    return;
+                }
+                asked.fetch_add(1, Ordering::Relaxed);
+                let old = renamed.with_extension("old");
+                if renames(&renamed, &old) {
+                    return;
+                }
+                fs::rename(&renamed, old).unwrap();
+                if through_folder {
+                    fs::create_dir(&renamed).unwrap();
+                    symlink("../elsewhere", renamed.join("b")).unwrap();
+                } else {
+                    symlink("elsewhere", &renamed).unwrap();
+                }
+            }
+        };
+        let p = run_with(move_to(&[path("file2.txt"), path("file10.txt")], into), step);
+        assert_eq!((p.state, asked.load(Ordering::Relaxed)), (TaskState::Done, 1));
+        assert_eq!(names(path("target")), ["file10.txt", "file2.txt"]);
+        assert_eq!(names(path("elsewhere")), [""; 0]);
+    }
+}

@@ -40,8 +40,7 @@ Tony decides on the first section before the switch. The others are for referenc
   mode is set.
 - Undoing the move of two names of one file works on a disk without creation times too. The Qt build leaves the second one alone
   there, since moving the first changes the only time it has to go by.
-- While a copy or a move runs, renames and new files also keep away from a copy that had to be called "name (2)", and from every
-  symlink on the way to the task's files. Other tasks wait for those symlinks too.
+- While a copy or a move runs, renames and new files also keep away from a copy that had to be called "name (2)".
 - A restore also keeps other tasks away from the item's info file in the trash.
 - A folder that can't be read to the end shows an error when it is listed. The Qt build shows the part it could read.
 - Saving several files, or choosing a folder, says so when the folder is gone.

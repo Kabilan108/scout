@@ -221,6 +221,8 @@ pub(super) struct Claims {
     entries: HashSet<Key>,
     /// The folders that these are in, up to the root, and every symlink on the way there with what it leads through.
     above: HashSet<Key>,
+    /// The folders whose way is in `above`.
+    walked: HashSet<PathBuf>,
 }
 
 /// Paths alone would miss bind mounts and folders that ignore case, and files alone what doesn't exist yet.
@@ -323,7 +325,6 @@ impl Claims {
         let cleaned = clean(&given);
         // The kernel follows "link/.." to where the link leads, and people read it as the folder the link is in.
         let entry = real.resolved_entry(&given);
-        let new = given.parent().filter(|folder| !self.above.contains(&Key::Path((*folder).to_owned())));
         for path in [Some(&cleaned), Some(&entry).filter(|entry| **entry != cleaned)].into_iter().flatten() {
             let (folder, name) = path.parent().zip(path.file_name()).unwrap_or((path, OsStr::new("")));
             self.entries.extend(real.keys(&folder.join(name)));
@@ -335,9 +336,13 @@ impl Claims {
                 self.above.extend(real.keys(above));
             }
         }
-        // Last, as these come without the root, and the loop above would stop at them.
-        for (path, (dev, ino)) in new.and_then(|folder| real.way_to(folder)).into_iter().flat_map(|way| &way.passed) {
-            self.above.extend([Key::Path(path.clone()), Key::File(*dev, *ino)]);
+        // Last, as these come without the root, and the loop above would stop at them. Once for each folder: that its path is
+        // among the claims doesn't mean that anybody has gone there.
+        if let Some(folder) = given.parent().filter(|folder| !self.walked.contains(*folder))
+            && let Some(way) = real.way_to(folder)
+        {
+            self.above.extend(way.passed.iter().flat_map(|(path, (dev, ino))| [Key::Path(path.clone()), Key::File(*dev, *ino)]));
+            self.walked.insert(folder.to_owned());
         }
     }
 
@@ -612,6 +617,54 @@ mod tests {
                 assert!(missing.is_empty(), "{missing:?}");
                 assert!(claims.conflict(&deleting("/")));
             }
+        }
+    }
+
+    /// Whatever the ones before them had claimed by then.
+    #[test]
+    fn the_links_to_every_source_are_claimed() {
+        let tree = tempfile::Builder::new().prefix("scout-test-").tempdir().unwrap();
+        let path = |name: &str| tree.path().join(name);
+        for folder in ["target", "far/in"] {
+            std::fs::create_dir_all(path(folder)).unwrap();
+        }
+        for (target, link) in [("middle", "first"), ("last", "middle"), ("target", "last"), ("far/in", "aside")] {
+            std::os::unix::fs::symlink(target, path(link)).unwrap();
+        }
+        let claims = |sources: [&str; 2]| Claims::of(&Job::Delete { sources: sources.map(path).to_vec() });
+        let delete = |name: &str| Claims::of(&Job::Delete { sources: vec![path(name)] });
+        for sources in [
+            // The same folder directly, and through the links.
+            ["target/a", "first/b"],
+            ["first/b", "target/a"],
+            // The kernel goes on from far, where there is no such folder, and people read it as the link beside.
+            ["aside/../first/sub/a", "first/b"],
+        ] {
+            for link in ["first", "middle", "last", "target"] {
+                assert!(claims(sources).conflict(&delete(link)), "{sources:?} and {link}");
+            }
+        }
+    }
+
+    /// Taking one of them away waits, and going through them doesn't.
+    #[test]
+    fn tasks_on_the_same_way_run_beside_each_other() {
+        let tree = tempfile::Builder::new().prefix("scout-test-").tempdir().unwrap();
+        let path = |name: &str| tree.path().join(name);
+        for folder in ["real", "target", "alpha"] {
+            std::fs::create_dir(path(folder)).unwrap();
+        }
+        let links = [("middle", "first"), ("a/b", "middle"), ("real", "a"), ("../target", "real/b"), ("real", "beside")];
+        links.iter().for_each(|(target, link)| std::os::unix::fs::symlink(target, path(link)).unwrap());
+        let copy = |from: &str, into: &str| Claims::of(&Job::Copy { sources: vec![path(from)], into: path(into) });
+        let copying = copy("file2.txt", "first");
+        for name in ["middle", "real", "real/b"] {
+            let taking =
+                [Job::Delete { sources: vec![path(name)] }, Job::Move { sources: vec![path(name)], into: path("alpha") }];
+            taking.iter().for_each(|job| assert!(copying.conflict(&Claims::of(job)), "{job:?}"));
+        }
+        for into in ["first", "middle", "a/b", "beside", "target"] {
+            assert!(!copying.conflict(&copy("notes.md", into)), "{into}");
         }
     }
 

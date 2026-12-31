@@ -124,3 +124,5 @@ crossDeviceMoveKeepsOriginalsChangedAfterTheCopy	scout-core:fileops::tests::acro
 crossDeviceMoveKeepsAFolderChangedWhileItsEntriesGo	scout-core:fileops::tests::across::a_folder_that_changes_while_it_is_emptied_stays
 crossDeviceMoveWithoutBirthTimes	scout-core:fileops::tests::across::moves_from_a_disk_without_birth_times_are_complete
 crossDeviceMoveIgnoresTheOrderAttributesAreListedIn	scout-core:fileops::tests::across::the_order_of_attributes_is_no_change
+everyLinkOnTheWayToATaskIsInUse	scout-core:fileops::tests::busy::every_link_on_the_way_is_busy, scout-core:fileops::queue::tests::tasks_on_the_same_way_run_beside_each_other, scout-core:fileops::queue::tests::the_links_to_every_source_are_claimed
+renamesOnTheWayCantRedirectATask	scout-core:fileops::tests::busy::renames_on_the_way_cannot_redirect_a_task
