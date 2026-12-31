@@ -41,6 +41,11 @@ EOF
         kill "$SWAY_PID" 2> /dev/null
         exit 1
     fi
+    # An idle virtual keyboard for the whole run. Without one, each wtype session
+    # adds the seat's keyboard and takes it away again, and a scout busy for longer
+    # than the session never sees its keys. 4000000 ms is the longest wtype sleeps.
+    wtype -s 4000000 &
+    KEYBOARD_PID=$!
     export XDG_CONFIG_HOME=$HARNESS/xdg/config XDG_STATE_HOME=$HARNESS/xdg/state
     export XDG_DATA_HOME=$HARNESS/xdg/data XDG_CACHE_HOME=$HARNESS/xdg/cache
     [ -n "${SCOUT_FONTS:-}" ] && export FONTCONFIG_FILE=$SCOUT_FONTS
@@ -51,7 +56,7 @@ EOF
 
 stop_sway() {
     [ -n "${SCOUT_PID:-}" ] && kill "$SCOUT_PID" 2> /dev/null
-    kill "$SWAY_PID" 2> /dev/null
+    kill "$KEYBOARD_PID" "$SWAY_PID" 2> /dev/null
 }
 
 # launch BIN [ARGS...]: start scout in the background; its pid lands in SCOUT_PID.
@@ -65,15 +70,14 @@ launch() {
 
 # keys ARGS...: one wtype session. A run of keys goes in one word ("vjj");
 # separate words get a space typed between them, and Space is a scout key.
-# The virtual keyboard leaves the window when the session ends, which cancels
-# pending prefix keys, so screenshot a which-key popup with keys_during.
+# Pending prefix keys stay pending after the session, so screenshot a
+# which-key popup with keys_during, which cancels them after.
 keys() {
     wtype -s 400 "$@" -s 200
 }
 
-# keys_during SECONDS NAME ARGS...: send keys, screenshot after SECONDS while
-# that keyboard session is still open, then wait for it. Ending the session
-# cancels the pending keys, so leave Escape out of ARGS.
+# keys_during SECONDS NAME ARGS...: send keys, screenshot after SECONDS, then
+# cancel what they left pending with Escape. Leave Escape out of ARGS.
 keys_during() {
     local delay=$1 name=$2
     shift 2
@@ -82,6 +86,7 @@ keys_during() {
     sleep "$delay"
     shot "$name" 0
     wait "$typing"
+    keys -k Escape
 }
 
 # shot NAME [DELAY]: screenshot the headless output to $OUT/NAME.png.

@@ -57,9 +57,10 @@ is one virtual keyboard session, and that drives most surprises:
 
 - A run of keys goes in one word: `keys vjj`. Separate words get a space typed
   between them, and Space marks a file.
-- The keyboard leaves the window when the session ends, which cancels pending
-  prefix keys and hides which-key. Screenshot a popup that waits on more keys
-  with `keys_during`, and leave Escape out of its keys.
+- Pending prefix keys stay pending after a session ends; an idle virtual
+  keyboard from `start_sway` keeps the window focused between sessions. Screenshot
+  a popup that waits on more keys with `keys_during`, which presses Escape
+  afterwards, and leave Escape out of its keys.
 - Background jobs: wait on the job's pid (`wait $!`). A bare `wait` also waits
   for scout and hangs.
 
