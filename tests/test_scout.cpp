@@ -84,6 +84,8 @@ struct Gate {
     }
 };
 Gate copyGate, unlinkGate;
+// Holds lstat() of paths in a folder named "stalled" on other threads, as a dead network mount would.
+Gate lookupGate;
 std::function<int()> syncHook; // returns an errno
 std::function<int(const char *name)> setxattrHook; // the errno for an attribute a copy can't get, or 0
 std::atomic_bool breakReaddir = false; // reading any folder named "broken" fails after one entry
@@ -97,6 +99,13 @@ std::function<int(const QString &from, const QString &to)> renameFault;
 extern "C" ssize_t copy_file_range(int in, off64_t *inOffset, int out, off64_t *outOffset, size_t size, unsigned flags) {
     copyGate.pass();
     return syscall(SYS_copy_file_range, in, inOffset, out, outOffset, size, flags);
+}
+
+extern "C" int lstat(const char *path, struct stat *st) noexcept {
+    static const auto real = reinterpret_cast<int (*)(const char *, struct stat *)>(dlsym(RTLD_NEXT, "lstat"));
+    if (lookupGate.closed && strstr(path, "/stalled/") && gettid() != getpid())
+        lookupGate.pass();
+    return real(path, st);
 }
 
 extern "C" int unlinkat(int dir, const char *path, int flags) noexcept {
@@ -3822,7 +3831,7 @@ private slots:
         QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
         bool busyWhenFinished = true;
         connect(w.tasks(), &TaskManager::taskFinished, this,
-                [&] { busyWhenFinished = TaskManager::busyWith({base + QStringLiteral("/a")}); });
+                [&] { busyWhenFinished = bool(TaskManager::busyWith({base + QStringLiteral("/a")})); });
         const auto open = qScopeGuard([] { copyGate.closed = false; });
         copyGate.closed = true;
         w.tasks()->start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/a"));
@@ -3947,9 +3956,10 @@ private slots:
         QTRY_COMPARE(copyGate.waiting.load(), 2);
         // Has to wait, as two tasks run already.
         Task *remove = tasks.start(Task::Delete, {base + QStringLiteral("/link/inner")});
-        QTRY_VERIFY(TaskManager::busyWith({base + QStringLiteral("/alpha/inner/new.txt")}));
+        // Even before its worker has looked up where `link` leads.
+        QVERIFY(TaskManager::busyWith({base + QStringLiteral("/alpha/inner/new.txt")}));
         QVERIFY(TaskManager::busyWith({base + QStringLiteral("/alpha/inner")}));
-        QVERIFY(!TaskManager::busyWith({base + QStringLiteral("/alpha/one.md")}));
+        QTRY_VERIFY(!TaskManager::busyWith({base + QStringLiteral("/alpha/one.md")}));
         // Cancelled while it waits, it is out of the way at once.
         remove->cancel();
         QTRY_COMPARE(remove->progress().state, Task::Cancelled);
@@ -3957,6 +3967,109 @@ private slots:
         copyGate.closed = false;
         QTRY_COMPARE(finished.size(), 3);
         QVERIFY(QFileInfo::exists(base + QStringLiteral("/alpha/inner/deep.txt")));
+    }
+
+    void renamesWaitForTasksToLookUpTheirPaths() {
+        const QString base = makeTree(), alpha = base + QStringLiteral("/alpha");
+        QVERIFY(QFile::link(alpha, base + QStringLiteral("/link")));
+        writeFile(base + QStringLiteral("/stalled/far.txt"));
+        writeFile(base + QStringLiteral("/stalled/other.txt"));
+        MainWindow w(alpha, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        w.cd(alpha, QStringLiteral("one.md"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("one.md"));
+        w.runCommandLine(QStringLiteral("rename two.md"));
+        QTRY_COMPARE(w.undoDepth(), 1);
+        QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { lookupGate.closed = false; });
+        lookupGate.closed = true;
+        // Hangs looking up its source, so it hasn't seen that `link` leads to alpha.
+        Task *copy = w.tasks()->start(Task::Copy, {base + QStringLiteral("/stalled/far.txt")}, base + QStringLiteral("/link/inner"));
+        QTRY_COMPARE(lookupGate.waiting.load(), 1);
+        const auto refused = [&](const char *what) {
+            QVERIFY2(w.statusBar()->message().contains(QStringLiteral("while a task is still starting")),
+                     qPrintable(QLatin1String(what) + QStringLiteral(": ") + w.statusBar()->message()));
+        };
+
+        // Where the copy goes, and anywhere else, as the paths could lead anywhere.
+        for (const QString &path : {alpha + QStringLiteral("/inner"), base + QStringLiteral("/beta/new.txt")})
+            QCOMPARE(TaskManager::busyWith({path}).reason, TaskManager::Busy::Starting);
+        w.cd(alpha, QStringLiteral("inner"));
+        QTRY_COMPARE(currentName(w), QStringLiteral("inner"));
+        w.runCommandLine(QStringLiteral("rename moved"));
+        refused("rename");
+        w.runCommandLine(QStringLiteral("touch inner/far.txt"));
+        refused("touch");
+        w.runCommandLine(QStringLiteral("undo"));
+        refused("undo");
+        QCOMPARE(w.undoDepth(), 1);
+        w.bulkRenameWith([](const QStringList &lines) {
+            QStringList out = lines;
+            for (QString &l : out)
+                if (l == QLatin1String("two.md"))
+                    l = QStringLiteral("three.md");
+            return out;
+        });
+        QVERIFY(w.prompt()->isOpen());
+        keys(w, QStringLiteral("y"));
+        refused("bulk rename");
+        QVERIFY(w.statusBar()->message().contains(QStringLiteral("nothing renamed")));
+        for (const char *kept : {"/inner", "/two.md"})
+            QVERIFY2(QFileInfo::exists(alpha + QLatin1String(kept)), kept);
+        for (const char *made : {"/moved", "/inner/far.txt", "/one.md", "/three.md"})
+            QVERIFY2(!QFileInfo::exists(alpha + QLatin1String(made)), made);
+
+        lookupGate.closed = false;
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(copy->progress().state, Task::Done);
+        QVERIFY(QFile::exists(alpha + QStringLiteral("/inner/far.txt")));
+        QVERIFY(!TaskManager::busyWith({alpha + QStringLiteral("/inner")}));
+
+        // A task cancelled before it ran never will, even if it is stuck.
+        lookupGate.closed = true;
+        Task *stuck = w.tasks()->start(Task::Delete, {base + QStringLiteral("/stalled/other.txt")});
+        QTRY_COMPARE(lookupGate.waiting.load(), 1);
+        QVERIFY(TaskManager::busyWith({base + QStringLiteral("/beta/new.txt")}));
+        stuck->cancel();
+        QVERIFY(!TaskManager::busyWith({base + QStringLiteral("/beta/new.txt")}));
+        QCOMPARE(lookupGate.waiting.load(), 1);
+        lookupGate.closed = false;
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(stuck->progress().state, Task::Cancelled);
+        QVERIFY(QFile::exists(base + QStringLiteral("/stalled/other.txt")));
+    }
+
+    void aTaskWithoutAThreadYetIsStarting() {
+        const QString base = makeTree();
+        QVERIFY(QFile::link(base + QStringLiteral("/alpha"), base + QStringLiteral("/link")));
+        QDir().mkpath(base + QStringLiteral("/gamma"));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] {
+            copyGate.closed = false;
+            lookupGate.closed = false;
+        });
+        copyGate.closed = true;
+        lookupGate.closed = true;
+        tasks.start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/beta"));
+        tasks.start(Task::Copy, {base + QStringLiteral("/file10.txt")}, base + QStringLiteral("/beta"));
+        QTRY_COMPARE(copyGate.waiting.load(), 2);
+        // With these stuck looking up their paths, every thread of the pool is taken.
+        constexpr int kStuck = 30;
+        for (int i = 0; i < kStuck; ++i) {
+            const QString file = base + QStringLiteral("/stalled/f%1").arg(i);
+            writeFile(file);
+            tasks.start(Task::Copy, {file}, base + QStringLiteral("/gamma"));
+        }
+        QTRY_COMPARE(lookupGate.waiting.load(), kStuck);
+        tasks.start(Task::Delete, {base + QStringLiteral("/link/inner")});
+        QCOMPARE(TaskManager::busyWith({base + QStringLiteral("/alpha/inner")}).reason, TaskManager::Busy::Starting);
+        lookupGate.closed = false;
+        QTRY_COMPARE_WITH_TIMEOUT(TaskManager::busyWith({base + QStringLiteral("/alpha/inner")}).reason, TaskManager::Busy::InUse, 10000);
+        copyGate.closed = false;
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), kStuck + 3, 30000);
+        QVERIFY(!QFileInfo::exists(base + QStringLiteral("/alpha/inner")));
     }
 
     void overlappingTasksAreRecognized() {

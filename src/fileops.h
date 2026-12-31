@@ -96,10 +96,17 @@ public:
     // Moves each pair's first path to exactly its second path, never replacing anything.
     Task *startRestore(const QList<QPair<QString, QString>> &moves);
     QList<Task *> tasks() const { return m_tasks; }
-    // True if an unfinished task of any manager takes or makes one of `paths`,
+    struct Busy {
+        // Starting: a task hasn't looked up where its paths lead yet, so they
+        // could lead to any of `paths`.
+        enum Reason { No, InUse, Starting } reason = No;
+        explicit operator bool() const { return reason != No; }
+    };
+    // Whether an unfinished task of any manager takes or makes one of `paths`,
     // something inside one, or a folder one is in. Renames and new files check
-    // this first, as they don't wait in the queue.
-    static bool busyWith(const QStringList &paths);
+    // this first, as they don't wait in the queue. May wait a moment for tasks
+    // that are about to look up their paths.
+    static Busy busyWith(const QStringList &paths);
     int activeCount() const;
     void clearFinished();
     // Blocks until every running task finishes. Used by tests and on quit.

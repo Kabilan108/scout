@@ -74,21 +74,27 @@ bool parseBool(const QString &value, bool current) {
            v == QLatin1String("1");
 }
 
-QString busyMessage(const QString &what) {
-    return QStringLiteral("can't %1 while a task is using it; try again when it finishes").arg(what);
+QString busyReason(TaskManager::Busy busy) {
+    return busy.reason == TaskManager::Busy::Starting ? QStringLiteral("a task is still starting") : QStringLiteral("a task is using it");
+}
+
+QString busyMessage(const QString &what, TaskManager::Busy busy) {
+    return QStringLiteral("can't %1 while %2; try again when it finishes").arg(what, busyReason(busy));
 }
 
 // Renames and new entries don't wait in the task queue, so they leave alone
-// what a task is working on. Returns the first rename that has to.
-std::optional<QPair<QString, QString>> busyRename(const QList<QPair<QString, QString>> &renames) {
-    const auto busy = std::find_if(renames.begin(), renames.end(), [](const auto &pair) { return TaskManager::busyWith({pair.first, pair.second}); });
-    return busy == renames.end() ? std::nullopt : std::optional(*busy);
+// what a task is working on. Returns where the first rename that has to comes from, and why.
+std::optional<std::pair<QString, TaskManager::Busy>> busyRename(const QList<QPair<QString, QString>> &renames) {
+    for (const auto &[from, to] : renames)
+        if (const auto busy = TaskManager::busyWith({from, to}))
+            return std::pair(from, busy);
+    return std::nullopt;
 }
 
 // Renames without ever replacing an existing entry, dangling symlinks included.
 QString renamePath(const QString &from, const QString &to) {
-    if (TaskManager::busyWith({from, to}))
-        return busyMessage(QStringLiteral("rename %1").arg(baseName(from)));
+    if (const auto busy = TaskManager::busyWith({from, to}))
+        return busyMessage(QStringLiteral("rename %1").arg(baseName(from)), busy);
     struct stat st {};
     if (lstat(QFile::encodeName(to).constData(), &st) == 0)
         return QStringLiteral("%1 already exists").arg(baseName(to));
@@ -1461,8 +1467,8 @@ void MainWindow::createPath(const QString &input) {
         error(QStringLiteral("%1 already exists").arg(tilde(path)));
         return;
     }
-    if (TaskManager::busyWith({path})) {
-        error(busyMessage(QStringLiteral("create %1").arg(tilde(path))));
+    if (const auto busy = TaskManager::busyWith({path})) {
+        error(busyMessage(QStringLiteral("create %1").arg(tilde(path)), busy));
         return;
     }
     bool ok = false;
@@ -2875,8 +2881,8 @@ void MainWindow::undo() {
             current << now;
         }
     }
-    if (step.kind == UndoStep::Renames && busyRename(back)) {
-        error(busyMessage(QStringLiteral("undo %1").arg(step.description)));
+    if (const auto busy = step.kind == UndoStep::Renames ? busyRename(back) : std::nullopt) {
+        error(busyMessage(QStringLiteral("undo %1").arg(step.description), busy->second));
         m_undo.append(step);
         return;
     }
@@ -3172,7 +3178,7 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
             QStringLiteral("rename"),
             [this, renames, stamps] {
                 if (const auto busy = busyRename(renames))
-                    error(QStringLiteral("can't rename %1 while a task is using it; nothing renamed").arg(baseName(busy->first)));
+                    error(QStringLiteral("can't rename %1 while %2; nothing renamed").arg(baseName(busy->first), busyReason(busy->second)));
                 else
                     applyRenames(renames, true, stamps);
             },
