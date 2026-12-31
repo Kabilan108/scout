@@ -124,6 +124,14 @@ impl KeyMap {
     pub fn is_pending(&self) -> bool {
         !self.pending.is_empty() || self.count > 0
     }
+    /// What a key runs by itself: nothing was typed before it, and no longer sequence starts with it.
+    pub fn alone(&self, token: &str) -> Option<&Binding> {
+        let keys = [normalize_token(token)];
+        if self.is_pending() || self.has_longer(&keys) {
+            return None;
+        }
+        self.bindings.get(keys.as_slice())
+    }
     pub fn pending_keys(&self) -> &[String] {
         &self.pending
     }
