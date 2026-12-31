@@ -11,6 +11,22 @@ pub struct Frame {
     pub pixels: Vec<u8>,
 }
 
+/// How many bits a barcode has: eight of a number, then four that check it.
+const BITS: usize = 12;
+
+/// The four bits that tell a barcode from anything else that happens to look like one.
+fn check(number: usize) -> usize {
+    let (high, low) = (number >> 4, number & 15);
+    // The high half turned by one, so that no single wrong bit goes unnoticed.
+    low ^ ((high << 1 | high >> 3) & 15) ^ 5
+}
+
+/// The bits of a barcode from top to bottom, for a program that draws one.
+pub fn barcode_bits(number: u8) -> impl Iterator<Item = bool> {
+    let bits = usize::from(number) << 4 | check(number.into());
+    (0..BITS).rev().map(move |bit| bits >> bit & 1 == 1)
+}
+
 /// Where two frames differ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Area {
@@ -102,6 +118,39 @@ impl Frame {
         (best.len() >= 8).then_some((best.start + best.end) / 2)
     }
 
+    /// The number that a barcode shows. Its first column is bright for each bit and dark between two of them, and where that
+    /// is bright, the second column says the bit. `tools/bench/material.py` draws them.
+    pub fn barcode(&self, clock: usize, data: usize) -> Option<u8> {
+        let height = self.pixels.len().checked_div(self.stride)?;
+        let bright = |x: usize, y: usize| {
+            let at = y * self.stride + x * self.pixel_bytes;
+            self.pixels[at..at + 3].iter().map(|&c| u32::from(c)).sum::<u32>() > 3 * 128
+        };
+        let mut runs = Vec::with_capacity(BITS);
+        let mut start = None;
+        for y in 0..=height {
+            match (start, y < height && bright(clock, y)) {
+                (None, true) => start = Some(y),
+                (Some(from), false) => {
+                    runs.push(from..y);
+                    start = None;
+                    if runs.len() == BITS {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let tall = runs.iter().map(ExactSizeIterator::len);
+        let (least, most) = (tall.clone().min()?, tall.max()?);
+        if runs.len() < BITS || least < 5 || most > least + 2 + least / 4 {
+            return None;
+        }
+        let bits = runs.iter().fold(0, |bits, run| bits << 1 | usize::from(bright(data, (run.start + run.end) / 2)));
+        let number = bits >> 4;
+        (check(number) == bits & 15).then_some(u8::try_from(number).ok()?)
+    }
+
     /// Whether something other than a text cursor differs.
     pub fn changed_from(&self, other: &Frame) -> Option<Area> {
         self.difference(other).filter(|area| !area.is_text_cursor())
@@ -178,6 +227,31 @@ mod tests {
         assert_eq!(after.band([99; 3], 0), None);
         paint(&mut after, Area { x: 0, y: 50, width: 100, height: 20 }, 99);
         assert_eq!(after.band([98; 3], 1), Some(60));
+    }
+
+    #[test]
+    fn a_barcode_shows_its_number() {
+        let draw = |number: u8, bits: usize| {
+            let mut frame = Frame { width: 20, pixel_bytes: 4, stride: 80, red_first: false, pixels: vec![30; 80 * 300] };
+            for (i, bit) in barcode_bits(number).enumerate().take(bits) {
+                let y = 5 + i * 24;
+                paint(&mut frame, Area { x: 0, y, width: 10, height: 12 }, 220);
+                paint(&mut frame, Area { x: 10, y, width: 10, height: 12 }, if bit { 220 } else { 30 });
+            }
+            frame
+        };
+        for number in 0..=255 {
+            assert_eq!(draw(number, 12).barcode(5, 15), Some(number));
+            assert_eq!(draw(number, 11).barcode(5, 15), None);
+        }
+        for bit in 0..12 {
+            let mut damaged = draw(77, 12);
+            let y = 5 + bit * 24;
+            let was = damaged.pixels[(y + 6) * 80 + 15 * 4];
+            paint(&mut damaged, Area { x: 10, y, width: 10, height: 12 }, if was == 220 { 30 } else { 220 });
+            assert_eq!(damaged.barcode(5, 15), None, "bit {bit}");
+        }
+        assert_eq!(frame().barcode(5, 15), None);
     }
 
     #[test]

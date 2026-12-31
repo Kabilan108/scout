@@ -39,6 +39,7 @@ Times are for one program and one repeat. Each hold first starts every program o
 | `validate` | 22 | shows that the clock sees delays of 5, 10 and 25 ms |
 | `latency` | 18 | one key until its row is on screen, 45 times at uneven intervals |
 | `held` | 13 | the same for each of 80 keys at 30 a second, up and down 20 rows |
+| `hold` | 76 | `j` and `k` really held down for 2.5 s over text, small PNGs, and PNGs and JPEGs of 6 megapixels; and without previews |
 | `idle` | 12 | 5 s without input: processor time, context switches of every thread, PSS, RSS, USS. The warm-up has figures of its own |
 | `nav-small`, `nav-medium`, `nav-large` | 21 | `j` and `k` through 200, 5,000 or 100,000 files, never at an edge, at 30 and 120 keys a second, with and without the preview |
 | `browse` | 13 | folders, `G`, `gg`, a search and tabs |
@@ -81,6 +82,30 @@ left out. Context switches are known for live threads only. A sampler looks at t
 **An interval** is a bootstrap over whole repeats, drawn in pairs, since both programs of a repeat had the same machine.
 A goal passes or fails only if all of its interval is on one side and there are 5 repeats. Otherwise it is unknown.
 
+**A key held down** (`hold`) is one press and one release. The program repeats the key itself, at the rate that the compositor
+names (`--repeat-rate`, `--repeat-delay`), as with a real keyboard. Every repeat moves the cursor, far from both ends. Programs
+don't go equally far in the same time, so figures are per row, and the report shows the distances. Processor time and
+instructions come in two halves: until the release, and from there until the program rests. Work that was only put off is in
+the second.
+
+**The final preview** counts from the release. Every file's preview carries a barcode with the number of its row, in text as in
+pictures, and only that of the row under the cursor counts, from when it came to stay. A hold after which another file's preview
+stays, or none, or that never settles, is a failure: the report lists it, fails the goal, and counts it as "never" in the median.
+The reference program draws a barcode as soon as the key goes up, which gives this clock its own floor, error and delay check.
+
+The hold is up to one repeat longer by chance, alike for all programs of a repeat, so that no program is always let go at a
+moment that suits it. The goal compares in ms, since a preview that was there before the release has 0. It allows 17 ms more
+than the reference, one picture of a 60 Hz display.
+
+**Previews on the way** are those of other files that came by while the key was down. The barcode names each, and the raw data has
+them with their times (`came`). The report sets processor time beside them: in all, per row, and per preview shown. A program
+that shows under 80% of the reference's previews is marked, and can't pass the CPU goal with that: it did less and wasn't
+faster. Over small PNGs at least 5 have to come by, for the user to skim them, or the hold is a failure. What moving the cursor
+costs alone is in the holds without previews (`plain`).
+
+**CPU goals** are judged on processor time. The row of instructions below each passes and fails nothing. It says whether the
+instructions are on the same side of the limit, and the report lists where they aren't.
+
 ## Validity
 
 - Every result shows that its keys arrived. Scout copies the path under its cursor (`yp`), and that has to be the one that the
@@ -93,6 +118,9 @@ A goal passes or fails only if all of its interval is on one side and there are 
 - Each result says what drew the window: open graphics devices, loaded libraries, and what Rune logs. A program that changes
   its renderer during a measurement makes it invalid. Startup and dialogs are over before Rune changes.
 - The order of programs is shuffled anew in each repeat, from `--seed`.
+- When the disk has more to write than it can take, every program on the machine stops, for up to 12 seconds here, and so does
+  whatever measures them. Each turn first waits for a calm disk. A result during which the disk still held everything up for more
+  than half a second, or a twentieth of its time, is invalid.
 
 ## When a result stands out
 

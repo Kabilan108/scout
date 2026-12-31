@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 
 
 # Of the raw data. report.py reads only its own.
-FORMAT = 2
+FORMAT = 5
 NVIDIA = "/run/opengl-driver/share/vulkan/icd.d/nvidia_icd.json"
 
 
@@ -64,6 +64,9 @@ def arguments() -> argparse.Namespace:
     parser.add_argument("--latency-samples", type=int, default=45, help="keys per repeat")
     parser.add_argument("--memory-rounds", type=int, default=20)
     parser.add_argument("--idle-seconds", type=float, default=5)
+    parser.add_argument("--hold-ms", type=int, default=2500, help="how long the hold part holds a key down")
+    parser.add_argument("--repeat-delay", type=int, default=400, help="ms until a held key repeats")
+    parser.add_argument("--repeat-rate", type=int, default=30, help="repeats of a held key per second")
     parser.add_argument("--late-ms", type=float, default=20, help="a paced run with a key later than this is invalid")
     parser.add_argument("--starts", type=int, default=3, help="starts per repeat")
     chosen = parser.parse_args()
@@ -141,10 +144,13 @@ def run_part(name: str, options: dict[str, Any], binaries: list[Binary], files: 
         for repeat, position, binary in turns(binaries, options["repeats"], options["seed"]):
             if repeat not in repeats:
                 continue
-            missing = list(part.cases)
+            missing = list(part.floor_cases if binary.label == parts.FLOOR and part.floor_cases else part.cases)
             # The same pauses and directions for every program in a repeat.
             pauses = random.Random(f"{options['seed']}-{name}-{repeat}")
+            waited = probe.wait_for_disk()
+            counters, case_began = [probe.machine_counters()], [time.monotonic()]
             began = {
+                "disk_wait_s": round(waited, 1),
                 "time": datetime.now(UTC).isoformat(),
                 "load_before": os.getloadavg(),
                 "gpu_busy_before": probe.gpu_busy_percent(),
@@ -155,12 +161,18 @@ def run_part(name: str, options: dict[str, Any], binaries: list[Binary], files: 
             ) -> None:
                 missing.remove(case)
                 problems = list(problems or [])
+                now, elapsed = probe.machine_counters(), time.monotonic() - case_began[0]
+                during = {counter: count - counters[0][counter] for counter, count in now.items()}
+                counters[0], case_began[0] = now, time.monotonic()
+                if stall := probe.stood_still(during, elapsed):
+                    problems.append(stall)
                 # A start and a dialog are over before Rune changes to the GPU, but one that may not has to be on the CPU.
                 early = name in ("startup", "chooser") and binary.renderer != "cpu"
                 if backend and binary.label != parts.FLOOR and not early:
                     if backend["used"] != (settled := Scout.settles_on[binary.label]):
                         problems.append(f"it drew with the {backend['used']}, not the {settled}")
                 record = context | began | {"case": case, "repeat": repeat, "position": position, "binary": binary.record}
+                record |= {"machine_during": during}
                 record |= {
                     "load_after": os.getloadavg(),
                     "backend": backend,
