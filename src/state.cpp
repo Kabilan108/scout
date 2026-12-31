@@ -11,6 +11,7 @@
 #include <QStandardPaths>
 
 #include <cerrno>
+#include <climits>
 #include <cstring>
 #include <fcntl.h>
 #include <functional>
@@ -51,13 +52,19 @@ bool writeAll(int fd, const QByteArray &data) {
 // cut could lose the new file, and then it counts as empty.
 QString replace(const QString &path, const QByteArray &contents) {
     auto failed = [](int err) { return QString::fromLocal8Bit(strerror(err)); };
-    QString target = path;
-    for (int links = 0; QFileInfo(target).isSymLink(); ++links) {
+    QByteArray final = QFile::encodeName(path);
+    // Each link is read from its own folder without folding "..", which the
+    // kernel follows through a folder that is itself a link; QFileInfo folds it.
+    for (int links = 0;; ++links) {
+        char next[PATH_MAX];
+        const ssize_t n = ::readlink(final.constData(), next, sizeof next);
+        if (n < 0)
+            break;
         if (links == 40)
             return failed(ELOOP);
-        target = QFileInfo(target).symLinkTarget();
+        const QByteArray target(next, qsizetype(n));
+        final = target.startsWith('/') ? target : final.left(final.lastIndexOf('/') + 1) + target;
     }
-    const QByteArray final = QFile::encodeName(target);
     struct stat old {};
     bool existing = false;
     // Opened for writing, so a file made read-only on purpose stays as it is.

@@ -3122,6 +3122,25 @@ private slots:
                  (QStringList{QStringLiteral("state.json"), QStringLiteral("state.json.lock")}));
     }
 
+    // scout -> elsewhere/folder and state.json -> ../real.json: the kernel reads
+    // elsewhere/real.json, and folding ".." away would write xdg/real.json instead.
+    void stateFileFollowsLinksAsTheKernelDoes() {
+        const QByteArray xdgState = qgetenv("XDG_STATE_HOME");
+        const auto restore = qScopeGuard([xdgState] { qputenv("XDG_STATE_HOME", xdgState); });
+        const QString root = m_root.path() + QStringLiteral("/state-folder-link");
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/xdg")));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/elsewhere/folder")));
+        qputenv("XDG_STATE_HOME", QFile::encodeName(root + QStringLiteral("/xdg")));
+        QCOMPARE(symlink("../elsewhere/folder", QFile::encodeName(root + QStringLiteral("/xdg/scout")).constData()), 0);
+        QCOMPARE(symlink("../real.json", QFile::encodeName(state::path()).constData()), 0);
+        writeFile(root + QStringLiteral("/xdg/real.json"), "someone else's\n");
+        state::setFontSize(6.5);
+        QCOMPARE(state::fontSize(), std::optional<double>(6.5));
+        QVERIFY(QFileInfo(state::path()).isSymLink());
+        QVERIFY(readAll(root + QStringLiteral("/elsewhere/real.json")).contains(QStringLiteral("6.5")));
+        QCOMPARE(readAll(root + QStringLiteral("/xdg/real.json")), QStringLiteral("someone else's\n"));
+    }
+
     void tabsRestoredOnlyWithoutAPath() {
         const QString base = makeTree();
         const QString alpha = base + QStringLiteral("/alpha"), beta = base + QStringLiteral("/beta");
