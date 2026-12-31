@@ -163,9 +163,14 @@ impl Scout {
         self.listings += 1;
         let (number, handle, options) = (self.listings, self.handle.clone(), self.options);
         self.folder(slot).asked = number;
+        let enters = slot == Slot::Current && matches!(look, Look::First);
         let spawned = rune::task::spawn("list-folder", move || {
             let found = look_at(&path, look, options);
             handle.update_if(move |s, tx| s.take_listing(number, slot, &path, found, tx));
+            if enters {
+                // What the last folder's previews used.
+                crate::memory::give_back();
+            }
         });
         if let Err(e) = spawned {
             self.folder(slot).since = Since::Unknown;
