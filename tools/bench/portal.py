@@ -107,7 +107,7 @@ class Client:
 class Portal:
     """The bus starts scout and the portal on demand. Only scout.portal is known to it, so no other backend answers."""
 
-    def __init__(self, folder: Path, binary: Path) -> None:
+    def __init__(self, folder: Path, binary: Path, variables: dict[str, str]) -> None:
         shutil.rmtree(folder, ignore_errors=True)
         services, portals = folder / "share/dbus-1/services", folder / "portals"
         services.mkdir(parents=True)
@@ -122,7 +122,7 @@ class Portal:
         start.chmod(0o755)
         for name, command in ((NAME, f"{binary} --service"), (PORTAL[0], str(start))):
             (services / f"{name}.service").write_text(f"[D-BUS Service]\nName={name}\nExec={command}\n")
-        environment = os.environ | {"XDG_DATA_DIRS": f"{folder}/share:{os.environ.get('XDG_DATA_DIRS', '')}", "RUNE_GPU_LOG": "1"}
+        environment = variables | {"XDG_DATA_DIRS": f"{folder}/share:{os.environ.get('XDG_DATA_DIRS', '')}"}
         del environment["DBUS_SESSION_BUS_ADDRESS"]
         self.log = (folder / "bus.log").open("w")
         self.daemon = subprocess.Popen(

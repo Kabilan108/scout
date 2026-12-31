@@ -1,6 +1,7 @@
-//! harness-input --control MS: a window of a few rectangles that does nothing but move one of them MS milliseconds
-//! after a key goes down. Timing it shows what the measurement itself adds, and that a delay of known length is seen.
-//! Prints when it got each key and when it handed over the picture, on the monotonic clock.
+//! harness-input --control: the least a program can do, to measure what measuring costs. A window with one marked row,
+//! which `j` moves down and `k` up as soon as the key arrives. It redraws those two rows and nothing else.
+//! `0`, `1`, `2` and `3` make every later move wait for 0, 5, 10 or 25 ms, which shows that a known delay is seen.
+//! For each move it prints when the key came and when it had handed over the picture, on the monotonic clock.
 
 use std::fs::File;
 use std::os::fd::AsFd;
@@ -19,61 +20,108 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 
 use crate::screen::{Result, now};
 
-const WIDTH: i32 = 1280;
-const HEIGHT: i32 = 800;
+/// Rows of scout's size, below a bar like its own.
+const TOP: i32 = 32;
 const ROW: i32 = 24;
-const ROWS: i32 = 30;
 const BACKGROUND: u32 = 0x001e_1e2e;
 const CURSOR: u32 = 0x0031_3244;
+/// evdev codes and what they do.
+const DOWN: u32 = 36;
+const UP: u32 = 37;
+const DELAYS: [(u32, u64); 4] = [(11, 0), (2, 5), (3, 10), (4, 25)];
 
 struct Control {
     delay: Duration,
     surface: wl_surface::WlSurface,
+    shm: wl_shm::WlShm,
     memory: File,
-    buffers: Vec<wl_buffer::WlBuffer>,
+    /// Two pictures, and the row that is marked in each.
+    buffers: Vec<(wl_buffer::WlBuffer, i32)>,
+    size: (i32, i32),
     row: i32,
     drawn: usize,
-    shown: bool,
 }
 
-pub fn run(delay: Duration) -> Result<()> {
+pub fn run() -> Result<()> {
     let connection = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init::<Control>(&connection)?;
     let qh = queue.handle();
     let compositor: wl_compositor::WlCompositor = globals.bind(&qh, 4..=4, ())?;
-    let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ())?;
     let shell: xdg_wm_base::XdgWmBase = globals.bind(&qh, 1..=1, ())?;
     let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=5, ())?;
     seat.get_keyboard(&qh, ());
     let surface = compositor.create_surface(&qh, ());
     shell.get_xdg_surface(&surface, &qh, ()).get_toplevel(&qh, ()).set_title("control".to_owned());
     surface.commit();
-    let size = WIDTH * HEIGHT * 4;
-    let memory: File = rustix::fs::memfd_create("control", rustix::fs::MemfdFlags::CLOEXEC)?.into();
-    memory.set_len(u64::try_from(size)? * 2)?;
-    let pool = shm.create_pool(memory.as_fd(), size * 2, &qh, ());
-    let buffers = (0..2).map(|i| pool.create_buffer(i * size, WIDTH, HEIGHT, WIDTH * 4, Format::Xrgb8888, &qh, ())).collect();
-    let mut control = Control { delay, surface, memory, buffers, row: 0, drawn: 0, shown: false };
+    let memory = rustix::fs::memfd_create("control", rustix::fs::MemfdFlags::CLOEXEC)?.into();
+    let shm = globals.bind(&qh, 1..=1, ())?;
+    let mut control =
+        Control { delay: Duration::ZERO, surface, shm, memory, buffers: Vec::new(), size: (1280, 800), row: 5, drawn: 0 };
     loop {
         queue.blocking_dispatch(&mut control)?;
     }
 }
 
 impl Control {
-    fn draw(&mut self) -> std::io::Result<()> {
-        self.drawn = (self.drawn + 1) % self.buffers.len();
-        let mut pixels = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
-        for y in 0..HEIGHT {
-            let color = if y / ROW == self.row { CURSOR } else { BACKGROUND };
-            for _ in 0..WIDTH {
-                pixels.extend(color.to_le_bytes());
-            }
+    fn open(&mut self, qh: &QueueHandle<Self>) -> Result<()> {
+        let (width, height) = self.size;
+        let size = width * height * 4;
+        self.memory.set_len(u64::try_from(size)? * 2)?;
+        let pool = self.shm.create_pool(self.memory.as_fd(), size * 2, qh, ());
+        let picture = BACKGROUND.to_le_bytes().repeat(usize::try_from(width * height)?);
+        for i in 0..2 {
+            self.memory.write_all_at(&picture, u64::try_from(i * size)?)?;
+            self.buffers.push((pool.create_buffer(i * size, width, height, width * 4, Format::Xrgb8888, qh, ()), self.row));
         }
-        self.memory.write_all_at(&pixels, (self.drawn * pixels.len()) as u64)?;
-        self.surface.attach(Some(&self.buffers[self.drawn]), 0, 0);
-        self.surface.damage_buffer(0, 0, WIDTH, HEIGHT);
+        self.surface.damage_buffer(0, 0, width, height);
+        self.draw(self.row)
+    }
+
+    fn draw(&mut self, before: i32) -> Result<()> {
+        self.drawn = 1 - self.drawn;
+        let marked = self.buffers[self.drawn].1;
+        self.fill(marked, BACKGROUND)?;
+        self.fill(self.row, CURSOR)?;
+        self.buffers[self.drawn].1 = self.row;
+        self.surface.attach(Some(&self.buffers[self.drawn].0), 0, 0);
+        for row in [before, self.row] {
+            self.surface.damage_buffer(0, TOP + row * ROW, self.size.0, ROW);
+        }
         self.surface.commit();
         Ok(())
+    }
+
+    fn fill(&self, row: i32, color: u32) -> Result<()> {
+        let (width, height) = self.size;
+        let start = i32::try_from(self.drawn)? * width * height + (TOP + row * ROW) * width;
+        let pixels = color.to_le_bytes().repeat(usize::try_from(width * ROW)?);
+        Ok(self.memory.write_all_at(&pixels, u64::try_from(start)? * 4)?)
+    }
+
+    fn key(&mut self, code: u32, connection: &Connection) -> Result<()> {
+        let got = now();
+        if let Some((_, delay)) = DELAYS.iter().find(|(c, _)| *c == code) {
+            self.delay = Duration::from_millis(*delay);
+        }
+        let step = i32::from(code == DOWN) - i32::from(code == UP);
+        let row = self.row + step;
+        if step == 0 || row < 0 || TOP + (row + 1) * ROW > self.size.1 {
+            return Ok(());
+        }
+        sleep(self.delay);
+        let before = std::mem::replace(&mut self.row, row);
+        self.draw(before)?;
+        connection.flush()?;
+        println!("{got} {}", now());
+        Ok(())
+    }
+}
+
+/// Nothing is worth measuring after a failure.
+fn check(result: Result<()>) {
+    if let Err(e) = result {
+        eprintln!("control: {e}");
+        std::process::exit(1);
     }
 }
 
@@ -86,13 +134,27 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Control {
         connection: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_keyboard::Event::Key { state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } = event {
-            let got = now();
-            sleep(control.delay);
-            control.row = (control.row + 1) % ROWS;
-            if control.draw().is_ok() && connection.flush().is_ok() {
-                println!("{got} {}", now());
-            }
+        if let wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } = event {
+            check(control.key(key, connection));
+        }
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Control {
+    fn event(
+        control: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        event: xdg_toplevel::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_toplevel::Event::Configure { width, height, .. } = event
+            && width > 0
+            && height > 0
+            && control.buffers.is_empty()
+        {
+            control.size = (width, height);
         }
     }
 }
@@ -104,12 +166,12 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Control {
         event: xdg_surface::Event,
         (): &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             surface.ack_configure(serial);
-            if !std::mem::replace(&mut control.shown, true) && control.draw().is_err() {
-                std::process::exit(1);
+            if control.buffers.is_empty() {
+                check(control.open(qh));
             }
         }
     }
@@ -146,6 +208,5 @@ delegate_noop!(Control: ignore wl_seat::WlSeat);
 delegate_noop!(Control: ignore wl_shm::WlShm);
 delegate_noop!(Control: ignore wl_buffer::WlBuffer);
 delegate_noop!(Control: ignore wl_surface::WlSurface);
-delegate_noop!(Control: ignore xdg_toplevel::XdgToplevel);
 delegate_noop!(Control: wl_shm_pool::WlShmPool);
 delegate_noop!(Control: wl_compositor::WlCompositor);

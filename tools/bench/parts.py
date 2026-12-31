@@ -4,9 +4,7 @@ A step that did not reach its state raises Invalid. The runner then records ever
 invalid, with the reason."""
 
 import json
-import os
 import random
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,11 +14,24 @@ from typing import Any
 import material
 import probe
 from portal import Portal
-from stage import NOISE, Binary, Invalid, Scout, Stage, key_count, prepare_config, typed
+from stage import (
+    CURSOR_ROW,
+    NOISE,
+    Binary,
+    Floor,
+    Invalid,
+    Scout,
+    Stage,
+    key_count,
+    prepare_config,
+    typed,
+)
 
 # The CPU and the GPU draw letters a little differently, and Rune changes from one to the other while it starts.
 # A listing without its names would miss over 5,000 pixels.
 START_NOISE = 1200
+# The label of the reference program.
+FLOOR = "floor"
 
 
 @dataclass
@@ -55,7 +66,7 @@ def idle(turn: Turn) -> None:
     try:
         scout.wait_shown()
         warm = scout.warm_up(5)
-        window = probe.Window(scout.pid, turn.stage.sway)
+        window = probe.Window(scout.pid, turn.stage.sway, turn.options["instructions"])
         time.sleep(turn.options["idle_seconds"])
         counted = window.stop()
         scout.alive()
@@ -70,7 +81,7 @@ def _walk(turn: Turn, scout: Scout, keys: list[str], interval_us: int) -> dict[s
     count = key_count(keys)
     if not probe.drain(scout.pid):
         raise Invalid("scout was busy before the keys")
-    window = probe.Window(scout.pid, turn.stage.sway)
+    window = probe.Window(scout.pid, turn.stage.sway, turn.options["instructions"])
     sent = json.loads(turn.stage.tell("pace", interval_us, *keys))
     quiet = probe.drain(scout.pid)
     counted = window.stop()
@@ -178,75 +189,128 @@ def browse(turn: Turn) -> None:
         scout.close()
 
 
-def latency(turn: Turn) -> None:
-    row = 5
-    scout = Scout(turn.stage, turn.binary, turn.files / "small" / material.item(row))
-    try:
-        scout.wait_shown()
-        scout.warm_up(3.5)
-        _practise(turn, scout)
-        samples = []
-        for _ in range(turn.options["latency_samples"]):
-            key = "j" if row < 8 else "k" if row > 22 else turn.random.choice("jk")
-            time.sleep(turn.random.uniform(0, 0.12))
-            result = _times(turn.stage, [key], 60)
-            row += 1 if key == "j" else -1
-            samples.append(
-                {
-                    "key": key,
-                    "list": finished(result, "list"),
-                    "preview": finished(result, "preview"),
-                    "pictures": len(result["pictures"]),
-                }
-            )
-        scout.expect(turn.files / "small" / material.item(row))
-        missing = sum(s["list"] is None for s in samples)
-        turn.emit("key-to-list", {"samples": samples}, scout.backend(), [f"{missing} keys changed no row"] if missing else [])
-    finally:
-        scout.close()
+Subject = Scout | Floor
 
 
-def validate(turn: Turn) -> None:
-    """Shows that the clock sees a delay. First with a program that draws after a known time, then with scout itself, held
-    for a known time by SIGSTOP."""
-    for delay in (0, 10, 25):
-        control = subprocess.Popen(
-            [os.environ["SCOUT_HARNESS_INPUT"], "--control", str(delay)], stdout=subprocess.PIPE, text=True
-        )
-        try:
-            turn.stage.tell("change", 250, 8000)
-            assert control.stdout
-            samples = []
-            for _ in range(15):
-                time.sleep(turn.random.uniform(0, 0.05))
-                result = _times(turn.stage, ["j"], 60)
-                got, drawn = map(int, control.stdout.readline().split())
-                shown = finished(result, "list")
-                samples.append(
-                    {
-                        "list": shown,
-                        "key_arrived": (got - result["pressed"]) / 1e6,
-                        "handed_over": (drawn - result["pressed"]) / 1e6,
-                    }
-                )
-            turn.emit(f"control-{delay}", {"delay_ms": delay, "samples": samples}, probe.backend(control.pid, ""))
-        finally:
-            control.kill()
-            control.wait()
-            turn.stage.tell("settle", 150, 8000)
+def _subject(turn: Turn) -> Subject:
+    """A scout that has settled, on a row with room above and below, or the reference program, which starts there too."""
+    if turn.binary.label == FLOOR:
+        return Floor(turn.stage, turn.binary)
     scout = Scout(turn.stage, turn.binary, turn.files / "small" / material.item(5))
     try:
         scout.wait_shown()
         scout.warm_up(3.5)
-        for pause in (0, 25):
-            samples = []
-            for i in range(15):
-                time.sleep(turn.random.uniform(0, 0.05))
-                result = _times(turn.stage, ["jk"[i % 2]], 60, held=(scout.pid if pause else 0, pause))
-                samples.append({"list": finished(result, "list")})
-            turn.emit(f"held-{pause}", {"delay_ms": pause, "samples": samples}, scout.backend())
-    finally:
+        _practise(turn, scout)
+    except BaseException:
         scout.close()
+        raise
+    return scout
+
+
+class Follower:
+    """Knows where the cursor row is on screen, and when keys brought it to where they lead."""
+
+    def __init__(self, turn: Turn, subject: Subject) -> None:
+        self.turn, self.subject = turn, subject
+        self.row, self.pitch = 5, 0
+        # One step there and back tells how high a row is. Every later key has to move the row by just that.
+        there, back = self._send("j", 33_333, (0, 0)), self._send("k", 33_333, (0, 0))
+        self.pitch = (there["frames"] or [[0, 0, 0]])[-1][2] - there["start"]
+        if self.pitch < 10 or back["frames"][-1][2] != there["start"]:
+            raise Invalid(f"j moved the cursor row by {self.pitch} pixels, and k did not take it back")
+
+    def _send(self, keys: str, interval_us: int, held: tuple[int, int]) -> dict[str, Any]:
+        result = json.loads(self.turn.stage.tell("rows", "strip", CURSOR_ROW, interval_us, 60, 4000, *held, keys))
+        result["stamps"] = self.subject.stamps(len(keys)) if isinstance(self.subject, Floor) else []
+        return result
+
+    def send(self, keys: str, interval_us: int = 33_333, held: tuple[int, int] = (0, 0)) -> list[dict[str, Any]]:
+        """Types only `j` or only `k`. A key counts as visible with the first picture that has the cursor on its row or
+        beyond, since a program may take several keys into one picture."""
+        result = self._send(keys, interval_us, held)
+        way = 1 if keys[0] == "j" else -1
+        self.row += way * len(keys)
+        samples: list[dict[str, Any]] = []
+        for i, pressed in enumerate(result["pressed"]):
+            goal = result["start"] + way * self.pitch * (i + 1)
+            found = next((n for n, (_, _, y) in enumerate(result["frames"]) if y is not None and (y - goal) * way >= -1), None)
+            sample: dict[str, Any] = {"key": keys[i], "picture": found, "visible": None}
+            if found is not None:
+                committed, read, _ = result["frames"][found]
+                sample["visible"] = {"committed": (committed - pressed) / 1e6, "read": (read - pressed) / 1e6}
+            if result["stamps"]:
+                arrived, drawn = result["stamps"][i]
+                sample |= {"key_arrived": (arrived - pressed) / 1e6, "handed_over": (drawn - pressed) / 1e6}
+            if held[0]:
+                sample["held_for"] = (result["resumed"] - pressed) / 1e6
+            samples.append(sample)
+        for sample, following in zip(samples, [*samples[1:], None]):
+            sample["shared"] = bool(following) and following["picture"] == sample["picture"]
+        if result["frames"] and result["frames"][-1][2] != result["start"] + way * self.pitch * len(keys):
+            raise Invalid("the cursor row ended elsewhere than the keys lead")
+        return samples
+
+    def finish(self, case: str, samples: list[dict[str, Any]]) -> None:
+        if isinstance(self.subject, Scout):
+            self.subject.expect(self.turn.files / "small" / material.item(self.row))
+        missing = sum(s["visible"] is None for s in samples)
+        problems = [f"{missing} keys moved nothing"] if missing else []
+        self.turn.emit(case, {"row_pixels": self.pitch, "samples": samples}, self.subject.backend(), problems)
+
+
+def latency(turn: Turn) -> None:
+    """One key at a time, at uneven times."""
+    subject = _subject(turn)
+    try:
+        follower = Follower(turn, subject)
+        samples = []
+        for _ in range(turn.options["latency_samples"]):
+            key = "j" if follower.row < 8 else "k" if follower.row > 22 else turn.random.choice("jk")
+            time.sleep(turn.random.uniform(0, 0.12))
+            samples += follower.send(key)
+        follower.finish("key-to-row", samples)
+    finally:
+        subject.close()
+
+
+def held(turn: Turn) -> None:
+    """As with a key held down: 30 keys a second, 20 rows down and up again, without scrolling. Every key is sent, since a
+    program that repeats a held key by itself leaves no trace of when it did."""
+    subject = _subject(turn)
+    try:
+        follower = Follower(turn, subject)
+        samples = []
+        for keys in ("j" * 20, "k" * 20) * 2:
+            time.sleep(turn.random.uniform(0.05, 0.15))
+            samples += follower.send(keys)
+        follower.finish("held-key", samples)
+    finally:
+        subject.close()
+
+
+DELAYS = (0, 5, 10, 25)
+
+
+def validate(turn: Turn) -> None:
+    """Shows that the clock sees a delay. The reference program waits before it draws. Scout is stopped with SIGSTOP just
+    before the key, and goes on after the delay. All delays take turns, so load falls on each alike."""
+    subject = _subject(turn)
+    try:
+        follower = Follower(turn, subject)
+        samples: dict[int, list[dict[str, Any]]] = {delay: [] for delay in DELAYS}
+        for _ in range(turn.options["delay_samples"]):
+            for delay in turn.random.sample(DELAYS, len(DELAYS)):
+                stop = (0, 0)
+                if isinstance(subject, Floor):
+                    subject.set_delay(delay)
+                elif delay:
+                    stop = (subject.pid, delay)
+                time.sleep(turn.random.uniform(0, 0.05))
+                samples[delay] += follower.send("j" if follower.row <= 12 else "k", held=stop)
+        for delay, found in samples.items():
+            follower.finish(f"delay-{delay}", found)
+    finally:
+        subject.close()
 
 
 def _opening(turn: Turn, start: Callable[[], int], names: tuple[str, str]) -> tuple[dict[str, Any], list[str]]:
@@ -309,7 +373,11 @@ def previews(turn: Turn) -> None:
             turn.stage.tell("settle", 200, 8000)
             turn.stage.tell("keep", "rest")
             awaited = f"preview:{material.MARK}:60:4000" if kind in material.MARKED else "-"
+            window = probe.Window(scout.pid, turn.stage.sway)
             result = _times(turn.stage, ["j"], 700, 20000, awaited=awaited)
+            counted = window.stop()
+            # Which threads worked, and which had to wait for a processor, explains a slow one.
+            counted["threads"] = [t for t in counted["threads"] if t["cpu_ns"] + t["waiting_ns"] > 1_000_000]
             shown = finished(result, "preview")
             problems = [] if shown else ["the preview did not change"]
             if kind not in material.MARKED and (changed := turn.stage.count("differing", "rest", "preview")) < 4000:
@@ -317,9 +385,47 @@ def previews(turn: Turn) -> None:
             pictures = [{"read": (p["read"] - result["pressed"]) / 1e6, "left": p["left"]["preview"]} for p in result["pictures"]]
             turn.stage.screenshot(f"preview-{turn.binary.label}-{kind}")
             scout.expect(folder / names[2 * i + 1])
-            turn.emit(kind, {"finished": shown, "pictures": pictures}, scout.backend(), problems)
+            turn.emit(kind, {"finished": shown, "pictures": pictures, "window": counted}, scout.backend(), problems)
             if i + 1 < len(material.SUFFIXES):
                 turn.stage.keys("j", settle=300)
+    finally:
+        scout.close()
+
+
+def images(turn: Turn) -> None:
+    """Through a folder of pictures: slowly enough to see each, then at the rate of a held key."""
+    folder, half = turn.files / "images", material.IMAGES // 2 - 1
+    scout = Scout(turn.stage, turn.binary, folder / material.image(0))
+    try:
+        scout.wait_shown()
+        scout.warm_up(3.5)
+        for i, (case, interval) in enumerate((("one-by-one", 400_000), ("held", 33_333)), 1):
+            result = _walk(turn, scout, ["j" * half], interval)
+            marked = turn.stage.count("colored", "preview", material.MARK, 60)
+            scout.expect(folder / material.image(half * i))
+            turn.emit(
+                case,
+                result,
+                scout.backend(),
+                [] if marked >= 4000 else [f"only {marked} pixels of the mark: no picture is shown"],
+            )
+    finally:
+        scout.close()
+
+
+def gif(turn: Turn) -> None:
+    """Without a key, while a GIF of 20 pictures a second plays. Afterwards its pictures are counted on screen."""
+    scout = Scout(turn.stage, turn.binary, turn.files / "moving" / material.GIF)
+    try:
+        scout.wait_shown(still=False)
+        scout.warm_up(5, rest=False)
+        window = probe.Window(scout.pid, turn.stage.sway, turn.options["instructions"])
+        time.sleep(turn.options["idle_seconds"])
+        counted = window.stop()
+        shown = turn.stage.count("changes", "dot", 2000) / 2
+        scout.expect(turn.files / "moving" / material.GIF)
+        problems = [] if shown >= 10 else [f"only {shown} pictures a second"]
+        turn.emit("playing", {"window": counted, "pictures_per_second": shown}, scout.backend(), problems)
     finally:
         scout.close()
 
@@ -375,7 +481,7 @@ def chooser(turn: Turn) -> None:
     prepare_config()
     names = ("dialog-ready", "dialog-acted")
     folder = turn.files / "small"
-    with Portal(turn.stage.home / "portal", turn.binary.path) as portal:
+    with Portal(turn.stage.home / "portal", turn.binary.path, turn.binary.environment) as portal:
 
         def answered() -> None:
             turn.stage.keys("-k", "Return")
@@ -411,26 +517,30 @@ def chooser(turn: Turn) -> None:
 class Part:
     run: Callable[[Turn], None]
     cases: tuple[str, ...]
-    refresh: int  # of the output, in Hz
+    seconds: int  # for one program, about
+    fine: bool = False  # times pictures, so the output runs at the high rate
+    floor: bool = False  # also measures the reference program
 
 
 def _walks(folder: str) -> Part:
-    return Part(navigation(folder), tuple(f"{folder}-{rate}-{p}" for p in ("preview", "plain") for rate in RATES), 60)
+    return Part(navigation(folder), tuple(f"{folder}-{rate}-{p}" for p in ("preview", "plain") for rate in RATES), 21)
 
 
-def parts(options: dict[str, Any]) -> dict[str, Part]:
-    fine = options["timing_refresh"]
+def parts(starts: int) -> dict[str, Part]:
     return {
-        "validate": Part(validate, ("control-0", "control-10", "control-25", "held-0", "held-25"), fine),
-        "idle": Part(idle, ("idle",), 60),
+        "validate": Part(validate, tuple(f"delay-{d}" for d in DELAYS), 22, fine=True, floor=True),
+        "latency": Part(latency, ("key-to-row",), 18, fine=True, floor=True),
+        "held": Part(held, ("held-key",), 13, fine=True, floor=True),
+        "idle": Part(idle, ("idle",), 12),
         "nav-small": _walks("small"),
         "nav-medium": _walks("medium"),
         "nav-large": _walks("large"),
-        "browse": Part(browse, ("browse",), 60),
-        "edges": Part(edges, tuple(f"{e}-{p}" for p in ("preview", "plain") for e in ("top", "bottom")), 60),
-        "latency": Part(latency, ("key-to-list",), fine),
-        "startup": Part(startup, tuple(f"start-{i}" for i in range(options["starts"])), fine),
-        "previews": Part(previews, tuple(material.SUFFIXES), fine),
-        "memory": Part(memory, ("rounds",), 60),
-        "chooser": Part(chooser, ("running", "on-demand"), fine),
+        "browse": Part(browse, ("browse",), 13),
+        "edges": Part(edges, tuple(f"{e}-{p}" for p in ("preview", "plain") for e in ("top", "bottom")), 22),
+        "startup": Part(startup, tuple(f"start-{i}" for i in range(starts)), 8, fine=True),
+        "previews": Part(previews, tuple(material.SUFFIXES), 16, fine=True),
+        "images": Part(images, ("one-by-one", "held"), 15),
+        "gif": Part(gif, ("playing",), 15),
+        "memory": Part(memory, ("rounds",), 48),
+        "chooser": Part(chooser, ("running", "on-demand"), 8, fine=True),
     }

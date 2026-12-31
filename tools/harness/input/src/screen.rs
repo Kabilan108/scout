@@ -22,7 +22,7 @@ use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 
-use crate::frame::Frame;
+use crate::frame::{Area, Frame};
 use crate::keys::Action;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -48,6 +48,8 @@ pub struct Screen {
     keyboard: ZwpVirtualKeyboardV1,
     memory: File,
     buffer: Option<(Shape, wl_buffer::WlBuffer)>,
+    /// The part of the output that `next_change` copies, in the compositor's logical pixels. Everything if `None`.
+    part: Option<Area>,
     /// A copy that was asked for and waits for the picture to change.
     waiting: Option<(ZwlrScreencopyFrameV1, Shape)>,
     start: Instant,
@@ -113,6 +115,7 @@ impl Screen {
             keyboard,
             memory: memory("frame")?,
             buffer: None,
+            part: None,
             waiting: None,
             start: Instant::now(),
         })
@@ -152,9 +155,19 @@ impl Screen {
         Ok(())
     }
 
+    /// The whole output as it is.
     pub fn capture(&mut self) -> Result<Frame> {
+        self.copy_now(None)
+    }
+
+    /// The part set with `look_at` as it is.
+    pub fn glance(&mut self) -> Result<Frame> {
+        self.copy_now(self.part)
+    }
+
+    fn copy_now(&mut self, part: Option<Area>) -> Result<Frame> {
         self.stop_waiting();
-        let (request, shape) = self.request(false)?;
+        let (request, shape) = self.request(false, part)?;
         while self.state.copied.is_none() {
             self.queue.blocking_dispatch(&mut self.state)?;
         }
@@ -165,7 +178,7 @@ impl Screen {
     /// The request then stays with the compositor, so no later change is missed.
     pub fn next_change(&mut self, deadline: Instant) -> Result<Option<Shot>> {
         if self.waiting.is_none() {
-            self.waiting = Some(self.request(true)?);
+            self.waiting = Some(self.request(true, self.part)?);
         }
         while self.state.copied.is_none() {
             if self.queue.dispatch_pending(&mut self.state)? > 0 {
@@ -186,6 +199,13 @@ impl Screen {
         self.read(&request, shape).map(Some)
     }
 
+    /// Copies only a part from now on. A small one is read back in a fraction of the time, and as before not until the
+    /// graphics card has finished it.
+    pub fn look_at(&mut self, part: Option<Area>) {
+        self.stop_waiting();
+        self.part = part;
+    }
+
     pub fn stop_waiting(&mut self) {
         if let Some((request, _)) = self.waiting.take() {
             request.destroy();
@@ -193,10 +213,16 @@ impl Screen {
     }
 
     /// Asks for a picture: the next one that changed, or the one on screen.
-    fn request(&mut self, changed: bool) -> Result<(ZwlrScreencopyFrameV1, Shape)> {
+    fn request(&mut self, changed: bool, part: Option<Area>) -> Result<(ZwlrScreencopyFrameV1, Shape)> {
         let qh = self.queue.handle();
         self.state = State::default();
-        let request = self.copier.capture_output(0, &self.output, &qh, ());
+        let request = match part {
+            Some(Area { x, y, width, height }) => {
+                let [x, y, width, height] = [x, y, width, height].map(|v| i32::try_from(v).unwrap_or(i32::MAX));
+                self.copier.capture_output_region(0, &self.output, x, y, width, height, &qh, ())
+            }
+            None => self.copier.capture_output(0, &self.output, &qh, ()),
+        };
         while self.state.shape.is_none() && self.state.copied.is_none() {
             self.queue.blocking_dispatch(&mut self.state)?;
         }
@@ -236,7 +262,8 @@ impl Screen {
             return Ok(buffer.clone());
         }
         let size = u64::from(shape.stride) * u64::from(shape.height);
-        self.memory.set_len(size)?;
+        // Never smaller: the compositor may still have the old size mapped.
+        self.memory.set_len(size.max(self.memory.metadata()?.len()))?;
         let pool = self.shm.create_pool(self.memory.as_fd(), i32::try_from(size)?, qh, ());
         let (width, height, stride) = (i32::try_from(shape.width)?, i32::try_from(shape.height)?, i32::try_from(shape.stride)?);
         let buffer = pool.create_buffer(0, width, height, stride, shape.format, qh, ());

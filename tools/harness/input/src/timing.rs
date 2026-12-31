@@ -51,6 +51,24 @@ fn schedule(actions: &[Action]) -> Schedule {
     events
 }
 
+/// One key every `interval`, each let go before the next.
+fn paced(actions: &[Action], interval: Duration) -> Schedule {
+    let start = Instant::now();
+    let mut events = Schedule::new();
+    for (i, key) in (0_u32..).zip(actions.split_inclusive(|a| *a == Action::Typed)) {
+        let mut at = start + interval * i;
+        for action in key {
+            if matches!(action, Action::Release(_)) {
+                at += TAP.min(interval / 3);
+            }
+            if *action != Action::Typed {
+                events.push_back((at, *action));
+            }
+        }
+    }
+    events
+}
+
 impl Session {
     /// Sends what is due. Returns when a key that isn't a modifier went down.
     fn send_due(&mut self, events: &mut Schedule) -> Result<Option<u64>> {
@@ -76,6 +94,111 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Follows a band of `color` through a narrow strip of the screen while keys go out at a fixed rate, which the cursor
+    /// row is where a list has no text. Answers when each key went down, where the band was before, and when each picture
+    /// came that has it elsewhere. The strip is in logical pixels, and so few that reading it back takes no time to speak
+    /// of. `held` is as in `time`.
+    pub fn rows(
+        &mut self,
+        strip: &str,
+        color: &str,
+        interval: Duration,
+        [quiet, limit]: [Duration; 2],
+        held: Option<(Pid, Duration)>,
+        actions: &[Action],
+    ) -> Result<String> {
+        let color = rgb(color)?;
+        self.screen.look_at(Some(self.area(strip)?));
+        let outcome = self.follow(color, interval, [quiet, limit], held, actions);
+        self.screen.look_at(None);
+        outcome
+    }
+
+    fn follow(
+        &mut self,
+        color: [u8; 3],
+        interval: Duration,
+        [quiet, limit]: [Duration; 2],
+        held: Option<(Pid, Duration)>,
+        actions: &[Action],
+    ) -> Result<String> {
+        let mut place = self.screen.glance()?.band(color, SAME);
+        let start = Instant::now();
+        while let Some(shot) = self.screen.next_change(Instant::now() + BEFORE_KEYS)? {
+            place = shot.frame.band(color, SAME);
+            if start.elapsed() > limit {
+                return Err("the screen never held still".into());
+            }
+        }
+        let first = place.ok_or("no band on the strip before the key")?;
+        if let Some((pid, _)) = held {
+            kill_process(pid, Signal::STOP)?;
+        }
+        let mut stopped = held.map(|(pid, pause)| (pid, Instant::now() + pause));
+        let outcome = self.follow_keys(color, first, [quiet, limit], &mut stopped, paced(actions, interval));
+        if let Some((pid, _)) = stopped {
+            kill_process(pid, Signal::CONT)?;
+        }
+        outcome
+    }
+
+    fn follow_keys(
+        &mut self,
+        color: [u8; 3],
+        first: usize,
+        [quiet, limit]: [Duration; 2],
+        stopped: &mut Option<(Pid, Instant)>,
+        mut events: Schedule,
+    ) -> Result<String> {
+        let (mut pressed, mut frames) = (Vec::new(), Vec::new());
+        let (mut place, mut resumed) = (Some(first), 0);
+        let mut still = Instant::now();
+        let end = still + limit + events.back().map_or(Duration::ZERO, |(at, _)| at.saturating_duration_since(still));
+        loop {
+            if let Some(at) = self.send_due(&mut events)? {
+                pressed.push(at.to_string());
+                still = Instant::now();
+            }
+            if let Some((pid, _)) = stopped.take_if(|(_, until)| *until <= Instant::now()) {
+                kill_process(pid, Signal::CONT)?;
+                resumed = now();
+                still = Instant::now();
+            }
+            let now = Instant::now();
+            if now > end || events.is_empty() && stopped.is_none() && now >= still + quiet && !frames.is_empty() {
+                break;
+            }
+            let next = [events.front().map(|(at, _)| *at), stopped.map(|(_, until)| until)];
+            let rest = if frames.is_empty() { end } else { still + quiet };
+            let deadline = next.into_iter().flatten().min().unwrap_or(rest);
+            let Some(shot) = self.screen.next_change(deadline.max(now))? else { continue };
+            let found = shot.frame.band(color, SAME);
+            if found != place {
+                place = found;
+                still = Instant::now();
+                frames.push(format!("[{},{},{}]", shot.committed, shot.read, found.map_or("null".to_owned(), |y| y.to_string())));
+            }
+        }
+        let (pressed, frames) = (pressed.join(","), frames.join(","));
+        Ok(format!(r#"{{"start":{first},"pressed":[{pressed}],"resumed":{resumed},"frames":[{frames}]}}"#))
+    }
+
+    /// How many pictures within `time` changed a part of the screen, which is in logical pixels.
+    pub fn changes(&mut self, area: &str, time: Duration) -> Result<String> {
+        self.screen.look_at(Some(self.area(area)?));
+        let end = Instant::now() + time;
+        let (mut last, mut count) = (self.screen.glance()?, 0_u32);
+        while let Some(shot) = self.screen.next_change(end)? {
+            count += u32::from(last.difference(&shot.frame).is_some());
+            last = shot.frame;
+            if Instant::now() >= end {
+                break;
+            }
+        }
+        self.screen.look_at(None);
+        Ok(count.to_string())
     }
 
     fn area(&self, name: &str) -> Result<Area> {
@@ -310,6 +433,16 @@ mod tests {
         assert_eq!(events.len(), 6);
         assert!(at(2) < TAP && events[2].1 == Action::Press(34));
         assert!(at(3) >= TAP && events[3].1 == Action::Release(34));
+    }
+
+    #[test]
+    fn paced_keys_have_a_fixed_time_each() {
+        let interval = Duration::from_millis(30);
+        let events = paced(&crate::keys::parse(&["jjj"]).unwrap(), interval);
+        let downs: Vec<_> = events.iter().filter(|(_, a)| matches!(a, Action::Press(_))).map(|(at, _)| *at).collect();
+        assert_eq!(events.len(), 6);
+        assert_eq!([downs[1] - downs[0], downs[2] - downs[1]], [interval; 2]);
+        assert!(events.iter().is_sorted_by_key(|(at, _)| *at));
     }
 
     #[test]

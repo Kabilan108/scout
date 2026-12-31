@@ -13,6 +13,10 @@ SUFFIXES = {"png": "png", "jpeg": "jpg", "webp": "webp", "pdf": "pdf", "source":
 MARK = "ff00ff"
 MARKED = ("png", "jpeg", "webp", "pdf")
 VARIANTS = 400
+IMAGES = 24
+GIF = "11-moving.gif"
+# Raised whenever what `build` makes changes, so that old files are not taken for new ones.
+VERSION = 2
 
 
 def item(row: int) -> str:
@@ -59,14 +63,32 @@ def _pdf() -> bytes:
     return out + b"trailer << /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, table)
 
 
-def _picture(path: Path, size: tuple[int, int], *options: str) -> None:
+def _picture(path: Path, size: tuple[int, int], *options: str, seed: int = 7) -> None:
     """With the grain of a photo, so that decoding it is real work."""
     width, height = size
     subprocess.run(
-        ["magick", "-seed", "7", "-size", f"{width}x{height}", "plasma:fractal", "-attenuate", "0.3", "+noise", "gaussian"]
+        ["magick", "-seed", str(seed), "-size", f"{width}x{height}", "plasma:fractal", "-attenuate", "0.3", "+noise", "gaussian"]
         + ["-fill", f"#{MARK}", "-draw", f"rectangle 0,0 {width // 8},{height}", "-depth", "8", "-strip", *options, str(path)],
         check=True,
     )
+
+
+def image(row: int) -> str:
+    return f"image-{row:02}.{('jpg', 'png', 'webp')[row % 3]}"
+
+
+def _image_folder(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    for row in range(IMAGES):
+        _picture(folder / image(row), (1920, 1200), seed=row)
+
+
+def _gif_folder(folder: Path) -> None:
+    """One GIF of 24 pictures at 20 a second, for ever. Every pixel changes with each."""
+    folder.mkdir(parents=True)
+    (folder / "10-rest.txt").touch()
+    frames = [part for i in range(24) for part in ("(", "-seed", str(i), "-size", "480x360", "plasma:fractal", ")")]
+    subprocess.run(["magick", "-delay", "5", "-loop", "0", *frames, str(folder / GIF)], check=True)
 
 
 def _archive(path: Path) -> None:
@@ -116,4 +138,6 @@ def build(root: Path) -> None:
     for name in ("alpha", "beta"):
         _list_folder(unfinished / "tree" / name, FOLDERS["small"], originals)
     _preview_folder(unfinished / "tree" / "shown")
+    _image_folder(unfinished / "images")
+    _gif_folder(unfinished / "moving")
     unfinished.rename(root)

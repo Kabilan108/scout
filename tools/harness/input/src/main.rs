@@ -19,10 +19,13 @@
 //! - `time QUIET LIMIT PID PAUSE AWAIT ARGS...` sends one key and times every picture that follows. PID is a process
 //!   to stop just before the key, for PAUSE milliseconds, or 0. AWAIT is `AREA:RRGGBB:TOLERANCE:COUNT`, a color the
 //!   last picture must have, or `-`.
+//! - `rows STRIP RRGGBB MICROSECONDS QUIET LIMIT PID PAUSE ARGS...` types ARGS at a fixed rate and times every move of
+//!   a band of that color along a strip. PID and PAUSE are as in `time`.
+//! - `changes AREA MS` counts the pictures that change an area within so many milliseconds.
 //! - `opening AREA MOST READY ACTED LIMIT ARGS...` answers `ok armed`, then times a window that opens, sends it a key
 //!   once it looks like the kept picture READY, and times when it looks like ACTED. It has a second answer.
 //!
-//! `harness-input --control MS` is a program to measure instead of scout; see control.rs.
+//! `harness-input --control` is a program to measure instead of scout; see control.rs.
 
 mod control;
 mod frame;
@@ -54,10 +57,8 @@ struct Session {
 
 fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
-    if let [option, delay] = arguments.as_slice()
-        && option == "--control"
-    {
-        return control::run(milliseconds(delay.to_str().ok_or("not a number")?)?);
+    if arguments == ["--control"] {
+        return control::run();
     }
     let [socket, server] = arguments.as_slice() else { return Err("usage: harness-input SOCKET SWAY_PID".into()) };
     let server = server.to_str().and_then(|s| s.parse().ok()).ok_or("SWAY_PID is not a number")?;
@@ -97,6 +98,13 @@ impl Session {
                 let awaited = self.awaited(awaited)?;
                 return self.time(milliseconds(quiet)?, milliseconds(limit)?, held, awaited.as_ref(), &keys::parse(arguments)?);
             }
+            ["rows", strip, color, interval, quiet, limit, pid, pause, arguments @ ..] => {
+                let held = timing::held(pid, milliseconds(pause)?)?;
+                let interval = Duration::from_micros(interval.parse()?);
+                let waits = [milliseconds(quiet)?, milliseconds(limit)?];
+                return self.rows(strip, color, interval, waits, held, &keys::parse(arguments)?);
+            }
+            ["changes", area, time] => return self.changes(area, milliseconds(time)?),
             ["opening", area, most, ready, acted, limit, arguments @ ..] => {
                 return self.opening(area, most.parse()?, [ready, acted], milliseconds(limit)?, &keys::parse(arguments)?);
             }

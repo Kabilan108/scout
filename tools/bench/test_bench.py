@@ -77,10 +77,41 @@ class Sums(unittest.TestCase):
         report.ROUNDS = rounds
         self.assertTrue(0.86 <= hits / 200 <= 0.99, hits)
 
-    def test_an_added_delay_is_shown_against_none(self) -> None:
-        table = {("validate", f"held-{ms}", "visible, ms", "qt"): {0: [4.0 + ms, 5.0 + ms, 9.0 + ms]} for ms in (0, 25)}
-        self.assertEqual(report.delays(table).splitlines()[-1].split("|")[3:6], [" 25       ", " 25      ", " 5          "])
-        self.assertIn("Not checked", report.delays({}))
+    def timed(self, floor: list[float], added: float) -> dict[report.Key, report.Samples]:
+        """What the reference program shows without a delay, and with one of 10 ms that adds `added`."""
+        table = {}
+        for ms, extra in ((0, 0), (10, added)):
+            table["validate", f"delay-{ms}", report.VISIBLE, "floor"] = {r: [v + extra for v in floor] for r in range(5)}
+            table["validate", f"delay-{ms}", report.DELAYED, "floor"] = {r: [float(ms)] for r in range(5)}
+        return table
+
+    def test_the_clock_has_a_floor_and_an_error(self) -> None:
+        found = report.clock(self.timed([1.0, 2.0, 3.0], 10))
+        assert found
+        self.assertEqual((found.floor, found.floor_p95, found.error, found.is_fine), (2, 3, 1, True))
+        coarse = report.clock(self.timed([1.0, 5.0, 9.0], 10))
+        self.assertFalse(coarse and coarse.is_fine)
+        self.assertIsNone(report.clock({}))
+
+    def test_an_added_delay_has_to_be_seen(self) -> None:
+        line = lambda added: [
+            c.strip() for c in report.delays(self.timed([1.0, 2.0, 3.0], added)).splitlines()[-1].split("|")[1:-1]
+        ]
+        self.assertEqual(line(10.5), ["floor", "10", "10.00", "10.5 [10.5, 10.5]", "+0.50", "yes"])
+        self.assertEqual(line(5)[-2:], ["-5.00", "NO"])
+        self.assertIn("Not measured", report.delays({}))
+
+    def test_a_coarse_clock_judges_nothing(self) -> None:
+        for floor, wanted in (([1.0, 2.0], "pass"), ([1.0, 9.0], "unknown")):
+            table = self.timed(floor, 10)
+            table["latency", "key-to-row", report.VISIBLE, "after"] = {r: [9.0, 10.0] for r in range(7)}
+            rows = {row[1]: row for row in report.goals(table, "after", "qt", "before")}
+            self.assertEqual(rows["one key to visible, p95, ms"][4], wanted)
+
+    def test_held_keys_that_share_a_picture(self) -> None:
+        sample = lambda ms, shared: {"visible": {"read": ms, "committed": ms - 1}, "shared": shared}
+        found = report.measures({"part": "held", "data": {"samples": [sample(40, True), sample(7, False)]}})
+        self.assertEqual((found[report.VISIBLE], found[report.SHARED]), ([40, 7], [100, 0]))
 
     def test_verdicts_need_the_whole_interval(self) -> None:
         judge = lambda low, high, n=7: report.verdict(report.Estimate((low + high) / 2, low, high, n), 2)
@@ -110,6 +141,24 @@ class Runner(unittest.TestCase):
         for repeat in range(20):
             self.assertEqual(sorted(b.label for r, _, b in turns if r == repeat), ["a", "b", "c"])
         self.assertGreater(len({tuple(b.label for r, _, b in turns if r == n) for n in range(20)}), 3)
+
+    def test_a_hold_of_the_machine_has_an_end(self) -> None:
+        self.assertEqual(bench.batches(7, 48, 4, 480), [[0, 1], [2, 3], [4, 5], [6]])
+        self.assertEqual(bench.batches(3, 5, 2, 480), [[0, 1, 2]])
+        self.assertEqual(bench.batches(2, 900, 4, 480), [[0], [1]])
+
+    def test_a_variant_sets_what_rune_may_draw_with(self) -> None:
+        os.environ["RUNE_CPU_FIRST"] = "off"
+        asked = {r: Binary("a", bench.Path("/"), "", r).environment.get("RUNE_CPU_FIRST") for r in ("auto", "gpu", "cpu")}
+        del os.environ["RUNE_CPU_FIRST"]
+        self.assertEqual(asked, {"auto": None, "gpu": None, "cpu": "only"})
+
+    def test_perf_counts_a_process_that_runs_already(self) -> None:
+        if not probe.can_count():
+            self.skipTest("perf can't count here")
+        count = probe.Instructions(os.getpid())
+        sum(range(1_000_000))
+        self.assertGreater(count.stop()["instructions"], 1_000_000)
 
     def test_names_sort_by_row(self) -> None:
         names = [material.item(row) for row in range(1200)]

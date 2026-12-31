@@ -60,6 +60,7 @@
             clang-tools
             dbus
             gdb
+            perf
             (lib.getBin glib)
             grim
             imagemagick

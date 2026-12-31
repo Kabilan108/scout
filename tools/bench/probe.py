@@ -2,6 +2,9 @@
 
 import os
 import platform
+import select
+import signal
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -27,7 +30,7 @@ def threads(pid: int) -> dict[str, dict[str, Any]]:
     for task in Path(f"/proc/{pid}/task").iterdir():
         try:
             status = dict(line.split(":", 1) for line in (task / "status").read_text().splitlines())
-            on_cpu = int((task / "schedstat").read_text().split()[0])
+            on_cpu, waiting = map(int, (task / "schedstat").read_text().split()[:2])
         except (FileNotFoundError, ProcessLookupError):
             continue
         found[task.name] = {
@@ -35,6 +38,7 @@ def threads(pid: int) -> dict[str, dict[str, Any]]:
             "voluntary": int(status["voluntary_ctxt_switches"]),
             "involuntary": int(status["nonvoluntary_ctxt_switches"]),
             "cpu_ns": on_cpu,
+            "waiting_ns": waiting,
         }
     return found
 
@@ -45,17 +49,75 @@ def memory_kib(pid: int) -> dict[str, int]:
     return {"pss": kib["Pss"], "rss": kib["Rss"], "uss": kib["Private_Clean"] + kib["Private_Dirty"]}
 
 
+class Instructions:
+    """Instructions in user mode of a process and what it starts, from `perf stat`. The count hardly depends on load."""
+
+    def __init__(self, pid: int) -> None:
+        orders, self.orders = os.pipe()
+        self.answers, answers = os.pipe()
+        command = [
+            "perf",
+            "stat",
+            "-x",
+            ";",
+            "-e",
+            "instructions:u",
+            "-p",
+            str(pid),
+            "-D",
+            "-1",
+            "--control",
+            f"fd:{orders},{answers}",
+        ]
+        self.perf = subprocess.Popen(
+            command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, pass_fds=(orders, answers)
+        )
+        os.close(orders)
+        os.close(answers)
+        self._order("enable")
+
+    def _order(self, order: str) -> None:
+        try:
+            os.write(self.orders, f"{order}\n".encode())
+            ready = select.select([self.answers], [], [], 10)[0]
+        except BrokenPipeError:
+            ready = []
+        if not ready or not os.read(self.answers, 16).startswith(b"ack"):
+            self.perf.kill()
+            raise RuntimeError(f"perf does not count: {self.perf.communicate()[1].strip()}")
+
+    def stop(self) -> dict[str, float]:
+        self._order("disable")
+        self.perf.send_signal(signal.SIGINT)
+        fields = next(line for line in self.perf.communicate()[1].splitlines() if "instructions" in line).split(";")
+        os.close(self.orders)
+        os.close(self.answers)
+        # Below 100% another program shared the counter, and perf scaled its count up.
+        return {"instructions": int(fields[0]), "instructions_counted_percent": float(fields[4])}
+
+
+def can_count() -> bool:
+    try:
+        Instructions(os.getpid()).stop()
+    except (OSError, RuntimeError, StopIteration, ValueError):
+        return False
+    return True
+
+
 class Window:
-    """Counts what a process does between `start` and `stop`.
+    """Counts what a process does between its start and `stop`.
 
     Processor time comes from the process's clock, so it is complete. Context switches exist per live thread only:
     a sampler looks 10 times a second, so a thread that ends counts up to its last sample. `cpu_unseen_ns` is the
     processor time no sampled thread accounts for, which bounds what was missed."""
 
-    def __init__(self, pid: int, compositor: int) -> None:
+    def __init__(self, pid: int, compositor: int, instructions: bool = False) -> None:
         self.pid, self.compositor = pid, compositor
+        self.instructions = Instructions(pid) if instructions else None
         self.before = threads(pid)
         self.latest = dict(self.before)
+        self.main_states: dict[str, int] = {}
+        self.compositor_before = threads(compositor)
         self.done = threading.Event()
         self.sampler = threading.Thread(target=self._sample, daemon=True)
         self.children = children_cpu_ms(pid)
@@ -68,28 +130,40 @@ class Window:
         while not self.done.wait(0.1):
             try:
                 self.latest |= threads(self.pid)
+                main = Path(f"/proc/{self.pid}")
+                state = main.joinpath("stat").read_text().rpartition(")")[2].split()[0]
+                doing = f"{state} {main.joinpath('wchan').read_text()}"
+                self.main_states[doing] = self.main_states.get(doing, 0) + 1
             except OSError:
                 return
 
     def stop(self) -> dict[str, Any]:
         cpu, ended = cpu_ns(self.pid), time.monotonic_ns()
         compositor_cpu = cpu_ns(self.compositor)
+        instructions = self.instructions.stop() if self.instructions else {}
         self.done.set()
         self.sampler.join()
         alive = threads(self.pid)
         self.latest |= alive
+        compositor_waiting = sum(
+            now["waiting_ns"] - self.compositor_before.get(tid, now)["waiting_ns"]
+            for tid, now in threads(self.compositor).items()
+        )
         rows = []
         for tid, now in self.latest.items():
-            old = self.before.get(tid, {"voluntary": 0, "involuntary": 0, "cpu_ns": 0})
-            row = {key: now[key] - old[key] for key in ("voluntary", "involuntary", "cpu_ns")}
+            old = self.before.get(tid, {"voluntary": 0, "involuntary": 0, "cpu_ns": 0, "waiting_ns": 0})
+            row = {key: now[key] - old[key] for key in ("voluntary", "involuntary", "cpu_ns", "waiting_ns")}
             rows.append({"tid": int(tid), "name": now["name"], "ended": tid not in alive, **row})
         spent = cpu - self.cpu
-        return {
+        return instructions | {
             "wall_ns": ended - self.began,
             "cpu_ns": spent,
             "cpu_unseen_ns": max(0, spent - sum(r["cpu_ns"] for r in rows)),
             "children_cpu_ms": children_cpu_ms(self.pid) - self.children,
             "compositor_cpu_ns": compositor_cpu - self.compositor_cpu,
+            "compositor_waiting_ns": compositor_waiting,
+            # What the main thread was seen at, 10 times a second: running, waiting for input, stuck on a disk.
+            "main_thread": self.main_states,
             "voluntary": sum(r["voluntary"] for r in rows),
             "involuntary": sum(r["involuntary"] for r in rows),
             "threads": rows,

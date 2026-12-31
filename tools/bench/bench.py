@@ -23,14 +23,35 @@ from stage import Binary, Invalid, Scout, Stage, config_text
 HERE = Path(__file__).resolve().parent
 
 
+# Of the raw data. report.py reads only its own.
+FORMAT = 2
+NVIDIA = "/run/opengl-driver/share/vulkan/icd.d/nvidia_icd.json"
+
+
+def nvidia_driver() -> str:
+    """On a machine with an NVIDIA card, only its Vulkan driver: the loader would try those of all other cards too."""
+    return NVIDIA if Path("/dev/nvidia0").exists() and Path(NVIDIA).exists() else ""
+
+
 def arguments() -> argparse.Namespace:
-    names = list(parts.parts({"timing_refresh": 0, "starts": 0}))
+    names = list(parts.parts(starts=0))
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("binaries", nargs="+", metavar="LABEL=PATH", help="a scout program, such as qt=ref/qt/bin/scout")
+    parser.add_argument(
+        "binaries",
+        nargs="+",
+        metavar="LABEL=PATH[@cpu|@gpu]",
+        help="a scout program, such as qt=ref/qt/bin/scout. After @, what Rune has to draw with",
+    )
     parser.add_argument("--parts", default=",".join(names), help=f"which to run, with commas: {', '.join(names)}")
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--dir", type=Path, required=True, help="where the files to browse and the raw data go")
-    parser.add_argument("--renderer", choices=("gpu", "cpu"), default="gpu", help="what sway and Rune may draw with")
+    parser.add_argument("--renderer", choices=("gpu", "cpu"), default="gpu", help="what sway draws with, for all programs alike")
+    parser.add_argument("--size", default="1280x800", help="of the output in pixels, such as 2560x1440")
+    parser.add_argument(
+        "--vk-driver", default=os.environ.get("VK_DRIVER_FILES") or nvidia_driver(), help="VK_DRIVER_FILES for all programs"
+    )
+    parser.add_argument("--hold-seconds", type=int, default=480, help="how long one hold of --alone should last at most")
+    parser.add_argument("--delay-samples", type=int, default=12, help="keys per delay and repeat, in the validate part")
     parser.add_argument("--scale", type=float, default=1)
     parser.add_argument("--timing-refresh", type=int, default=500, help="refresh rate in Hz for the parts that time pictures")
     parser.add_argument(
@@ -52,14 +73,17 @@ def arguments() -> argparse.Namespace:
 
 
 def identify(argument: str) -> Binary:
-    label, _, path = argument.partition("=")
-    if not path:
-        raise SystemExit(f"{argument}: LABEL=PATH is needed")
+    label, _, rest = argument.partition("=")
+    path, _, renderer = rest.partition("@")
+    if not path or renderer not in ("", "cpu", "gpu") or label == parts.FLOOR:
+        raise SystemExit(
+            f"{argument}: LABEL=PATH, LABEL=PATH@cpu or LABEL=PATH@gpu is needed, and a label other than {parts.FLOOR}"
+        )
     program = Path(path).resolve(strict=True)
     version = subprocess.run(
         [program, "--version"], check=True, capture_output=True, text=True, env=os.environ | {"QT_QPA_PLATFORM": "offscreen"}
     )
-    return Binary(label, program, version.stdout.strip())
+    return Binary(label, program, version.stdout.strip(), renderer or "auto")
 
 
 def turns(binaries: list[Binary], repeats: int, seed: int) -> list[tuple[int, int, Binary]]:
@@ -75,18 +99,34 @@ def turns(binaries: list[Binary], repeats: int, seed: int) -> list[tuple[int, in
 def _prime(stage: Stage, binary: Binary, files: Path) -> None:
     """One start before the measured ones, so that files, libraries and compiled shaders are warm for all of them."""
     scout = Scout(stage, binary, files / "small" / material.item(3))
-    scout.wait_shown()
+    try:
+        scout.wait_shown()
+    except Invalid as error:
+        # Once is enough to know of it, and no reason to lose every other result.
+        picture = Path(stage.screenshot(f"no-window-{binary.label}"))
+        print(f"NO WINDOW: {binary.label}: {error}; see {picture} and {scout.explain()}", flush=True)
+        scout.close()
+        scout = Scout(stage, binary, files / "small" / material.item(3))
+        scout.wait_shown()
     print(f"warmed up {binary.label}: settled on the {scout.learn_renderer()}", flush=True)
     scout.quit()
 
 
-def run_part(name: str, options: dict[str, Any], binaries: list[Binary], files: Path, raw: Path) -> None:
+def batches(repeats: int, turn_seconds: int, programs: int, hold_seconds: int) -> list[list[int]]:
+    """Which repeats go into one hold of the machine, after a warm-up of about 15 seconds per program."""
+    fit = max(1, (hold_seconds - 15 * programs) // (turn_seconds * programs))
+    return [list(range(repeats))[start : start + fit] for start in range(0, repeats, fit)]
+
+
+def run_part(name: str, options: dict[str, Any], binaries: list[Binary], files: Path, raw: Path, repeats: list[int]) -> None:
     """Inside the private sway."""
-    part = parts.parts(options)[name]
-    stage = Stage(options | {"refresh": part.refresh})
+    part = parts.parts(options["starts"])[name]
+    stage = Stage(options | {"refresh": options["timing_refresh"] if part.fine else 60})
     context = {
+        "format": FORMAT,
         "part": name,
-        "renderer_requested": options["renderer"],
+        "compositor_renderer": options["renderer"],
+        "vk_driver_files": os.environ.get("VK_DRIVER_FILES"),
         "output": stage.output,
         "machine": probe.machine(),
         "config": config_text(),
@@ -95,8 +135,12 @@ def run_part(name: str, options: dict[str, Any], binaries: list[Binary], files: 
     }
     for binary in binaries:
         _prime(stage, binary, files)
+    if part.floor:
+        binaries = [*binaries, Binary(parts.FLOOR, Path(os.environ["SCOUT_HARNESS_INPUT"]), "")]
     with raw.open("a") as out:
         for repeat, position, binary in turns(binaries, options["repeats"], options["seed"]):
+            if repeat not in repeats:
+                continue
             missing = list(part.cases)
             # The same pauses and directions for every program in a repeat.
             pauses = random.Random(f"{options['seed']}-{name}-{repeat}")
@@ -107,8 +151,9 @@ def run_part(name: str, options: dict[str, Any], binaries: list[Binary], files: 
             ) -> None:
                 missing.remove(case)
                 problems = list(problems or [])
-                # A start is over before Rune changes its renderer, and the service's was not looked at before.
-                if backend and name not in ("startup", "chooser") and not case.startswith("control"):
+                # A start and a dialog are over before Rune changes to the GPU, but one that may not has to be on the CPU.
+                early = name in ("startup", "chooser") and binary.renderer != "cpu"
+                if backend and binary.label != parts.FLOOR and not early:
                     if backend["used"] != (settled := Scout.settles_on[binary.label]):
                         problems.append(f"it drew with the {backend['used']}, not the {settled}")
                 record = context | began | {"case": case, "repeat": repeat, "position": position, "binary": binary.record}
@@ -141,8 +186,8 @@ def run_part(name: str, options: dict[str, Any], binaries: list[Binary], files: 
 def main() -> int:
     if (task := os.environ.get("SCOUT_BENCH_TASK")) is not None:
         inner = json.loads(task)
-        binaries = [Binary(b[0], Path(b[1]), b[2]) for b in inner["binaries"]]
-        run_part(inner["part"], inner["options"], binaries, Path(inner["files"]), Path(inner["raw"]))
+        binaries = [Binary(b[0], Path(b[1]), *b[2:]) for b in inner["binaries"]]
+        run_part(inner["part"], inner["options"], binaries, Path(inner["files"]), Path(inner["raw"]), inner["repeats"])
         return 0
     chosen = arguments()
     root = chosen.dir.resolve()
@@ -152,7 +197,8 @@ def main() -> int:
     binaries = [identify(b) for b in chosen.binaries]
     if len({b.label for b in binaries}) != len(binaries):
         raise SystemExit("two programs have the same label")
-    material.build(root / "files")
+    files = root / f"files-{material.VERSION}"
+    material.build(files)
     if "SCOUT_HARNESS_INPUT" not in os.environ:
         built = subprocess.run(
             ["nix", "build", "-f", HERE.parent / "harness/input/default.nix", "--no-link", "--print-out-paths"],
@@ -163,28 +209,44 @@ def main() -> int:
         os.environ["SCOUT_HARNESS_INPUT"] = f"{built.stdout.strip()}/bin/harness-input"
     raw = root / "raw" / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     raw.mkdir(parents=True)
-    options = {k: v for k, v in vars(chosen).items() if k not in ("binaries", "parts", "dir", "alone")}
+    options = {
+        k: v for k, v in vars(chosen).items() if k not in ("binaries", "parts", "dir", "alone", "vk_driver", "hold_seconds")
+    }
+    options["instructions"] = probe.can_count()
+    if not options["instructions"]:
+        print("perf can't count instructions here, so none are recorded", file=sys.stderr)
     failed = 0
+    known = parts.parts(chosen.starts)
     for part in chosen.parts.split(","):
-        task = {"part": part, "options": options, "files": str((root / "files").resolve()), "raw": str(raw / f"{part}.jsonl")}
-        task["binaries"] = [(b.label, str(b.path), b.version) for b in binaries]
-        environment = os.environ | {
-            "SCOUT_BENCH_TASK": json.dumps(task),
-            "SCOUT_HARNESS_DIR": str(root / "harness"),
-            "SCOUT_HARNESS_RENDERER": chosen.renderer,
-            "HOME": str(home),
-            # Compiled shaders outlive a part, as they do for a user. The harness empties XDG_CACHE_HOME.
-            "__GL_SHADER_DISK_CACHE_PATH": str(home / "shaders"),
-            "MESA_SHADER_CACHE_DIR": str(home / "shaders"),
-            "FONTCONFIG_FILE": os.environ["SCOUT_BENCH_FONTS"],
-        }
-        # Packaged programs bring their own, and those of the dev shell belong to another Qt.
-        environment.pop("QT_PLUGIN_PATH", None)
-        command = [HERE / "with-sway.sh", sys.executable, HERE / "bench.py"]
-        ended = subprocess.run([chosen.alone, *command] if chosen.alone else command, env=environment)
-        if ended.returncode:
-            failed = 1
-            print(f"{part} ended with {ended.returncode}", file=sys.stderr)
+        programs = len(binaries) + known[part].floor
+        for repeats in batches(chosen.repeats, known[part].seconds, programs, chosen.hold_seconds):
+            task = {
+                "part": part,
+                "options": options,
+                "files": str(files.resolve()),
+                "raw": str(raw / f"{part}.jsonl"),
+                "repeats": repeats,
+            }
+            task["binaries"] = [(b.label, str(b.path), b.version, b.renderer) for b in binaries]
+            environment = os.environ | {
+                "SCOUT_BENCH_TASK": json.dumps(task),
+                "SCOUT_HARNESS_DIR": str(root / "harness"),
+                "SCOUT_HARNESS_RENDERER": chosen.renderer,
+                "HOME": str(home),
+                # Compiled shaders outlive a part, as they do for a user. The harness empties XDG_CACHE_HOME.
+                "__GL_SHADER_DISK_CACHE_PATH": str(home / "shaders"),
+                "MESA_SHADER_CACHE_DIR": str(home / "shaders"),
+                "FONTCONFIG_FILE": os.environ["SCOUT_BENCH_FONTS"],
+            }
+            if chosen.vk_driver:
+                environment["VK_DRIVER_FILES"] = chosen.vk_driver
+            # Packaged programs bring their own, and those of the dev shell belong to another Qt.
+            environment.pop("QT_PLUGIN_PATH", None)
+            command = [HERE / "with-sway.sh", sys.executable, HERE / "bench.py"]
+            ended = subprocess.run([chosen.alone, *command] if chosen.alone else command, env=environment)
+            if ended.returncode:
+                failed = 1
+                print(f"{part} ended with {ended.returncode}", file=sys.stderr)
     print(f"raw data: {raw}\nreport:   python3 {HERE / 'report.py'} {raw}")
     return failed
 

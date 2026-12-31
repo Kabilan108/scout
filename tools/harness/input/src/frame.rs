@@ -84,6 +84,24 @@ impl Frame {
         self.count(area, |_, c| c.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= tolerance))
     }
 
+    /// The middle line of the longest run of lines that have only `color`, give or take `tolerance` in each channel.
+    pub fn band(&self, color: [u8; 3], tolerance: u8) -> Option<usize> {
+        let height = self.pixels.len().checked_div(self.stride).unwrap_or(0);
+        let (mut best, mut run) = (0..0, 0..0);
+        for y in 0..height {
+            let line = Area { x: 0, y, width: self.width, height: 1 };
+            if self.colored(color, line, tolerance) < self.width {
+                run = y + 1..y + 1;
+            } else {
+                run.end = y + 1;
+                if run.len() > best.len() {
+                    best = run.clone();
+                }
+            }
+        }
+        (best.len() >= 8).then_some((best.start + best.end) / 2)
+    }
+
     /// Whether something other than a text cursor differs.
     pub fn changed_from(&self, other: &Frame) -> Option<Area> {
         self.difference(other).filter(|area| !area.is_text_cursor())
@@ -149,6 +167,17 @@ mod tests {
         assert_eq!(after.colored([1, 2, 3], all, 0), 1);
         after.red_first = true;
         assert_eq!((after.colored([1, 2, 3], all, 0), after.colored([3, 2, 1], all, 0)), (0, 1));
+    }
+
+    #[test]
+    fn a_band_is_a_run_of_whole_lines() {
+        let mut after = frame();
+        assert_eq!(after.band([99; 3], 0), None);
+        paint(&mut after, Area { x: 0, y: 10, width: 100, height: 7 }, 99);
+        paint(&mut after, Area { x: 0, y: 30, width: 99, height: 20 }, 99);
+        assert_eq!(after.band([99; 3], 0), None);
+        paint(&mut after, Area { x: 0, y: 50, width: 100, height: 20 }, 99);
+        assert_eq!(after.band([98; 3], 1), Some(60));
     }
 
     #[test]
