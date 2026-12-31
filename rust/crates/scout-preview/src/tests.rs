@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
+use zune_core::bytestream::ZCursor;
+use zune_jpeg::JpegDecoder;
 
 use super::*;
 use crate::animation::{Info, MOST_KEPT, Plan};
@@ -497,6 +499,31 @@ fn scaled_jpegs_match_whole_ones() {
     assert!(jpeg::decode(&read("cmyk.jpg"), 40, &none).is_none());
     let cmyk = picture(&fixture("cmyk.jpg"));
     assert!(near(corners(&cmyk.frames[0])[0], [0xf0, 0xf4, 0xec, 255]), "{:?}", corners(&cmyk.frames[0]));
+}
+
+#[test]
+fn colors_convert_in_strips_as_in_one_picture() {
+    use rune_codecs::png::{Cicp, EncodeOptions, encode_rgba8_with_options};
+    let mut photo = JpegDecoder::new(ZCursor::new(fs::read(fixture("adobe-rgb.jpg")).expect("the fixture")));
+    photo.decode_headers().expect("a JPEG");
+    let adobe = photo.icc_profile().expect("a profile");
+    let p3 = Cicp { color_primaries: 12, transfer_characteristics: 13, matrix_coefficients: 0, video_full_range: true };
+    let none = Cancel::default();
+    // One strip and part of another, many, and a few rows each.
+    for (width, height) in [(301u32, 300u32), (640, 1000), (4_000, 60)] {
+        let rgba: Vec<u8> = (0..width * height).flat_map(|i| [i, i / 7, i / width, i / 3 + 40].map(|c| c as u8)).collect();
+        for (iccp, cicp) in [(Some(("adobe", &adobe[..])), None), (None, Some(p3))] {
+            let png = encode_rgba8_with_options(width, height, &rgba, &EncodeOptions { iccp, cicp, ..EncodeOptions::default() });
+            let whole = raster_whole(&png.expect("encode"), width.max(height)).rgba;
+            let mut strips = rgba.clone();
+            raster::recolor(width, &mut strips, iccp.map(|(_, profile)| profile), cicp, &none);
+            assert!(strips[..] == whole[..], "{width}×{height}, {cicp:?}");
+            assert!(strips != rgba, "nothing was converted");
+        }
+        let mut same = rgba.clone();
+        raster::recolor(width, &mut same, Some(b"no profile"), None, &none);
+        assert!(same == rgba);
+    }
 }
 
 #[test]

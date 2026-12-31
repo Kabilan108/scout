@@ -8,7 +8,7 @@ use zune_core::options::{DecoderOptions, JpegScale};
 use zune_jpeg::{CancelCheck, JpegDecoder};
 
 use crate::images::{Loaded, MOST_SIDE, contained, result_bytes, upright, within_limits};
-use crate::raster::{ROWS, recolored};
+use crate::raster::{ROWS, recolor};
 use crate::shrink::Shrinker;
 
 /// Smallest first.
@@ -116,7 +116,9 @@ pub fn decode(bytes: &[u8], side: u32, cancel: &Cancel) -> Option<Loaded> {
         shrinker.push(&rgba);
     }
     drop(rgb);
-    let small = shrinker.finish()?;
-    let small = if profile.is_some() { recolored(small, profile.as_deref(), None) } else { small };
+    let mut small = shrinker.finish()?;
+    if profile.is_some() {
+        recolor(small.0, &mut small.2, profile.as_deref(), None, cancel);
+    }
     Some(Loaded::still(upright(small, orientation)?, Some(plan.original)))
 }

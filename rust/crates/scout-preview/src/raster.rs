@@ -39,9 +39,10 @@ pub fn png(bytes: &[u8], side: u32, size: Option<(u32, u32)>, cancel: &Cancel) -
         shrinker.push(&row);
     }
     let info = reader.info();
-    let small = shrinker.finish()?;
-    let small =
-        if info.icc_profile().is_some() || info.cicp.is_some() { recolored(small, info.icc_profile(), info.cicp) } else { small };
+    let mut small = shrinker.finish()?;
+    if info.icc_profile().is_some() || info.cicp.is_some() {
+        recolor(small.0, &mut small.2, info.icc_profile(), info.cicp, cancel);
+    }
     let orientation = info.exif.as_deref().and_then(Orientation::from_exif_chunk).unwrap_or(Orientation::NoTransforms);
     Some(Loaded::still(upright(small, orientation)?, size))
 }
@@ -57,17 +58,31 @@ pub fn contain(bytes: &[u8], side: u32, size: Option<(u32, u32)>, limits: ImageL
     Some(Loaded::still(frame(width, height, rgba), size))
 }
 
-/// Converts to sRGB with Rune's color engine, which only takes profiles inside an image file. Pixels whose
-/// profile it can't use stay as they are.
-pub fn recolored(picture: (u32, u32, Vec<u8>), profile: Option<&[u8]>, cicp: Option<Cicp>) -> (u32, u32, Vec<u8>) {
-    let (width, height, rgba) = picture;
-    let iccp = profile.map(|profile| ("icc", profile));
-    let options = EncodeOptions { compression: 1, filter: FilterStrategy::None, iccp, cicp, ..EncodeOptions::default() };
-    let converted = encode_rgba8_with_options(width, height, &rgba, &options)
-        .ok()
-        .and_then(|png| raster_rgba_contain(&png, width, height, limits()).ok())
-        .filter(|(w, h, _)| (*w, *h) == (width, height));
-    converted.unwrap_or((width, height, rgba))
+/// Converts RGBA pixels to sRGB with Rune's color engine, which only takes profiles inside an image file. Pixels whose
+/// profile it can't use stay as they are, as do the rest once cancelled.
+pub fn recolor(width: u32, rgba: &mut [u8], profile: Option<&[u8]>, cicp: Option<Cicp>, cancel: &Cancel) {
+    // The files are small enough for the processor's cache, and hold the pixels unpacked, or making and reading them would
+    // take several times as long as converting. A large profile, read again with each, is worth more pixels.
+    const STRIP: usize = 320 * 1024;
+    let options = EncodeOptions {
+        compression: 0,
+        filter: FilterStrategy::None,
+        iccp: profile.map(|profile| ("icc", profile)),
+        cicp,
+        ..EncodeOptions::default()
+    };
+    let row = width as usize * 4;
+    let strip = STRIP.max(profile.map_or(0, <[u8]>::len) * 16) / row;
+    for pixels in rgba.chunks_mut(strip.max(1) * row) {
+        let height = (pixels.len() / row) as u32;
+        let converted = (!cancel.is_cancelled())
+            .then(|| encode_rgba8_with_options(width, height, pixels, &options).ok())
+            .flatten()
+            .and_then(|png| raster_rgba_contain(&png, width, height, limits()).ok())
+            .filter(|(w, h, _)| (*w, *h) == (width, height));
+        let Some((_, _, converted)) = converted else { return };
+        pixels.copy_from_slice(&converted);
+    }
 }
 
 /// A file in memory that stops being readable once cancelled, and with it whatever is decoding it.
@@ -357,10 +372,11 @@ pub fn jxl_in_bands(bytes: &[u8], side: u32, band: u32, cancel: &Cancel) -> Opti
         }
     }
     drop(image);
-    let small = shrinker.finish()?;
+    let (width, height, mut rgba) = shrinker.finish()?;
     // The inks were mixed without their profile, which says nothing about the result.
-    let small = if profile.is_some() && !inks { recolored(small, profile.as_deref(), None) } else { small };
-    let (width, height, rgba) = small;
+    if profile.is_some() && !inks {
+        recolor(width, &mut rgba, profile.as_deref(), None, cancel);
+    }
     Some(Loaded::still(frame(width, height, rgba), original))
 }
 
