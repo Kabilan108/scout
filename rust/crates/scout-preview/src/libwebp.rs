@@ -6,6 +6,8 @@ use std::ptr::{self, NonNull};
 /// A picture that is decoded as far as its file has been handed over.
 pub struct Decoder<'a> {
     raw: NonNull<ffi::WebPIDecoder>,
+    /// From `Box::into_raw`: `raw` refers to it as long as it lives.
+    config: *mut ffi::WebPDecoderConfig,
     file: &'a [u8],
     given: usize,
     /// `stride * height` bytes from `Box::into_raw`: libwebp writes to them through the same pointer.
@@ -37,16 +39,30 @@ impl<'a> Decoder<'a> {
         let stride = width.checked_mul(if alpha { 4 } else { 3 })?;
         let length = stride.checked_mul(height).filter(|&length| length > 0)?;
         let c_stride = c_int::try_from(stride).ok()?;
+        let mut config = Box::new(ffi::WebPDecoderConfig::default());
+        // SAFETY: `config` is a live struct of the layout this version stands for, and is only written to.
+        if unsafe { ffi::WebPInitDecoderConfigInternal(&mut *config, ffi::WEBP_DECODER_ABI_VERSION) } == 0 {
+            return None;
+        }
         let pixels = Box::into_raw(vec![0; length].into_boxed_slice());
-        // SAFETY: `pixels` has `length` bytes, `height` rows of `stride`, and lives until after `WebPIDelete`.
-        let raw =
-            unsafe { ffi::WebPINewRGB(if alpha { ffi::MODE_RGBA } else { ffi::MODE_RGB }, pixels.cast(), length, c_stride) };
+        config.output.colorspace = if alpha { ffi::MODE_RGBA } else { ffi::MODE_RGB };
+        config.output.is_external_memory = 1;
+        config.output.rgba = ffi::WebPRGBABuffer { rgba: pixels.cast(), stride: c_stride, size: length };
+        // Half the time for the same work. libwebp waits for its other thread before each call returns.
+        config.options.use_threads = 1;
+        let config = Box::into_raw(config);
+        // SAFETY: without data only `config` is looked at. It and `pixels`, `height` rows of `stride` in `length` bytes,
+        // stay where they are until after `WebPIDelete`.
+        let raw = unsafe { ffi::WebPIDecode(ptr::null(), 0, config) };
         let Some(raw) = NonNull::new(raw) else {
-            // SAFETY: from `Box::into_raw` above, and nothing else has it.
-            drop(unsafe { Box::from_raw(pixels) });
+            // SAFETY: both from `Box::into_raw` above, and nothing else has them.
+            unsafe {
+                drop(Box::from_raw(config));
+                drop(Box::from_raw(pixels));
+            }
             return None;
         };
-        Some(Self { raw, file, given: 0, pixels, width, height, stride, finished_rows: 0 })
+        Some(Self { raw, config, file, given: 0, pixels, width, height, stride, finished_rows: 0 })
     }
 
     /// Hands over the next `more` bytes. `None` for a file that is damaged.
@@ -102,22 +118,88 @@ impl<'a> Decoder<'a> {
 #[allow(unsafe_code)]
 impl Drop for Decoder<'_> {
     fn drop(&mut self) {
-        // SAFETY: both are live and freed only here, `pixels` once libwebp has let go of it.
+        // SAFETY: all are live and freed only here, what libwebp refers to once it has let go of it.
         unsafe {
             ffi::WebPIDelete(self.raw.as_ptr());
+            drop(Box::from_raw(self.config));
             drop(Box::from_raw(self.pixels));
         }
     }
 }
 
-/// From webp/decode.h, unchanged since libwebp 0.5. Linked by build.rs.
+/// From webp/decode.h. Linked by build.rs.
 #[allow(unsafe_code)]
 mod ffi {
     use std::ffi::c_int;
+    use std::mem::offset_of;
+    use std::ptr;
 
     #[repr(C)]
     pub struct WebPIDecoder {
         _private: [u8; 0],
+    }
+
+    /// Libraries with the same first byte have the same layouts, and `WebPInitDecoderConfigInternal` refuses others.
+    pub const WEBP_DECODER_ABI_VERSION: c_int = 0x0209;
+
+    #[repr(C)]
+    #[derive(Default)]
+    pub struct WebPDecoderConfig {
+        input: [c_int; 10],
+        pub output: WebPDecBuffer,
+        pub options: WebPDecoderOptions,
+    }
+
+    #[repr(C)]
+    pub struct WebPDecBuffer {
+        pub colorspace: c_int,
+        width: c_int,
+        height: c_int,
+        pub is_external_memory: c_int,
+        /// The first of two in a union. The other one, for planes, is larger by `rest_of_union`.
+        pub rgba: WebPRGBABuffer,
+        rest_of_union: [usize; 7],
+        pad: [u32; 4],
+        private_memory: *mut u8,
+    }
+
+    #[repr(C)]
+    pub struct WebPRGBABuffer {
+        pub rgba: *mut u8,
+        pub stride: c_int,
+        pub size: usize,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    pub struct WebPDecoderOptions {
+        before: [c_int; 10],
+        pub use_threads: c_int,
+        after: [c_int; 3],
+        pad: [u32; 5],
+    }
+
+    // As a C compiler has them.
+    #[cfg(target_pointer_width = "64")]
+    const _: () = {
+        assert!(size_of::<WebPDecoderConfig>() == 40 + 120 + 80 && offset_of!(WebPDecoderConfig, options) == 160);
+        assert!(offset_of!(WebPDecBuffer, rgba) == 16 && offset_of!(WebPDecBuffer, private_memory) == 112);
+        assert!(offset_of!(WebPDecoderOptions, use_threads) == 40);
+    };
+
+    impl Default for WebPDecBuffer {
+        fn default() -> Self {
+            Self {
+                colorspace: 0,
+                width: 0,
+                height: 0,
+                is_external_memory: 0,
+                rgba: WebPRGBABuffer { rgba: ptr::null_mut(), stride: 0, size: 0 },
+                rest_of_union: [0; 7],
+                pad: [0; 4],
+                private_memory: ptr::null_mut(),
+            }
+        }
     }
 
     pub const MODE_RGB: c_int = 0;
@@ -127,7 +209,8 @@ mod ffi {
 
     unsafe extern "C" {
         pub fn WebPGetInfo(data: *const u8, data_size: usize, width: *mut c_int, height: *mut c_int) -> c_int;
-        pub fn WebPINewRGB(csp: c_int, output: *mut u8, output_size: usize, output_stride: c_int) -> *mut WebPIDecoder;
+        pub fn WebPInitDecoderConfigInternal(config: *mut WebPDecoderConfig, version: c_int) -> c_int;
+        pub fn WebPIDecode(data: *const u8, data_size: usize, config: *mut WebPDecoderConfig) -> *mut WebPIDecoder;
         pub fn WebPIUpdate(idec: *mut WebPIDecoder, data: *const u8, data_size: usize) -> c_int;
         pub fn WebPIDecGetRGB(
             idec: *const WebPIDecoder,
