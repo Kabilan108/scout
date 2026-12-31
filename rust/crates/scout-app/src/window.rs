@@ -217,7 +217,7 @@ impl Scout {
         look.refresh();
         let undo_stack = UndoStack::with_trash(places.trash.clone());
         let changed = handle.clone();
-        let watcher = FolderWatcher::new(move |folders| changed.update_if(move |s, tx| s.folders_changed(&folders, tx)));
+        let watcher = FolderWatcher::new(move |folders| changed.update_if(move |s, _| s.folders_changed(&folders)));
         let recolored = handle.clone();
         let stylix_watcher = FolderWatcher::new(move |_| recolored.update_if(Self::stylix_changed)).ok();
         if let (Some(watcher), Some(folder)) = (&stylix_watcher, places.stylix.parent()) {
@@ -299,7 +299,7 @@ impl Scout {
         let moved = self.settle(tx);
         let released = self.release_held_keys(now, tx) | self.poll_keys(now, tx);
         let previewed = self.poll_preview(now, tx) | self.poll_properties(now, tx);
-        self.expire_message(now) | self.poll_menu(now, tx) | self.poll_drag(now, tx) | moved | released | overlays | previewed
+        self.expire_message(now) | self.poll_menu(now, tx) | self.poll_drag(now) | moved | released | overlays | previewed
     }
 
     pub(crate) fn watch(&mut self) {

@@ -9,7 +9,7 @@ mod loads;
 mod text;
 mod watch;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use rune::{Pixels, Tx, WakeKey};
@@ -17,6 +17,7 @@ use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry, human_size};
 use scout_preview::{ImagePreview, Preview, PreviewOptions, format_time};
 
+use crate::folder::Since;
 use crate::latest::Latest;
 use crate::navigation::Slot;
 use crate::ui;
@@ -109,6 +110,8 @@ pub struct Image {
     target: (u32, u32),
     player: Option<Player>,
     pdf: Option<Pdf>,
+    /// The page of a PDF that `pixels` is of.
+    drawn: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,8 +141,8 @@ pub struct Pane {
     begun: Alarm,
     rested: Alarm,
     watch: FileWatch,
-    /// The folder shown, once it is watched, and whether the report that this began is still to come.
-    inside_watched: Option<(PathBuf, bool)>,
+    /// The folder shown is among the watched ones.
+    inside_watched: bool,
 }
 
 impl Pane {
@@ -167,7 +170,7 @@ impl Pane {
             begun: Alarm::new(35),
             rested: Alarm::new(36),
             watch: FileWatch::new(handle),
-            inside_watched: None,
+            inside_watched: false,
         }
     }
 
@@ -193,9 +196,18 @@ impl Pane {
 
     /// The window is about to have the folder in the preview watched, if there is one.
     pub(crate) fn inside_is_watched(&mut self, path: &Path) {
-        if self.inside_watched.as_ref().is_none_or(|(watched, _)| watched != path) {
-            self.inside_watched = (!path.as_os_str().is_empty()).then(|| (path.to_owned(), true));
-        }
+        self.inside_watched = !path.as_os_str().is_empty();
+    }
+
+    /// The page asked for isn't the one drawn. If nothing loads, turning to it was called off.
+    fn lacks_its_page(&self) -> bool {
+        matches!(&self.shown, Shown::Image(Image { pdf: Some(pdf), drawn, .. }) if *drawn != pdf.page)
+    }
+
+    /// Looks after a load for the file under the cursor from now on: whether it begins at all, and whether it takes long.
+    fn mind_the_load(&mut self, now: f64, tx: &mut Tx) {
+        self.begun.set(now + SLOW, tx);
+        self.slow.set(now + SLOW, tx);
     }
 
     /// Forgets all loads, also a planned one. What is shown stays.
@@ -236,8 +248,9 @@ impl Image {
     fn new(image: ImagePreview, pdf: Option<Pdf>, target: (u32, u32), old: Option<Self>) -> Self {
         let ImagePreview { mut frames, repeat, has_alpha, caption } = image;
         let old = old.filter(|old| old.pixels.is_some());
+        let drawn = pdf.map_or(1, |pdf| pdf.page);
         let Some(first) = frames.first() else {
-            return Self { pixels: None, size: (0, 0), has_alpha, caption, bytes: None, target, player: None, pdf };
+            return Self { pixels: None, size: (0, 0), has_alpha, caption, bytes: None, target, player: None, pdf, drawn };
         };
         let (size, bytes) = ((first.width, first.height), first.rgba.clone());
         // An early result's picture comes again with the whole one.
@@ -246,7 +259,7 @@ impl Image {
             _ => Pixels::from_shared(size.0, size.1, bytes.clone()),
         };
         let player = (frames.len() > 1).then(|| Player::new(std::mem::take(&mut frames), repeat));
-        Self { pixels: Some(pixels), size, has_alpha, caption, bytes: Some(bytes), target, player, pdf }
+        Self { pixels: Some(pixels), size, has_alpha, caption, bytes: Some(bytes), target, player, pdf, drawn }
     }
 }
 
@@ -275,7 +288,7 @@ impl Scout {
             pane.slow.clear();
             pane.begun.clear();
             if pane.loads.cursor_moved(under.map(|e| e.path.as_path()), is_shown, now) {
-                pane.slow.set(now + SLOW, tx);
+                pane.mind_the_load(now, tx);
             }
         }
         let rested = now + DELAY;
@@ -306,19 +319,6 @@ impl Scout {
         if !matches!(self.preview.shown, Shown::Nothing) {
             self.replace_shown(Shown::Nothing, FileEntry::default(), None);
         }
-    }
-
-    /// The first report about a watched folder only says that the watch began. What happened between listing the folder
-    /// and then shows in its times, which is quicker than listing it twice. False for later reports.
-    pub(crate) fn watch_of_inside_began(&mut self, tx: &mut Tx) -> bool {
-        let Some((_, began @ true)) = &mut self.preview.inside_watched else { return false };
-        *began = false;
-        // Anything that loads now replaces the folder.
-        if matches!(self.preview.shown, Shown::Folder) && self.preview.loads.are_done() {
-            let entry = self.preview.entry.clone();
-            self.load_again(Some(entry), tx);
-        }
-        true
     }
 
     /// The current folder was listed: its files may have changed.
@@ -385,7 +385,7 @@ impl Scout {
         } else if !self.is_shown(&entry) {
             self.load(entry, 1, None, None, tx);
             self.preview.slow.set(tx.clock() + SLOW, tx);
-        } else if again && !entry.is_dir {
+        } else if !entry.is_dir && (again || self.preview.lacks_its_page()) {
             self.load_again(Some(entry), tx);
         }
         shelf
@@ -397,6 +397,8 @@ impl Scout {
         let page = pdf.map_or(1, |pdf| pdf.page);
         let known = (self.preview.entry.clone(), self.preview.stamp);
         match listed {
+            // The file may be what it was, but the page isn't.
+            Some(entry) if self.preview.lacks_its_page() => self.load(entry, page, None, None, tx),
             Some(entry) => self.load(entry, page, None, Some(known), tx),
             None => self.load(known.0, page, pdf.and_then(|pdf| pdf.pages), None, tx),
         }
@@ -426,13 +428,15 @@ impl Scout {
         tx.instant();
         match loaded {
             Loaded::Unchanged => return moved,
-            Loaded::Folder(entry, stamp, listed, sorted_by) => {
+            Loaded::Folder { entry, listed, sorted_by, vigil } => {
                 let options = self.options;
                 let same = self.is_shown(&entry);
-                self.replace_shown(Shown::Folder, entry, stamp);
+                self.replace_shown(Shown::Folder, entry, None);
                 let path = self.preview.entry.path.clone();
                 self.inside.open(&path);
                 self.inside.fill_sorted(listed, sorted_by, options);
+                // Watching it begins later, and the first report then says nothing else. What happened meanwhile is known.
+                self.inside.since = vigil.map_or(Since::Unknown, Since::Listed);
                 // Listings asked for before are of another folder, or older.
                 self.inside.listed = self.inside.asked;
                 self.preview.rested.set(tx.clock() + RESTED, tx);
@@ -488,7 +492,7 @@ impl Scout {
         if !folder && !self.inside.path.as_os_str().is_empty() {
             self.inside.close();
             self.preview.rested.clear();
-            if self.preview.inside_watched.is_some() {
+            if self.preview.inside_watched {
                 self.watch();
             }
         }
@@ -603,5 +607,83 @@ impl Scout {
             let next = due.map_or(now, |due| due.max(now - player.delay())) + player.delay();
             pane.next_frame.set(next, tx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::{Duration, Instant};
+
+    use rune::{Env, Runtime};
+
+    use super::*;
+    use crate::window::{Places, SIZE, app};
+
+    /// A window on `home`, whose first entry is the folder `inside`.
+    fn window(root: &Path) -> Runtime<Scout> {
+        fs::create_dir_all(root.join("home/inside")).unwrap();
+        fs::write(root.join("home/other.txt"), "other").unwrap();
+        let places = Places {
+            home: root.join("home"),
+            here: root.join("home"),
+            downloads: root.join("home/Downloads"),
+            config: None,
+            state: root.join("state.json"),
+            trash: root.join("Trash"),
+            stylix: root.join("palette.json"),
+            temp: root.join("temp"),
+            terminal: None,
+        };
+        let app = app(places, Some(&root.join("home")));
+        let mut window = app.headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
+        draw_until(&mut window, "the folder's preview", |s| s.is_idle() && matches!(s.preview.shown, Shown::Folder));
+        window
+    }
+
+    fn draw_until(window: &mut Runtime<Scout>, what: &str, done: impl Fn(&Scout) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done(&window.state) {
+            assert!(Instant::now() < deadline, "never happened: {what}");
+            std::thread::sleep(Duration::from_millis(1));
+            window.frame(0.016);
+        }
+    }
+
+    #[test]
+    fn a_report_that_comes_while_the_cursor_is_away_still_counts() {
+        let root = tempfile::tempdir().unwrap();
+        let mut window = window(root.path());
+        let inside = root.path().join("home/inside");
+        fs::write(inside.join("early"), "").unwrap();
+        window.update(move |s, tx| {
+            // It has rested there and is watched, and the one report that this began comes while the cursor is away.
+            s.preview.rested.clear();
+            s.preview.inside_is_watched(&inside);
+            s.set_cursor(1, tx);
+            s.update_preview(false, tx);
+            s.folders_changed(&[inside]);
+            s.set_cursor(0, tx);
+        });
+        let has_early = |s: &Scout| s.inside.rows().any(|e| e.name == "early");
+        draw_until(&mut window, "the file made before the watch", has_early);
+    }
+
+    #[test]
+    fn a_load_come_back_to_is_hurried_like_any_other() {
+        let root = tempfile::tempdir().unwrap();
+        let mut window = window(root.path());
+        window.update(|s, tx| {
+            s.set_cursor(1, tx);
+            s.update_preview(false, tx);
+            assert!(s.preview.begun.is_set());
+            // It passes the file, and nothing of either is shown yet.
+            s.preview.shown = Shown::Nothing;
+            s.set_cursor(0, tx);
+            assert!(!s.preview.begun.is_set());
+            s.set_cursor(1, tx);
+            assert!(s.preview.loads.is_wanted(&s.current.at_cursor().unwrap().path.clone()));
+            assert!(s.preview.begun.is_set() && s.preview.slow.is_set(), "nobody looks whether it ever begins");
+        });
     }
 }

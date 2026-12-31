@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rune::text::fonts::system_fonts::system_font_files;
 use rune::tok::Family;
 use scout_core::entry::FileEntry;
-use scout_core::listing::{ViewOptions, list_unless_cancelled, sort_entries};
+use scout_core::listing::{ViewOptions, Vigil, list_watched_unless_cancelled, sort_entries};
 use scout_core::{Cancel, os_message};
 use scout_preview::{Preview, PreviewOptions, load_in_steps};
 
@@ -38,8 +38,14 @@ impl Stamp {
 pub enum Loaded {
     /// The file is what it was.
     Unchanged,
-    /// Sorted by these options, or why it can't be listed.
-    Folder(FileEntry, Option<Stamp>, Result<Vec<FileEntry>, String>, ViewOptions),
+    Folder {
+        entry: FileEntry,
+        /// Sorted, or why it can't be listed.
+        listed: Result<Vec<FileEntry>, String>,
+        sorted_by: ViewOptions,
+        /// From before the listing.
+        vigil: Option<Vigil>,
+    },
     File(FileEntry, Option<Stamp>, Preview),
 }
 
@@ -61,11 +67,8 @@ impl Job {
             return;
         }
         if self.entry.is_dir {
-            let stamp = Stamp::of(&self.entry.path);
-            if stamp.is_some() && self.known.is_some_and(|(_, known)| known == stamp) {
-                return report(Loaded::Unchanged, true);
-            }
-            let listed = match list_unless_cancelled(&self.entry.path, &self.cancel) {
+            let (listed, vigil) = list_watched_unless_cancelled(&self.entry.path, &self.cancel);
+            let listed = match listed {
                 Ok(None) => return,
                 Ok(Some(mut entries)) => {
                     sort_entries(&mut entries, self.sorting);
@@ -75,7 +78,7 @@ impl Job {
             };
             // A long list nobody wants is better dropped here than on the UI thread.
             if !self.cancel.is_cancelled() {
-                report(Loaded::Folder(self.entry, stamp, listed, self.sorting), true);
+                report(Loaded::Folder { entry: self.entry, listed, sorted_by: self.sorting, vigil }, true);
             }
             return;
         }

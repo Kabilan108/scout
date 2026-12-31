@@ -313,6 +313,95 @@ fn a_very_long_line_is_drawn_in_parts() {
 }
 
 #[test]
+fn a_long_line_shows_from_its_start_once_it_fits() {
+    let root = tree();
+    // Drawn in parts for its 1,200 bytes, though it has only 300 characters.
+    let line = |letter: &str, count: usize| letter.repeat(count) + "\n";
+    fs::write(root.path().join("home/wide.txt"), line("𝒂", 300)).unwrap();
+    let mut w = Window::open(root, "home/wide.txt");
+    w.resize(3600.0, 720.0);
+    // From the pane's edge to the first letter that is drawn.
+    let start = |w: &Window| {
+        let [x, ..] = w.rect("preview").unwrap();
+        let parts = w.texts_in("preview").into_iter().filter(|(t, _)| t.chars().count() > 5);
+        parts.map(|(_, at)| at[0] - x).fold(f32::INFINITY, f32::min)
+    };
+    let scroll_to_the_end = |w: &mut Window| {
+        let [x, y, ..] = w.rect("preview").unwrap();
+        for _ in 0..60 {
+            w.rt.wheel_event(WheelEvent::new(-120.0, 0.0).at(x + 200.0, y + 10.0).ticks(Some(0.0)).ticks_x(Some(-5.0)));
+            w.frame();
+        }
+    };
+    for _ in 0..12 {
+        w.run("zoom-in");
+    }
+    scroll_to_the_end(&mut w);
+    assert!(start(&w) < -512.0, "it scrolled: {}", start(&w));
+    for _ in 0..16 {
+        w.run("zoom-out");
+    }
+    assert!((0.0..100.0).contains(&start(&w)), "zoomed out: {}", start(&w));
+
+    // Of a wider pane, and of a file that changes into one that fits.
+    w.go("home/notes.md");
+    fs::write(w.path("home/wide.txt"), line("é", 1200)).unwrap();
+    w.go("home/wide.txt");
+    scroll_to_the_end(&mut w);
+    assert!(start(&w) < -512.0, "it scrolled: {}", start(&w));
+    w.resize(20_000.0, 720.0);
+    assert!((0.0..100.0).contains(&start(&w)), "in a wide window: {}", start(&w));
+    w.resize(3600.0, 720.0);
+    scroll_to_the_end(&mut w);
+    assert!(start(&w) < -512.0, "it scrolled: {}", start(&w));
+    fs::write(w.path("home/wide.txt"), line("𝒂", 260)).unwrap();
+    let is_new = |w: &Window| matches!(&w.rt.state.preview.shown, Shown::Text(text) if text.columns == 260);
+    w.wait_for("the new text", is_new);
+    w.settle();
+    assert!((0.0..100.0).contains(&start(&w)), "after a change: {}", start(&w));
+}
+
+#[test]
+fn a_page_turned_to_shows_after_coming_back() {
+    if !has("pdftoppm") || !has("pdfinfo") {
+        return;
+    }
+    let root = tree();
+    pdf(&root.path().join("home/book.pdf"), &[RED, GREEN, BLUE]);
+    let mut w = Window::open(root, "home/book.pdf");
+    assert!(center_is(&w, RED));
+    let (book, other) = (w.path("home/book.pdf"), w.path("home/alpha"));
+    // Another folder, as in another tab, before the page is there.
+    type_keys(&mut w, "J");
+    w.rt.frame(0.0);
+    assert!(caption(&w).ends_with(" · page 2 of 3"), "{}", caption(&w));
+    w.rt.update(move |s, tx| {
+        s.cd(&other, None, false, tx);
+        s.cd(&book, None, false, tx);
+    });
+    w.settle();
+    assert!(caption(&w).ends_with(" · page 2 of 3") && center_is(&w, GREEN), "{}", caption(&w));
+
+    // Or the cursor alone went away and came back.
+    type_keys(&mut w, "J");
+    w.rt.frame(0.0);
+    type_keys(&mut w, "kj");
+    w.settle();
+    assert!(caption(&w).ends_with(" · page 3 of 3") && center_is(&w, BLUE), "{}", caption(&w));
+    w.run("reload");
+    assert!(caption(&w).ends_with(" · page 3 of 3") && center_is(&w, BLUE), "{}", caption(&w));
+}
+
+#[test]
+fn changes_in_a_previewed_folder_before_its_watch_show() {
+    let mut w = Window::open(tree(), "home");
+    let mode = |w: &Window| w.rt.state.inside.rows().find(|e| e.name == "one.txt").map(|e| e.mode & 0o777);
+    // The folder itself stays as it was.
+    fs::set_permissions(w.path("home/alpha/one.txt"), fs::Permissions::from_mode(0o600)).unwrap();
+    w.wait_for("the new permissions", |w| mode(w) == Some(0o600));
+}
+
+#[test]
 fn moving_on_drops_the_old_load_and_keeps_the_old_preview() {
     let root = root();
     for i in 0..60 {
@@ -451,14 +540,21 @@ fn folders_and_files_replace_each_other_without_a_gap() {
     let folder = |w: &Window| w.texts_in("inside").iter().any(|(t, _)| t == "one.txt");
     assert!(folder(&w));
     type_keys(&mut w, "G");
-    for _ in 0..500 {
+    let gapless = |w: &Window| {
+        let text = words(w).iter().any(|t| t == "# Notes");
+        assert!(folder(w) != text, "one or the other");
+        text
+    };
+    // One frame takes the key and the next begins to load. Then the clock stands still, so a busy machine
+    // doesn't make this a slow load, which would show a caption.
+    for _ in 0..2 {
         w.frame();
-        let text = words(&w).iter().any(|t| t == "# Notes");
-        assert!(folder(&w) != text, "one or the other");
-        if text {
-            break;
-        }
+        gapless(&w);
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !gapless(&w) && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(1));
+        w.rt.frame(0.0);
     }
     assert!(!folder(&w));
     assert!(w.rt.state.inside.path.as_os_str().is_empty());
@@ -689,7 +785,10 @@ fn a_previewed_folder_is_listed_once_and_then_watched() {
     w.keys("gg");
     let real = std::time::Instant::now();
     w.wait_for("the watch", |_| real.elapsed().as_millis() > 700);
-    assert_eq!(w.rt.state.inside.asked, 0, "the first report of the watch says nothing new");
+    let listed = w.rt.state.inside.asked;
+    assert!(listed == w.rt.state.inside.listed, "still looking");
+    w.wait(1.0);
+    assert_eq!(w.rt.state.inside.asked, listed, "one look at most, when the watch begins");
     fs::write(w.path("home/alpha/late"), "").unwrap();
     w.wait_for("what came after", |w| names(w).contains(&"late".into()));
 }

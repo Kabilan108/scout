@@ -141,12 +141,18 @@ pub fn list_unless_cancelled(path: &Path, cancel: &Cancel) -> io::Result<Option<
 /// As [`list_directory`], with a watch that began before the first name was read. No watch means that a change
 /// since then would go unseen.
 pub fn list_watched(path: &Path) -> (io::Result<Vec<FileEntry>>, Option<Vigil>) {
+    let (listed, vigil) = list_watched_unless_cancelled(path, &Cancel::default());
+    (listed.map(Option::unwrap_or_default), vigil)
+}
+
+/// As [`list_watched`]. `Ok(None)` once cancelled.
+pub fn list_watched_unless_cancelled(path: &Path, cancel: &Cancel) -> (io::Result<Option<Vec<FileEntry>>>, Option<Vigil>) {
     let folder = match open_folder(path) {
         Ok(folder) => folder,
         Err(error) => return (Err(error.into()), None),
     };
     let vigil = folder.fd().ok().and_then(Vigil::begin);
-    (read_folder(folder, path, &Cancel::default()).map(Option::unwrap_or_default), vigil)
+    (read_folder(folder, path, cancel), vigil)
 }
 
 fn read_folder(mut folder: Dir, path: &Path, cancel: &Cancel) -> io::Result<Option<Vec<FileEntry>>> {

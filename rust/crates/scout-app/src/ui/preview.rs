@@ -196,7 +196,7 @@ impl Cells {
 fn kept_code(s: &Scout, shown: &Text) -> El {
     let look = columns::appearance(s, s.look.palette().base);
     let size = s.preview.size.map(f32::to_bits);
-    let inputs = (shown.version, shown.stride, is_sideways(shown), s.line_numbers, size, look);
+    let inputs = (shown.version, shown.stride.get(), is_sideways(shown), s.line_numbers, size, look);
     region_with("preview-code", inputs, || col().w_full().h_full().child(code(s, shown).w_full().h_full().min_h(0.0)))
 }
 
@@ -218,6 +218,9 @@ fn code(s: &Scout, shown: &Text) -> El {
     let width = gutter + 2.0 * MARGIN + cells.width * (shown.columns + 1) as f32;
     let room = s.preview.size[0] - bar_width;
     let (scrolled, sideways) = (shown.scrolled.clone(), is_sideways(shown));
+    if width <= room {
+        shown.stride.set(0);
+    }
     let lines = col()
         .key("lines")
         .py(MARGIN)
@@ -251,12 +254,12 @@ fn code(s: &Scout, shown: &Text) -> El {
         return beside(viewport);
     }
     let viewport = viewport.on_scroll_offset_state(move |s: &mut Scout, at: ScrollPos, tx: &mut Tx| {
-        let Shown::Text(shown) = &mut s.preview.shown else { return tx.live_only() };
+        let Shown::Text(shown) = &s.preview.shown else { return tx.live_only() };
         let stride = if shown.has_long_lines { (at.offset[0] / STRIDE) as usize } else { 0 };
-        if shown.stride == stride && is_sideways(shown) == sideways {
+        if shown.stride.get() == stride && is_sideways(shown) == sideways {
             return tx.live_only();
         }
-        shown.stride = stride;
+        shown.stride.set(stride);
         tx.instant();
     });
     beside(viewport)
@@ -280,7 +283,7 @@ fn code_line(s: &Scout, shown: &Text, i: usize, gutter: f32, sideways: bool, cel
     if words.len() <= LONG {
         return line.child(piece(words, 0, tokens, look).ml(MARGIN));
     }
-    let from = (shown.stride as f32 - 1.0) * STRIDE;
+    let from = (shown.stride.get() as f32 - 1.0) * STRIDE;
     let to = from + 3.0 * STRIDE + s.preview.size[0];
     let mut at = gutter + MARGIN;
     let mut start = 0;
