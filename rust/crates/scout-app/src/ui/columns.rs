@@ -1,7 +1,9 @@
 //! A column of files. Qt source: EntryDelegate::paint in columnview.cpp.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use rune::text::TextHighlight;
-use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
+use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, memo, row, text};
 use rune_kit::ScrollBarStyle;
 use scout_core::display_name;
 use scout_core::entry::{EntryKind, FileEntry, human_size};
@@ -80,6 +82,7 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
         Emptiness::Rows => {
             let height = s.look.row_height();
             let (version, cursor) = (shown.version, shown.cursor);
+            let painted = appearance(s, bg);
             // The bar takes its room from the rows, as in Qt.
             let overflows = viewport.height.get() > 0.0 && shown.len() as f32 * height > viewport.height.get();
             let list = col()
@@ -100,9 +103,13 @@ pub fn column(s: &Scout, slot: Slot, bg: Rgb) -> El {
                             shown.len(),
                             height,
                             |_: &Scout, i| i.to_string().into(),
-                            move |s: &Scout, i| match folder(s, slot).entry(i) {
-                                Some(entry) => entry_row(s, slot, entry, i, i == cursor, bg),
-                                None => el().h(height),
+                            move |s: &Scout, i| {
+                                let shown = folder(s, slot);
+                                let Some(entry) = shown.entry(i) else { return el().h(height) };
+                                let state = RowState::of(s, slot, entry, i == cursor);
+                                // The version stands for the entry and its place, which the row's handlers keep.
+                                let inputs = (shown.version, state, searched(s, slot), painted);
+                                memo(format!("{}-{i}", key(slot)), inputs, || entry_row(s, slot, entry, i, state, bg))
                             },
                         )
                         .virtual_rows_version(version)
@@ -128,11 +135,40 @@ pub fn name_color(entry: &FileEntry, kind: EntryKind, marked: bool, bg: Rgb, p: 
     if entry.is_hidden() { readable(mix(c, bg, 0.35), &[bg], c) } else { c }
 }
 
-fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, at_cursor: bool, bg: Rgb) -> El {
+/// The colors and the font of every row, as one number.
+fn appearance(s: &Scout, bg: Rgb) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (s.look.palette(), bg, s.look.family, s.look.text_size().to_bits(), s.look.line_height().to_bits()).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// What can change in a row while its folder's rows stay the same.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct RowState {
+    at_cursor: bool,
+    marked: bool,
+    under_drag: bool,
+}
+
+impl RowState {
+    fn of(s: &Scout, slot: Slot, entry: &FileEntry, at_cursor: bool) -> Self {
+        let under_drag = s.drag.over.as_ref().is_some_and(|(over, path)| *over == slot && *path == entry.path);
+        Self { at_cursor, marked: s.marks.contains(&entry.path), under_drag }
+    }
+}
+
+/// What lights up in the rows, and the width that says how much of a name does.
+fn searched(s: &Scout, slot: Slot) -> Option<(&str, u32)> {
+    let shown = &s.search.shown;
+    (matches!(slot, Slot::Current) && !shown.is_empty()).then(|| (shown.pattern(), s.current.viewport.width.get().to_bits()))
+}
+
+/// Used again until something changes in what [`column`] hands to `memo`. Whatever a row shows, or its handlers keep,
+/// has to be in there.
+fn entry_row(s: &Scout, slot: Slot, entry: &FileEntry, i: usize, state: RowState, bg: Rgb) -> El {
     let p = s.look.palette();
     let kind = EntryKind::of(entry);
-    let marked = s.marks.contains(&entry.path);
-    let under_drag = s.drag.over.as_ref().is_some_and(|(over, path)| *over == slot && *path == entry.path);
+    let RowState { at_cursor, marked, under_drag } = state;
     let row_bg = if at_cursor || under_drag { p.surface } else { bg };
     let size = if entry.is_dir { String::new() } else { human_size(entry.size) };
     let right = match (entry.is_symlink, size.is_empty()) {
