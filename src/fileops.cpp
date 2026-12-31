@@ -1394,12 +1394,17 @@ void Task::run(bool othersRan) {
         update([&](Progress &p) { p.current = src; });
         const QByteArray s = QFile::encodeName(src);
 
-        if (!m_expected.isEmpty() && fileStamp(src) != m_expected.value(index)) {
+        const auto unexpected = [&] {
+            if (m_expected.isEmpty() || fileStamp(src) == m_expected.value(index))
+                return false;
             worker.error(src, QStringLiteral("changed since, so it was left alone"));
+            return true;
+        };
+        if (unexpected()) {
             update([](Progress &p) { ++p.doneItems; });
             continue;
         }
-        if (othersRan && m_kind != Link && fileStamp(src) != m_stamps.value(index)) {
+        if (m_expected.isEmpty() && othersRan && m_kind != Link && fileStamp(src) != m_stamps.value(index)) {
             worker.error(src, QStringLiteral("changed while waiting for another task, so nothing was done with it"));
             update([](Progress &p) { ++p.doneItems; });
             continue;
@@ -1484,6 +1489,9 @@ void Task::run(bool othersRan) {
                 qint64 bytes = 0;
                 int items = 0;
                 measure(src, &bytes, &items);
+                // Measuring a large folder takes a while.
+                if (unexpected())
+                    break;
                 update([&](Progress &p) { p.totalBytes += bytes; });
                 worker.moveAcross(src, parentOf(to), baseName(to), info);
             } else {

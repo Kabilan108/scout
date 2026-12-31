@@ -2812,16 +2812,17 @@ private slots:
             writeFile(from + QStringLiteral("/first.txt"), "first\n");
             writeFile(from + QStringLiteral("/second.txt"), "second\n");
             writeFile(theirs, "theirs\n");
+            // The hook's captures outlive the window, whose tasks may still run.
+            const QByteArray firstBack = QFile::encodeName(from + QStringLiteral("/first.txt"));
+            const QByteArray swapFrom = QFile::encodeName(theirs), swapTo = QFile::encodeName(beta + QStringLiteral("/second.txt"));
+            std::atomic_bool swapped = false;
+            const auto reset = qScopeGuard([] { renameHook = {}; });
             MainWindow w(base, false);
             w.show();
             QTRY_VERIFY(w.isIdle());
             QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
             w.tasks()->start(Task::Move, {from + QStringLiteral("/first.txt"), from + QStringLiteral("/second.txt")}, beta);
             QTRY_COMPARE(w.undoDepth(), 1);
-            const QByteArray firstBack = QFile::encodeName(from + QStringLiteral("/first.txt"));
-            const QByteArray swapFrom = QFile::encodeName(theirs), swapTo = QFile::encodeName(beta + QStringLiteral("/second.txt"));
-            std::atomic_bool swapped = false;
-            const auto reset = qScopeGuard([] { renameHook = {}; });
             renameHook = [&](const char *to) {
                 if (firstBack == to && !swapped.exchange(true))
                     syscall(SYS_renameat2, AT_FDCWD, swapFrom.constData(), AT_FDCWD, swapTo.constData(), 0);
@@ -2859,6 +2860,26 @@ private slots:
             QCOMPARE(across->progress().state, Task::Failed);
             QCOMPARE(readBytes(beta + QStringLiteral("/third.txt")), QByteArray("theirs\n"));
             QCOMPARE(readBytes(from + QStringLiteral("/third.txt")), QByteArray("third\n"));
+
+            // A folder replaced while undo measures it, before copying it back, stays too.
+            writeFile(from + QStringLiteral("/stalled/ours.txt"), "ours\n");
+            writeFile(base + QStringLiteral("/theirs-folder/theirs.txt"), "theirs\n");
+            w.tasks()->start(Task::Move, {from + QStringLiteral("/stalled")}, beta);
+            QTRY_COMPARE(finished.size(), 5);
+            QTRY_COMPARE(w.undoDepth(), 1);
+            const auto reopen = qScopeGuard([] { lookupGate.closed = false; });
+            lookupGate.closed = true;
+            w.runCommandLine(QStringLiteral("undo"));
+            QTRY_COMPARE(lookupGate.waiting.load(), 1);
+            const QByteArray folder = QFile::encodeName(beta + QStringLiteral("/stalled"));
+            QCOMPARE(rename(folder.constData(), QFile::encodeName(base + QStringLiteral("/ours-folder")).constData()), 0);
+            QCOMPARE(rename(QFile::encodeName(base + QStringLiteral("/theirs-folder")).constData(), folder.constData()), 0);
+            lookupGate.closed = false;
+            QTRY_COMPARE(finished.size(), 6);
+            const Task *measured = finished.last().first().value<Task *>();
+            QCOMPARE(measured->progress().errors, QStringList{beta + QStringLiteral("/stalled: changed since, so it was left alone")});
+            QCOMPARE(readBytes(beta + QStringLiteral("/stalled/theirs.txt")), QByteArray("theirs\n"));
+            QVERIFY(!QFileInfo::exists(from + QStringLiteral("/stalled")));
         }
     }
 
@@ -2868,16 +2889,17 @@ private slots:
         writeFile(base + QStringLiteral("/copied-first.txt"), "first\n");
         writeFile(base + QStringLiteral("/copied-second.txt"), "second\n");
         writeFile(theirs, "theirs\n");
+        // The hook's captures outlive the window, whose tasks may still run.
+        const QByteArray trashedName = "/files/copied-first.txt";
+        const QByteArray swapFrom = QFile::encodeName(theirs), swapTo = QFile::encodeName(beta + QStringLiteral("/copied-second.txt"));
+        std::atomic_bool swapped = false;
+        const auto reset = qScopeGuard([] { renameHook = {}; });
         MainWindow w(base, false);
         w.show();
         QTRY_VERIFY(w.isIdle());
         QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
         w.tasks()->start(Task::Copy, {base + QStringLiteral("/copied-first.txt"), base + QStringLiteral("/copied-second.txt")}, beta);
         QTRY_COMPARE(w.undoDepth(), 1);
-        const QByteArray trashedName = "/files/copied-first.txt";
-        const QByteArray swapFrom = QFile::encodeName(theirs), swapTo = QFile::encodeName(beta + QStringLiteral("/copied-second.txt"));
-        std::atomic_bool swapped = false;
-        const auto reset = qScopeGuard([] { renameHook = {}; });
         renameHook = [&](const char *to) {
             if (QByteArray(to).endsWith(trashedName) && !swapped.exchange(true))
                 syscall(SYS_renameat2, AT_FDCWD, swapFrom.constData(), AT_FDCWD, swapTo.constData(), 0);
