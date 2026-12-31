@@ -3430,6 +3430,9 @@ private slots:
         QTRY_COMPARE(w.undoDepth(), 1);
 
         QSignalSpy finished(w.tasks(), &TaskManager::taskFinished);
+        bool busyWhenFinished = true;
+        connect(w.tasks(), &TaskManager::taskFinished, this,
+                [&] { busyWhenFinished = TaskManager::busyWith({base + QStringLiteral("/a")}); });
         const auto open = qScopeGuard([] { copyGate.closed = false; });
         copyGate.closed = true;
         w.tasks()->start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/a"));
@@ -3484,6 +3487,7 @@ private slots:
 
         copyGate.closed = false;
         QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(!busyWhenFinished);
         QVERIFY(QFileInfo::exists(base + QStringLiteral("/a/file2.txt")));
         QVERIFY(untouched());
         // Then the rename goes through.
@@ -3508,6 +3512,11 @@ private slots:
         unlinkGate.closed = true;
         other.tasks()->start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/alpha"));
         QTRY_COMPARE(copyGate.waiting.load(), 1);
+        // The name the copy is going to take, and a neighbor of it.
+        w.runCommandLine(QStringLiteral("touch alpha/file2.txt"));
+        QVERIFY(w.statusBar()->message().contains(QStringLiteral("while a task is using it")));
+        w.runCommandLine(QStringLiteral("touch alpha/neighbor.txt"));
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/alpha/neighbor.txt")));
         other.tasks()->start(Task::Delete, {base + QStringLiteral("/beta")});
         QTRY_COMPARE(unlinkGate.waiting.load(), 1);
         // Waits for the copy into the folder it takes.
@@ -3534,6 +3543,30 @@ private slots:
         QTRY_COMPARE(finished.size(), 3);
         QVERIFY(QFileInfo::exists(base + QStringLiteral("/alpha/file2.txt")));
         QVERIFY(!QFileInfo::exists(base + QStringLiteral("/beta")));
+    }
+
+    void renamesSeeThroughSymlinksOfWaitingTasks() {
+        const QString base = makeTree();
+        QVERIFY(QFile::link(base + QStringLiteral("/alpha"), base + QStringLiteral("/link")));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        const auto open = qScopeGuard([] { copyGate.closed = false; });
+        copyGate.closed = true;
+        tasks.start(Task::Copy, {base + QStringLiteral("/file2.txt")}, base + QStringLiteral("/beta"));
+        tasks.start(Task::Copy, {base + QStringLiteral("/file10.txt")}, base + QStringLiteral("/beta"));
+        QTRY_COMPARE(copyGate.waiting.load(), 2);
+        // Has to wait, as two tasks run already.
+        Task *remove = tasks.start(Task::Delete, {base + QStringLiteral("/link/inner")});
+        QTRY_VERIFY(TaskManager::busyWith({base + QStringLiteral("/alpha/inner/new.txt")}));
+        QVERIFY(TaskManager::busyWith({base + QStringLiteral("/alpha/inner")}));
+        QVERIFY(!TaskManager::busyWith({base + QStringLiteral("/alpha/one.md")}));
+        // Cancelled while it waits, it is out of the way at once.
+        remove->cancel();
+        QTRY_COMPARE(remove->progress().state, Task::Cancelled);
+        QTRY_VERIFY(!TaskManager::busyWith({base + QStringLiteral("/alpha/inner")}));
+        copyGate.closed = false;
+        QTRY_COMPARE(finished.size(), 3);
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/alpha/inner/deep.txt")));
     }
 
     void overlappingTasksAreRecognized() {

@@ -26,11 +26,14 @@
 namespace {
 
 constexpr int kTasksAtOnce = 2;
+// TaskQueue lets only kTasksAtOnce run. The other threads look up the paths of
+// waiting tasks right away, so renames see what those paths lead to.
+constexpr int kThreads = 32;
 
 QThreadPool *taskPool() {
     static QThreadPool *pool = [] {
         auto *p = new QThreadPool;
-        p->setMaxThreadCount(kTasksAtOnce);
+        p->setMaxThreadCount(kThreads);
         return p;
     }();
     return pool;
@@ -1282,7 +1285,6 @@ void Task::run(bool othersRan) {
         else
             p.state = p.errors.isEmpty() ? Done : Failed;
     });
-    QMetaObject::invokeMethod(this, &Task::finished, Qt::QueuedConnection);
 }
 
 TaskManager::TaskManager(QObject *parent) : QObject(parent) {
@@ -1333,7 +1335,9 @@ Task *TaskManager::launch(Task *task) {
     ++m_started;
     taskPool()->start([task, turn = std::make_shared<TaskQueue::Turn>(*task), ended = m_ended]() mutable {
         task->run(turn->wait(task));
+        // Out of the queue before anybody hears it finished, so busyWith agrees.
         turn.reset();
+        QMetaObject::invokeMethod(task, &Task::finished, Qt::QueuedConnection);
         ended->release();
     });
     m_poll.start();
