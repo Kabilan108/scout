@@ -69,8 +69,9 @@ public:
     bool restoreSession();
     int currentTab() const { return m_tab; }
     int undoDepth() const { return int(m_undo.size()); }
-    // Applies renames and records them for undo; returns false if anything failed.
-    bool applyRenames(const QList<QPair<QString, QString>> &renames, bool recordUndo = true);
+    // Applies renames (see renameAll) and records for undo what happened; returns false if anything failed.
+    // `expected` holds the identity of each source when the renames were checked.
+    bool applyRenames(const QList<QPair<QString, QString>> &renames, bool recordUndo = true, const QList<FileStamp> &expected = {});
     // Bulk rename without an editor: `edit` receives the lines and returns the edited lines.
     void bulkRenameWith(const std::function<QStringList(const QStringList &)> &edit);
 

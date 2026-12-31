@@ -2860,6 +2860,7 @@ void MainWindow::undo() {
     }
     const UndoStep step = m_undo.takeLast();
     QList<QPair<QString, QString>> back;
+    QList<FileStamp> ids;
     QStringList current, replaced;
     for (int i = 0; i < step.pairs.size(); ++i) {
         const auto &[original, now] = step.pairs[i];
@@ -2870,6 +2871,7 @@ void MainWindow::undo() {
             replaced << QStringLiteral("%1 (replaced)").arg(baseName(now));
         else {
             back.append({now, original});
+            ids << stamp;
             current << now;
         }
     }
@@ -2889,7 +2891,7 @@ void MainWindow::undo() {
         message(QStringLiteral("undoing %1…").arg(step.description));
         break;
     case UndoStep::Renames:
-        if (applyRenames(back, false))
+        if (applyRenames(back, false, ids))
             message(QStringLiteral("undid %1").arg(step.description), StatusBar::Level::Success);
         break;
     case UndoStep::Restored:
@@ -2940,9 +2942,9 @@ void MainWindow::confirmEmptyTrash() {
 
 // Bulk rename
 
-bool MainWindow::applyRenames(const QList<QPair<QString, QString>> &renames, bool recordUndo) {
+bool MainWindow::applyRenames(const QList<QPair<QString, QString>> &renames, bool recordUndo, const QList<FileStamp> &expected) {
     QStringList errors;
-    const QList<QPair<QString, QString>> done = renameAll(renames, &errors);
+    const QList<QPair<QString, QString>> done = renameAll(renames, &errors, expected);
     QStringList unmark, mark;
     for (const auto &[from, to] : done) {
         if (m_marks.contains(from)) {
@@ -2960,6 +2962,18 @@ bool MainWindow::applyRenames(const QList<QPair<QString, QString>> &renames, boo
                   done});
     m_currentModel->reload();
     if (!errors.isEmpty()) {
+        // Files that couldn't be renamed back stay listed until dismissed.
+        QStringList stranded;
+        for (const QString &e : errors.mid(1))
+            if (e.startsWith(QLatin1String("recovery needed: ")))
+                stranded << e;
+        if (!stranded.isEmpty()) {
+            m_failure->setContent(QStringLiteral("rename failed: %1").arg(errors.first()), plural(int(stranded.size()), "file"), stranded.join(u'\n'));
+            m_failure->show();
+            positionOverlays();
+            for (const QString &s : stranded)
+                logging::error(s);
+        }
         error(errors.first() + (errors.size() > 1 ? QStringLiteral(" (+%1 more)").arg(errors.size() - 1) : QString()));
         return false;
     }
@@ -3115,7 +3129,7 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
     for (int i = 0; i < paths.size(); ++i) {
         const QString &from = paths[i];
         const QString &line = lines[i];
-        if (line.isEmpty() || line == QLatin1String(".") || line == QLatin1String("..")) {
+        if (line.isEmpty() || line == QLatin1String(".") || line == QLatin1String("..") || line.contains(QChar(0))) {
             error(QStringLiteral("line %1 is not a usable name; nothing renamed").arg(i + 1));
             return;
         }
@@ -3125,10 +3139,11 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
                 error(QStringLiteral("line %1: names can't contain /; nothing renamed").arg(i + 1));
                 return;
             }
-            to = QDir(baseDir).filePath(line);
+            // Not QDir::filePath, which takes a name starting with ':' for a Qt resource.
+            to = baseDir.endsWith(u'/') ? baseDir + line : baseDir + u'/' + line;
         } else {
             to = QDir::cleanPath(line);
-            if (parentDir(to) != parentDir(from)) {
+            if (!to.startsWith(u'/') || parentDir(to) != parentDir(from)) {
                 error(QStringLiteral("line %1: bulk rename can't move items between folders").arg(i + 1));
                 return;
             }
@@ -3138,6 +3153,11 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
     }
     if (renames.isEmpty()) {
         message(QStringLiteral("no names changed"));
+        return;
+    }
+    QList<FileStamp> stamps;
+    if (const QString problem = checkRenames(renames, &stamps); !problem.isEmpty()) {
+        error(problem + QStringLiteral("; nothing renamed"));
         return;
     }
     QList<PickerItem> items;
@@ -3150,11 +3170,11 @@ void MainWindow::finishBulkRename(const QStringList &paths, const QStringList &r
     }
     confirm(QStringLiteral("Rename %1?").arg(plural(int(renames.size()), "item")), QStringLiteral("bulk rename"), items, {},
             QStringLiteral("rename"),
-            [this, renames] {
+            [this, renames, stamps] {
                 if (const auto busy = busyRename(renames))
                     error(QStringLiteral("can't rename %1 while a task is using it; nothing renamed").arg(baseName(busy->first)));
                 else
-                    applyRenames(renames);
+                    applyRenames(renames, true, stamps);
             },
             [this] { message(QStringLiteral("bulk rename cancelled")); });
 }
