@@ -732,6 +732,13 @@ fn a_move_counts_the_group_only_where_modes_hold() {
         })
     };
     let always = |answer| takes(0, answer);
+    let fails_once = |at: u32| -> Answer {
+        let mut asked = 0;
+        Box::new(move |_| {
+            asked += 1;
+            if asked == at { Err(Errno::IO) } else { Ok(true) }
+        })
+    };
     let without_special = |rest| -> Answer { Box::new(move |mode| if mode & 0o7000 != 0 { Err(Errno::PERM) } else { Ok(rest) }) };
     let Some(group) = second_group() else { return };
     let tree = tree();
@@ -752,6 +759,8 @@ fn a_move_counts_the_group_only_where_modes_hold() {
         ("broken", 0o640, always(Err(Errno::IO)), ForItsMode(Errno::IO), 0o600),
         ("full", 0o640, always(Err(Errno::NOSPC)), ForItsMode(Errno::NOSPC), 0o600),
         ("readonly", 0o640, always(Err(Errno::ROFS)), ForItsMode(Errno::ROFS), 0o600),
+        // Nothing says that this one ignores modes: it only failed to answer when asked about that.
+        ("hiccup", 0o640, fails_once(2), ForItsGroup, 0o600),
         // And never leaves a folder so that its owner can't open it.
         ("stuck/", 0o750, takes(1, Err(Errno::IO)), ForItsMode(Errno::IO), 0o700),
         // Without the sticky bit, anyone could remove what others put there.

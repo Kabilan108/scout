@@ -149,8 +149,8 @@ Tony decides on the first section before the switch. The others are for referenc
   the same.
 - A file can shut out its group and let in everybody else, as mode 0604 does. In a copy that gets another group, members of the old
   one count as everybody else.
-- On a disk where every file has the same group (vfat, some network disks), a move of a file from another group keeps the original
-  if that group may do more than others, as with mode 0640 or 0664.
+- On a disk where every file has the same group but modes hold (some network disks), a move of a file from another group keeps the
+  original if that group may do more than others, as with mode 0640 or 0664. vfat keeps no modes, so the file moves there.
 - A new file can get the number of one that a running task has just deleted. Until that task ends, it can't be renamed: "a task is
   using it".
 - Names longer than 245 bytes can't be trashed.
