@@ -518,6 +518,9 @@ void Preview::hideEvent(QHideEvent *event) {
 }
 
 void Preview::stopImageLoads() {
+    // What was to show never will, so showEntry loads it again.
+    if (m_loads.isWanted(m_path))
+        m_path.clear();
     m_loads.stop();
     m_slow.stop();
 }

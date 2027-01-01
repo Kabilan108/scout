@@ -4351,6 +4351,25 @@ private slots:
             waitForPreviewLoads();
         }
         {
+            // A tab opens on the file still loading, and its picture still comes.
+            MainWindow w(home, false);
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            QTRY_COMPARE(pictureShown(w), 0);
+            loadGate.hold({pictureName(2)});
+            move(w, "j");
+            const int before = loadGate.begun;
+            w.runCommandLine(QStringLiteral("new-tab"));
+            QTRY_COMPARE(loadGate.begun.load(), before + 1);
+            QCOMPARE(currentName(w), pictureName(2));
+            loadGate.release(pictureName(2));
+            // slow-02.png holds picture 40 since the first part.
+            QTRY_COMPARE(picturePixels(w), 40);
+            QCOMPARE(w.preview()->imageView()->path(), path(2));
+            waitForPreviewLoads();
+            QCOMPARE(picturePixels(w), 40);
+        }
+        {
             // A tab in the same folder closes while pictures load. The ones it passed don't show in the tab left.
             const QString same = slowPictures(5);
             MainWindow w(same, false);
