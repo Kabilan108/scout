@@ -19,10 +19,11 @@ void close();
 bool isOpen();
 QString path();
 
-void write(Level level, const QString &text);
-inline void info(const QString &text) { write(Level::Info, text); }
-inline void warning(const QString &text) { write(Level::Warning, text); }
-inline void error(const QString &text) { write(Level::Error, text); }
+// True if the line got into the log file whole.
+bool write(Level level, const QString &text);
+inline bool info(const QString &text) { return write(Level::Info, text); }
+inline bool warning(const QString &text) { return write(Level::Warning, text); }
+inline bool error(const QString &text) { return write(Level::Error, text); }
 
 // Routes qDebug/qInfo/qWarning/qCritical/qFatal through write().
 void installMessageHandler();

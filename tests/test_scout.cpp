@@ -88,6 +88,7 @@ Gate copyGate, unlinkGate;
 // Holds lstat() of paths in a folder named "stalled" on other threads, as a dead network mount would.
 Gate lookupGate;
 std::function<int()> syncHook; // returns an errno
+std::atomic_int fileSyncs = 0; // fsync() and fdatasync() calls
 std::function<int(const char *name)> setxattrHook; // the errno for an attribute a copy can't get, or 0
 std::function<int(gid_t group)> chownHook; // the errno for a group a copy can't get, or 0
 std::atomic_bool breakReaddir = false; // reading any folder named "broken" fails after one entry
@@ -131,10 +132,20 @@ extern "C" int renameat2(int fromDir, const char *from, int toDir, const char *t
     return int(syscall(SYS_renameat2, fromDir, from, toDir, to, flags));
 }
 
-// Never syncs: on a busy machine that takes minutes, and no test cuts the power.
+// These never sync: on a busy machine that takes minutes, and no test cuts the power.
 extern "C" int syncfs(int) noexcept {
     errno = syncHook ? syncHook() : 0;
     return errno == 0 ? 0 : -1;
+}
+
+extern "C" int fsync(int) noexcept {
+    ++fileSyncs;
+    return 0;
+}
+
+extern "C" int fdatasync(int) noexcept {
+    ++fileSyncs;
+    return 0;
 }
 
 extern "C" int fsetxattr(int fd, const char *name, const void *value, size_t size, int flags) noexcept {
@@ -235,23 +246,35 @@ std::optional<QByteArray> attribute(const QString &path, const char *name) {
 constexpr const char *kAccessList = "system.posix_acl_access";
 constexpr const char *kDefaultList = "system.posix_acl_default";
 
-// An access control list as the kernel stores it: the rights of the owner, of
-// one more user, of the group, the most any of these may have, and of everybody else.
-QByteArray accessList(uint user, std::array<quint16, 5> rights) {
-    constexpr quint32 none = 0xffffffff;
-    const std::array<std::pair<quint16, quint32>, 5> entries = {{{0x01, none}, {0x02, user}, {0x04, none}, {0x10, none}, {0x20, none}}};
+// An access control list as the kernel stores it, from what each entry is for,
+// its rights, and whose they are.
+QByteArray listOf(std::initializer_list<std::tuple<quint16, quint16, quint32>> entries) {
     QByteArray bytes;
     auto put = [&bytes](auto value) {
         value = qToLittleEndian(value);
         bytes.append(reinterpret_cast<const char *>(&value), sizeof value);
     };
     put(quint32(2));
-    for (size_t i = 0; i < entries.size(); ++i) {
-        put(entries[i].first);
-        put(rights[i]);
-        put(entries[i].second);
+    for (const auto &[tag, rights, id] : entries) {
+        put(tag);
+        put(rights);
+        put(id);
     }
     return bytes;
+}
+
+constexpr quint32 kNoId = 0xffffffff;
+
+// The rights of the owner, of one more user, of the group, the most any of
+// these may have, and of everybody else.
+QByteArray accessList(uint user, std::array<quint16, 5> rights) {
+    return listOf({{0x01, rights[0], kNoId}, {0x02, rights[1], user}, {0x04, rights[2], kNoId}, {0x10, rights[3], kNoId}, {0x20, rights[4], kNoId}});
+}
+
+// Without named users or groups, a list has no mask: the rights of the owner,
+// the group and everybody else. `setfacl -d -m g::rwx,o::-` gives a folder one.
+QByteArray listWithoutMask(std::array<quint16, 3> rights) {
+    return listOf({{0x01, rights[0], kNoId}, {0x04, rights[1], kNoId}, {0x20, rights[2], kNoId}});
 }
 
 // From here on this process may only create, change or remove files below
@@ -390,6 +413,61 @@ private:
     static void key(MainWindow &w, Qt::Key k, Qt::KeyboardModifiers mods = Qt::NoModifier) {
         QWidget *target = w.prompt()->isOpen() ? static_cast<QWidget *>(w.prompt()->edit()) : &w;
         QTest::keyClick(target, k, mods);
+    }
+
+    // Waits for running tasks and for the listing and preview they change.
+    static void settle(MainWindow &w) {
+        QTRY_COMPARE(w.tasks()->activeCount(), 0);
+        QTest::qWait(20);
+        QTRY_VERIFY(w.isIdle());
+    }
+
+    // Sends one event of a held key to the prompt, if one is open, or else to the window.
+    static void sendHeld(MainWindow &w, QEvent::Type type, Qt::Key k, Qt::KeyboardModifiers mods, bool repeat) {
+        QString text;
+        if (k >= Qt::Key_A && k <= Qt::Key_Z && !(mods & Qt::ControlModifier))
+            text = (mods & Qt::ShiftModifier) ? QString(QChar(char16_t(k))) : QString(QChar(char16_t(k))).toLower();
+        else if (k == Qt::Key_Space)
+            text = QStringLiteral(" ");
+        else if (k == Qt::Key_Return)
+            text = QStringLiteral("\r");
+        else if (k == Qt::Key_Backspace)
+            text = QStringLiteral("\b");
+        else if (k == Qt::Key_Escape)
+            text = QStringLiteral("\x1b");
+        else if (k == Qt::Key_Delete)
+            text = QStringLiteral("\x7f");
+        else if (k > Qt::Key_Space && k < 0x7f)
+            text = QString(QChar(char16_t(k)));
+        QWidget *target = &w;
+        if (w.prompt()->isOpen())
+            target = w.prompt()->edit();
+        else if (w.chooserBar() && w.chooserBar()->nameEdit() && w.chooserBar()->nameEdit()->hasFocus())
+            target = w.chooserBar()->nameEdit();
+        QKeyEvent event(type, k, mods, text, repeat);
+        QApplication::sendEvent(target, &event);
+    }
+
+    // Presses a key and then repeats it as Qt does while it is held, or when its release comes late after a stall:
+    // a release and a press, both marked as repeats. The window settles after each press.
+    static void hold(MainWindow &w, Qt::Key k, int repeats, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        sendHeld(w, QEvent::KeyPress, k, mods, false);
+        settle(w);
+        for (int i = 0; i < repeats; ++i) {
+            sendHeld(w, QEvent::KeyRelease, k, mods, true);
+            sendHeld(w, QEvent::KeyPress, k, mods, true);
+            settle(w);
+        }
+        sendHeld(w, QEvent::KeyRelease, k, mods, false);
+    }
+
+    // home/alpha/deep/one and the files b to f, as in the Rust port's tests of held keys. Returns home.
+    QString heldTree() {
+        const QString home = m_root.path() + QStringLiteral("/held-") + QString::number(++m_trees) + QStringLiteral("/home");
+        QDir().mkpath(home + QStringLiteral("/alpha/deep"));
+        for (const char *file : {"alpha/deep/one", "b", "c", "d", "e", "f"})
+            writeFile(home + u'/' + QLatin1String(file), "text");
+        return home;
     }
 
     static QString currentName(MainWindow &w) {
@@ -2673,6 +2751,47 @@ private slots:
         two.grab();
     }
 
+    // A full disk may be why the rollback failed, and then the log can't take
+    // the list either. The card doesn't send anyone to look for it there.
+    void aFailedRollbackPointsToTheLogOnlyIfItsListGotThere() {
+        if (!QFileInfo::exists(QStringLiteral("/dev/full")))
+            QSKIP("needs /dev/full");
+        // Every write to it fails, as on a full disk.
+        const QString log = m_root.path() + QStringLiteral("/log-full/scout.log");
+        QVERIFY(QDir().mkpath(QFileInfo(log).absolutePath()));
+        QVERIFY(QFile::link(QStringLiteral("/dev/full"), log));
+        QVERIFY(logging::open(log));
+        const auto closeLog = qScopeGuard([] { logging::close(); });
+        QVERIFY(!logging::error(QStringLiteral("nowhere to go")));
+        const QString base = makeTree() + QStringLiteral("/many");
+        QList<QPair<QString, QString>> renames;
+        QStringList stranded;
+        for (int i = 1; i <= 9; ++i) {
+            const QString from = base + QStringLiteral("/f%1").arg(i), to = base + QStringLiteral("/g%1").arg(i);
+            writeFile(from);
+            renames.append({from, to});
+            stranded << QStringLiteral("recovery needed: %1 is now at %2").arg(from, to);
+        }
+        writeFile(base + QStringLiteral("/last"));
+        renames.append({base + QStringLiteral("/last"), base + QStringLiteral("/fail")});
+        MainWindow w(base, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        renameFault = [](const QString &from, const QString &to) {
+            return to.endsWith(QLatin1String("/fail")) || QFileInfo(from).fileName().startsWith(u'g') ? EACCES : 0;
+        };
+        auto unhook = qScopeGuard([] { renameFault = nullptr; });
+        QVERIFY(!w.applyRenames(renames));
+        renameFault = nullptr;
+        FailureCard *card = w.failureCard();
+        QVERIFY(card->isVisible());
+        QCOMPARE(card->lines(), stranded.mid(0, 6));
+        QCOMPARE(card->meta(), QStringLiteral("9 files"));
+        // A log that takes lines says so.
+        QVERIFY(logging::open(m_root.path() + QStringLiteral("/log-full/working.log")));
+        QVERIFY(logging::error(QStringLiteral("written")));
+    }
+
     void bulkRenameRefusesUnsafeEdits() {
         const QString base = makeTree();
         writeFile(base + QStringLiteral("/src/file"), "F");
@@ -3283,6 +3402,71 @@ private slots:
         theme.setFontSize(systemSize, true);
     }
 
+    // On a busy disk a sync takes seconds, and a window that is closing or zooming hangs for them.
+    void savingStateNeverWaitsForTheDisk() {
+        const QString base = makeTree();
+        const int before = fileSyncs;
+        state::setFontSize(12.0);
+        {
+            MainWindow w(base, false);
+            w.show();
+            w.close();
+        }
+        QCOMPARE(fileSyncs.load(), before);
+        QCOMPARE(state::fontSize(), std::optional<double>(12.0));
+        QCOMPARE(state::session()->tabs, QStringList{base});
+        state::setFontSize(std::nullopt);
+    }
+
+    void stateFileKeepsItsLinkAndMode() {
+        const QByteArray xdgState = qgetenv("XDG_STATE_HOME");
+        const auto restore = qScopeGuard([xdgState] { qputenv("XDG_STATE_HOME", xdgState); });
+        const QString root = m_root.path() + QStringLiteral("/state-link");
+        qputenv("XDG_STATE_HOME", QFile::encodeName(root));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/scout")));
+        const QByteArray real = QFile::encodeName(root + QStringLiteral("/real.json"));
+        QCOMPARE(symlink("../real.json", QFile::encodeName(state::path()).constData()), 0);
+        state::setFontSize(9.0);
+        QCOMPARE(chmod(real.constData(), 0640), 0);
+        state::setFontSize(8.0);
+        QVERIFY(QFileInfo(state::path()).isSymLink());
+        struct stat st {};
+        QCOMPARE(stat(real.constData(), &st), 0);
+        QCOMPARE(st.st_mode & 07777, mode_t(0640));
+        QCOMPARE(state::fontSize(), std::optional<double>(8.0));
+
+        QCOMPARE(chmod(real.constData(), 0440), 0);
+        if (access(real.constData(), W_OK) == 0)
+            QSKIP("running as root, so a read-only file can't be tested");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("^could not write ")));
+        state::setFontSize(7.0);
+        QCOMPARE(state::fontSize(), std::optional<double>(8.0));
+        // No temporary file stays behind.
+        const QDir::Filters all = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
+        QCOMPARE(QDir(root).entryList(all, QDir::Name), (QStringList{QStringLiteral("real.json"), QStringLiteral("scout")}));
+        QCOMPARE(QDir(root + QStringLiteral("/scout")).entryList(all, QDir::Name),
+                 (QStringList{QStringLiteral("state.json"), QStringLiteral("state.json.lock")}));
+    }
+
+    // scout -> elsewhere/folder and state.json -> ../real.json: the kernel reads
+    // elsewhere/real.json, and folding ".." away would write xdg/real.json instead.
+    void stateFileFollowsLinksAsTheKernelDoes() {
+        const QByteArray xdgState = qgetenv("XDG_STATE_HOME");
+        const auto restore = qScopeGuard([xdgState] { qputenv("XDG_STATE_HOME", xdgState); });
+        const QString root = m_root.path() + QStringLiteral("/state-folder-link");
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/xdg")));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/elsewhere/folder")));
+        qputenv("XDG_STATE_HOME", QFile::encodeName(root + QStringLiteral("/xdg")));
+        QCOMPARE(symlink("../elsewhere/folder", QFile::encodeName(root + QStringLiteral("/xdg/scout")).constData()), 0);
+        QCOMPARE(symlink("../real.json", QFile::encodeName(state::path()).constData()), 0);
+        writeFile(root + QStringLiteral("/xdg/real.json"), "someone else's\n");
+        state::setFontSize(6.5);
+        QCOMPARE(state::fontSize(), std::optional<double>(6.5));
+        QVERIFY(QFileInfo(state::path()).isSymLink());
+        QVERIFY(readAll(root + QStringLiteral("/elsewhere/real.json")).contains(QStringLiteral("6.5")));
+        QCOMPARE(readAll(root + QStringLiteral("/xdg/real.json")), QStringLiteral("someone else's\n"));
+    }
+
     void tabsRestoredOnlyWithoutAPath() {
         const QString base = makeTree();
         const QString alpha = base + QStringLiteral("/alpha"), beta = base + QStringLiteral("/beta");
@@ -3339,6 +3523,358 @@ private slots:
                          qPrintable(a.keys.join(QString()) + QStringLiteral(" / ") + b.keys.join(QString())));
         QVERIFY(std::none_of(all.begin(), all.end(), [](const Binding &b) { return b.fromConfig; }));
         QVERIFY(config::analyze(QString(), w.commands(), w.defaultKeys()).errors.isEmpty());
+    }
+
+    // The Rust port's commands::runs_while_held has the same list, with enter as a rule of its own.
+    void onlyMovingScrollingZoomingAndMarkingRunWhileAKeyIsHeld() {
+        MainWindow w(heldTree(), false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        QStringList held;
+        for (const CommandDef *def : w.commands().all())
+            if (def->runsWhileHeld)
+                held << def->name;
+        held.sort();
+        QCOMPARE(held, (QStringList{
+                           QStringLiteral("back"),         QStringLiteral("bottom"),       QStringLiteral("down"),
+                           QStringLiteral("enter"),        QStringLiteral("forward"),      QStringLiteral("half-page-down"),
+                           QStringLiteral("half-page-up"), QStringLiteral("leave"),        QStringLiteral("next-tab"),
+                           QStringLiteral("page-down"),    QStringLiteral("page-up"),      QStringLiteral("prev-tab"),
+                           QStringLiteral("preview-down"), QStringLiteral("preview-up"),   QStringLiteral("search-next"),
+                           QStringLiteral("search-prev"),  QStringLiteral("toggle-mark"),  QStringLiteral("top"),
+                           QStringLiteral("up"),           QStringLiteral("zoom-in"),      QStringLiteral("zoom-out"),
+                       }));
+        // A binding with arguments, such as gh for "cd ~", needs a fresh press like cd itself.
+        w.keymap()->bind(QStringLiteral("x"), QStringLiteral("down 2"));
+        hold(w, Qt::Key_X, 2);
+        QCOMPARE(currentName(w), QStringLiteral("b"));
+    }
+
+    void movesGoOnWhileAKeyIsHeld() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        hold(w, Qt::Key_J, 3);
+        QCOMPARE(currentName(w), QStringLiteral("e"));
+        hold(w, Qt::Key_Up, 1);
+        QCOMPARE(currentName(w), QStringLiteral("c"));
+        keys(w, QStringLiteral("2"));
+        hold(w, Qt::Key_J, 1);
+        QCOMPARE(currentName(w), QStringLiteral("f")); // a count is for the press alone
+        keys(w, QStringLiteral("gg"));
+        hold(w, Qt::Key_Space, 2);
+        QCOMPARE(w.marks()->size(), 3);
+
+        Theme &theme = Theme::instance();
+        const auto restore = qScopeGuard([&theme] { theme.resetZoom(); });
+        const double size = theme.font().pointSizeF();
+        hold(w, Qt::Key_Equal, 2, Qt::ControlModifier);
+        QCOMPARE(theme.font().pointSizeF(), size + 3);
+        hold(w, Qt::Key_Minus, 1, Qt::ControlModifier);
+        QCOMPARE(theme.font().pointSizeF(), size + 1);
+    }
+
+    void onePressTrashesOnce() {
+        const QString home = heldTree(), trash = home + QStringLiteral("/../data/Trash/files");
+        const auto data = ownDataHome(home + QStringLiteral("/../data"));
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("j"));
+        hold(w, Qt::Key_Delete, 3);
+        QCOMPARE(namesIn(trash), QStringList{QStringLiteral("b")});
+        QCOMPARE(namesIn(home), (QStringList{QStringLiteral("alpha"), QStringLiteral("c"), QStringLiteral("d"),
+                                             QStringLiteral("e"), QStringLiteral("f")}));
+        hold(w, Qt::Key_Delete, 0);
+        QCOMPARE(namesIn(trash).size(), 2); // each press counts
+    }
+
+    void aRepeatFinishesNoSequence() {
+        const QString home = heldTree(), trash = home + QStringLiteral("/../data/Trash/files");
+        const auto data = ownDataHome(home + QStringLiteral("/../data"));
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("G"));
+        hold(w, Qt::Key_G, 2);
+        QCOMPARE(currentName(w), QStringLiteral("f")); // no gg
+        key(w, Qt::Key_Escape);
+        QVERIFY(!w.keymap()->isPending());
+
+        w.cd(home + QStringLiteral("/b"));
+        settle(w);
+        keys(w, QStringLiteral("yy"));
+        hold(w, Qt::Key_Delete, 0);
+        QCOMPARE(namesIn(trash).size(), 1);
+        hold(w, Qt::Key_U, 2);
+        QCOMPARE(namesIn(trash).size(), 1); // u alone undoes nothing
+        keys(w, QStringLiteral("u"));
+        settle(w);
+        QCOMPARE(namesIn(trash).size(), 0); // a second press does
+
+        w.cd(home + QStringLiteral("/alpha"));
+        settle(w);
+        hold(w, Qt::Key_P, 2);
+        QCOMPARE(namesIn(home + QStringLiteral("/alpha")), QStringList{QStringLiteral("deep")}); // p alone pastes nothing
+        keys(w, QStringLiteral("p"));
+        settle(w);
+        QCOMPARE(namesIn(home + QStringLiteral("/alpha")), (QStringList{QStringLiteral("b"), QStringLiteral("deep")}));
+    }
+
+    void undoAndPasteHappenOncePerPress() {
+        const QString home = heldTree(), trash = home + QStringLiteral("/../data/Trash/files");
+        const auto data = ownDataHome(home + QStringLiteral("/../data"));
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("j"));
+        hold(w, Qt::Key_Delete, 0);
+        hold(w, Qt::Key_Delete, 0);
+        QCOMPARE(namesIn(trash).size(), 2);
+        hold(w, Qt::Key_Z, 3, Qt::ControlModifier);
+        QCOMPARE(namesIn(trash).size(), 1);
+
+        w.cd(home + QStringLiteral("/f"));
+        settle(w);
+        keys(w, QStringLiteral("yy"));
+        w.cd(home + QStringLiteral("/alpha"));
+        settle(w);
+        hold(w, Qt::Key_V, 3, Qt::ControlModifier);
+        QCOMPARE(namesIn(home + QStringLiteral("/alpha")), (QStringList{QStringLiteral("deep"), QStringLiteral("f")}));
+    }
+
+    void aHeldKeyClosesOneTabAndNoWindow() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        key(w, Qt::Key_T, Qt::ControlModifier);
+        key(w, Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(w.tabCount(), 3);
+        hold(w, Qt::Key_Q, 5);
+        QCOMPARE(w.tabCount(), 2);
+        QVERIFY(w.isVisible());
+        hold(w, Qt::Key_W, 0);
+        hold(w, Qt::Key_Q, 2);
+        QCOMPARE(w.tabCount(), 2); // it closed the task list
+        hold(w, Qt::Key_Q, 0);
+        QCOMPARE(w.tabCount(), 1);
+    }
+
+    void aQuestionTakesNoRepeatedAnswer() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("jd"));
+        hold(w, Qt::Key_X, 2, Qt::ShiftModifier);
+        QVERIFY(w.prompt()->isOpen()); // it still asks
+        QCOMPARE(w.prompt()->style(), PromptSpec::Style::Confirm);
+        hold(w, Qt::Key_Escape, 2);
+        QVERIFY(!w.prompt()->isOpen());
+        QVERIFY(QFile::exists(home + QStringLiteral("/b")));
+    }
+
+    // Holding l walks down folders, but nothing opens the file it ends on.
+    void aHeldKeyEntersFoldersAndOpensNoFile() {
+        const QList<QPair<Qt::Key, QString>> cases = {
+            {Qt::Key_L, QStringLiteral("/alpha/deep")},
+            {Qt::Key_Right, QStringLiteral("/alpha/deep")},
+            {Qt::Key_Return, QStringLiteral("/alpha")},
+        };
+        for (const auto &[k, below] : cases) {
+            const QString home = heldTree();
+            ChooserRequest request;
+            request.currentFolder = home;
+            int answers = 0;
+            MainWindow w(home, false);
+            w.setChooser(request, [&answers](const ChooserResult &) { ++answers; });
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            hold(w, k, 5);
+            QCOMPARE(w.cwd(), home + below);
+            QCOMPARE(answers, 0);
+            w.cd(home + QStringLiteral("/alpha/deep"));
+            settle(w);
+            hold(w, k, 0);
+            QCOMPARE(answers, 1); // a press still chooses
+        }
+        for (const Qt::Key k : {Qt::Key_L, Qt::Key_Return}) {
+            const QString home = heldTree();
+            MainWindow w(home, false);
+            w.show();
+            w.cd(home + QStringLiteral("/b"));
+            settle(w);
+            QCOMPARE(currentName(w), QStringLiteral("b"));
+            const qsizetype before = m_launches.size();
+            hold(w, k, 3);
+            QCOMPARE(m_launches.size(), before + 1);
+            QVERIFY(m_launches.last().join(u' ').contains(QStringLiteral("/b")));
+        }
+    }
+
+    void aHeldKeyNeverAnswersTheSaveDialog() {
+        const QString home = heldTree();
+        ChooserRequest request;
+        request.mode = ChooserRequest::Mode::Save;
+        request.currentName = QStringLiteral("report.pdf");
+        request.currentFolder = home;
+        int answers = 0;
+        QStringList saved;
+        MainWindow w(home, false);
+        w.setChooser(request, [&](const ChooserResult &r) {
+            ++answers;
+            saved = r.paths;
+        });
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        QLineEdit *name = w.chooserBar()->nameEdit();
+        QTRY_VERIFY(name->hasFocus());
+
+        // Enter on a folder's name goes into it and puts the suggested name back, which a repeat would then save.
+        name->setText(QStringLiteral("alpha"));
+        hold(w, Qt::Key_Return, 2);
+        QCOMPARE(w.cwd(), home + QStringLiteral("/alpha"));
+        QCOMPARE(name->text(), QStringLiteral("report.pdf"));
+        QCOMPARE(answers, 0);
+
+        // Esc cancels the question about replacing a file, and its repeats don't go on to cancel the dialog.
+        name->setText(QStringLiteral("../b"));
+        hold(w, Qt::Key_Return, 0);
+        QVERIFY(w.prompt()->isOpen());
+        hold(w, Qt::Key_Escape, 2);
+        QVERIFY(!w.prompt()->isOpen());
+        QCOMPARE(answers, 0);
+        QVERIFY(w.isVisible());
+
+        // Tab goes to the list once, rather than back and forth.
+        name->setFocus(Qt::OtherFocusReason);
+        QTRY_VERIFY(name->hasFocus());
+        hold(w, Qt::Key_Tab, 2);
+        QVERIFY(!name->hasFocus());
+
+        name->setFocus(Qt::OtherFocusReason);
+        name->setText(QStringLiteral("new.txt"));
+        hold(w, Qt::Key_Return, 0);
+        QCOMPARE(answers, 1);
+        QCOMPARE(saved, QStringList{home + QStringLiteral("/alpha/new.txt")});
+    }
+
+    void textPromptsKeepTheirRepeat() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        w.cd(home + QStringLiteral("/b"));
+        settle(w);
+        keys(w, QStringLiteral("a"));
+        QVERIFY(w.prompt()->isOpen());
+        hold(w, Qt::Key_X, 3);
+        QCOMPARE(w.prompt()->text(), QStringLiteral("xxxx"));
+        hold(w, Qt::Key_Backspace, 5);
+        QCOMPARE(w.prompt()->text(), QString());
+        QVERIFY(w.prompt()->isOpen()); // a repeat doesn't close it, or go on to the folder above
+        QCOMPARE(w.cwd(), home);
+        hold(w, Qt::Key_Escape, 0);
+        QVERIFY(!w.prompt()->isOpen());
+
+        key(w, Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(w.prompt()->isOpen());
+        QCOMPARE(w.picker()->selectedIndex(), 0);
+        hold(w, Qt::Key_Down, 3);
+        QCOMPARE(w.picker()->selectedIndex(), 4);
+        hold(w, Qt::Key_Escape, 0);
+
+        const qsizetype before = m_launches.size();
+        keys(w, QStringLiteral("f"));
+        hold(w, Qt::Key_Return, 3);
+        QVERIFY(!w.prompt()->isOpen());
+        QCOMPARE(m_launches.size(), before); // the Enter that closed the filter opens nothing
+        QCOMPARE(currentName(w), QStringLiteral("b"));
+    }
+
+    void previewsFollowAHeldKey() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("j"));
+        settle(w);
+        QCOMPARE(w.preview()->path(), home + QStringLiteral("/b"));
+        // The key stays down throughout: no release that isn't a repeat comes in between.
+        sendHeld(w, QEvent::KeyPress, Qt::Key_J, Qt::NoModifier, false);
+        for (const char *name : {"c", "d", "e"}) {
+            QTRY_COMPARE(w.preview()->path(), home + u'/' + QLatin1String(name));
+            sendHeld(w, QEvent::KeyRelease, Qt::Key_J, Qt::NoModifier, true);
+            sendHeld(w, QEvent::KeyPress, Qt::Key_J, Qt::NoModifier, true);
+        }
+        QTRY_COMPARE(w.preview()->path(), home + QStringLiteral("/f"));
+        sendHeld(w, QEvent::KeyRelease, Qt::Key_J, Qt::NoModifier, false);
+        QCOMPARE(currentName(w), QStringLiteral("f"));
+    }
+
+    void picturesShowWhileAKeyIsHeld() {
+        const QString home = m_root.path() + QStringLiteral("/pictures-") + QString::number(++m_trees);
+        QDir().mkpath(home);
+        auto colorOf = [](int number) { return QColor::fromHsv(number * 37 % 360, 255, 200).rgb() & 0xffffff; };
+        for (int number = 0; number < 31; ++number) {
+            QImage image(500, 500, QImage::Format_RGB32);
+            image.fill(colorOf(number));
+            QVERIFY(image.save(home + QStringLiteral("/%1.png").arg(number, 2, 10, QChar(u'0'))));
+        }
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        // The number of the picture in the pane, -1 for none, or -2 if its pixels belong to another.
+        auto shown = [&w, &colorOf]() -> int {
+            if (!w.preview()->imageShown())
+                return -1;
+            const int number = QFileInfo(w.preview()->imageView()->path()).completeBaseName().toInt();
+            const QImage image = w.preview()->imageView()->image();
+            return (image.pixel(image.width() / 2, image.height() / 2) & 0xffffff) == colorOf(number) ? number : -2;
+        };
+        QElapsedTimer started;
+        started.start();
+        w.cd(home + QStringLiteral("/15.png"));
+        QTRY_COMPARE(shown(), 15);
+        const qint64 takes = started.elapsed();
+        keys(w, QStringLiteral("gg"));
+        QTRY_COMPARE(shown(), 0);
+
+        // Holds a key for 30 rows at 30 repeats a second, or one a load if that is slower: a picture still loading when
+        // the cursor moves on is dropped. Gives the pictures shown.
+        auto held = [&](Qt::Key k) {
+            QList<int> seen{shown()};
+            const int slice = int(std::max<qint64>(33, takes) / 4);
+            for (int move = 0; move < 30; ++move) {
+                if (move > 0)
+                    sendHeld(w, QEvent::KeyRelease, k, Qt::NoModifier, true);
+                sendHeld(w, QEvent::KeyPress, k, Qt::NoModifier, move > 0);
+                for (int i = 0; i < 4; ++i) {
+                    QTest::qWait(slice);
+                    if (const int now = shown(); now != -1 && now != seen.last())
+                        seen << now;
+                }
+            }
+            sendHeld(w, QEvent::KeyRelease, k, Qt::NoModifier, false);
+            return seen;
+        };
+        auto listed = [](const QList<int> &numbers) {
+            QStringList out;
+            for (const int n : numbers)
+                out << QString::number(n);
+            return out.join(u' ');
+        };
+        const QList<int> down = held(Qt::Key_J);
+        QVERIFY2(down.size() >= 5, qPrintable(listed(down)));
+        QVERIFY2(std::is_sorted(down.begin(), down.end()) && !down.contains(-2), qPrintable(listed(down)));
+        QTRY_COMPARE(shown(), 30);
+        QCOMPARE(currentName(w), QStringLiteral("30.png"));
+        const QList<int> up = held(Qt::Key_K);
+        QVERIFY2(up.size() >= 5, qPrintable(listed(up)));
+        QVERIFY2(std::is_sorted(up.rbegin(), up.rend()) && !up.contains(-2), qPrintable(listed(up)));
+        QTRY_COMPARE(shown(), 0);
     }
 
     void configCheckFindsErrorsAndOverrides() {
@@ -5103,6 +5639,103 @@ private slots:
         QCOMPARE(modeOf(into + QStringLiteral("/stays.txt")), mode_t(0640));
         QCOMPARE(groupOf(into + QStringLiteral("/stays-tools")), *another);
         QCOMPARE(modeOf(into + QStringLiteral("/stays-tools")), mode_t(02755));
+    }
+
+    // A list's group entry is meant for the original's group, and a folder's
+    // default list's for the group of what is made there later, which in a copy
+    // made by someone else is another. Where the group can't stay, only that
+    // entry is narrowed: named users and groups keep their rights.
+    void listsGiveACopysNewGroupNoMoreThanOthers() {
+        const std::optional<gid_t> another = secondGroup();
+        if (!another)
+            QSKIP("needs a second group this user belongs to");
+        const QString base = makeTree(), src = base + QStringLiteral("/src"), beta = base + QStringLiteral("/beta");
+        // The rights of the owner, of nobody, of the group, the most of these, and of others.
+        const QByteArray groupWrites = accessList(65534, {6, 6, 6, 6, 0}), groupNarrowed = accessList(65534, {6, 6, 0, 6, 0});
+        const QByteArray later = accessList(65534, {7, 5, 7, 7, 0}), laterNarrowed = accessList(65534, {7, 5, 0, 5, 0});
+        // The rights of the owner, of the group nogroup, of the group, the most of these, and of others.
+        auto withGroup = [](std::array<quint16, 5> r) {
+            return listOf({{0x01, r[0], kNoId}, {0x04, r[2], kNoId}, {0x08, r[1], 65534}, {0x10, r[3], kNoId}, {0x20, r[4], kNoId}});
+        };
+        struct Item {
+            QString name;
+            mode_t mode;
+            const char *list;
+            QByteArray had, copied;
+            mode_t copiedMode;
+            bool narrowed;
+        };
+        const QList<Item> items = {
+            {QStringLiteral("named.txt"), 0660, kAccessList, groupWrites, groupNarrowed, 0660, true},
+            {QStringLiteral("grouped.txt"), 0660, kAccessList, withGroup({6, 4, 6, 6, 0}), withGroup({6, 4, 0, 4, 0}), 0640, true},
+            {QStringLiteral("nothing.txt"), 0660, kAccessList, groupNarrowed, groupNarrowed, 0660, false},
+            // The mask takes from the group what others don't get, until it is widened.
+            {QStringLiteral("masked.txt"), 0644, kAccessList, accessList(65534, {6, 4, 6, 4, 4}), accessList(65534, {6, 4, 4, 4, 4}), 0644, false},
+            // Then nobody may do less, so the mask and the mode stay.
+            {QStringLiteral("hidden.txt"), 0644, kAccessList, accessList(65534, {6, 0, 2, 4, 4}), accessList(65534, {6, 0, 0, 4, 4}), 0644, false},
+            {QStringLiteral("team"), 02755, kDefaultList, later, laterNarrowed, 0755, true},
+            {QStringLiteral("bare"), 02755, kDefaultList, listWithoutMask({7, 7, 0}), listWithoutMask({7, 0, 0}), 0755, true},
+            {QStringLiteral("plain"), 0755, kDefaultList, later, laterNarrowed, 0755, true},
+        };
+        QStringList sources;
+        for (const Item &item : items) {
+            sources << src + u'/' + item.name;
+            if (item.list == kAccessList)
+                writeFile(sources.last());
+            else
+                QDir().mkpath(sources.last());
+            QVERIFY(setGroup(sources.last(), *another));
+            QCOMPARE(chmod(QFile::encodeName(sources.last()).constData(), item.mode), 0);
+            if (const int error = setAttribute(sources.last(), item.list, item.had))
+                QSKIP(qPrintable(QStringLiteral("no access control lists here: ") + QString::fromLocal8Bit(strerror(error))));
+            QCOMPARE(modeOf(sources.last()), item.mode);
+        }
+        const auto reset = qScopeGuard([] { chownHook = {}; });
+        chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
+        const QString line = QStringLiteral("%1: copied without its group %2, so group %3 gets only what others get (%4)");
+        const QString refused = QString::fromLocal8Bit(strerror(EPERM));
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *copy = tasks.start(Task::Copy, sources, beta);
+        QTRY_COMPARE(finished.size(), 1);
+        QStringList expected;
+        for (const Item &item : items) {
+            const QString copied = beta + u'/' + item.name;
+            if (item.narrowed)
+                expected << line.arg(src + u'/' + item.name, groupName(*another), groupName(groupOf(copied)), refused);
+            QCOMPARE(attribute(copied, item.list), std::optional(item.copied));
+            QCOMPARE(modeOf(copied), item.copiedMode);
+        }
+        QCOMPARE(copy->progress().errors, expected);
+
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("copies checked; moves need /dev/shm on a separate, writable filesystem");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString into = other.path();
+        Task *move = tasks.start(Task::Move, sources, into);
+        QTRY_COMPARE(finished.size(), 2);
+        expected.clear();
+        QList<QPair<QString, QString>> moved;
+        for (const Item &item : items) {
+            const QString source = src + u'/' + item.name, copied = into + u'/' + item.name;
+            QCOMPARE(attribute(copied, item.list), std::optional(item.copied));
+            if (!item.narrowed) {
+                moved.append({source, copied});
+                QVERIFY(!QFileInfo::exists(source));
+                continue;
+            }
+            expected << QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata").arg(source);
+            if (item.mode & S_ISGID)
+                expected << QStringLiteral("%1: copied without its setgid bit (%2)").arg(source, refused);
+            expected << line.arg(source, groupName(*another), groupName(groupOf(copied)), refused);
+            QCOMPARE(attribute(source, item.list), std::optional(item.had));
+            QCOMPARE(modeOf(source), item.mode);
+        }
+        QCOMPARE(move->progress().errors, expected);
+        QCOMPARE(move->progress().moved, moved);
     }
 
     void partlyReadFoldersFailTheCopy() {

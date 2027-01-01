@@ -73,6 +73,12 @@ places and then copy, trash, or drag them together. Visual mode ends when you
 leave the folder or run a command such as `yy` or `dD`, which then acts on
 everything marked.
 
+A held key moves, scrolls, zooms, marks (`Space`) and types. Everything else
+needs a press each time: trashing, pasting, undoing, opening a file, closing a
+tab, `Enter`, `Esc`, and the second key of a sequence such as `pp`. Held `l`
+goes down folders but doesn't open the file it ends on. If the desktop stalls,
+the key's release can arrive late, and one tap would otherwise count as several.
+
 ## Palette, search, and properties
 
 `Ctrl-k` opens the command palette. Each row is a command: what it does, its
@@ -122,7 +128,8 @@ and leaves its contents alone.
 
 Copies keep modes, times, extended attributes (`user.*`) and access control
 lists, and their group if you belong to it. If you don't, the copy's group gets
-no more access than everyone else. A file's setuid and setgid bits survive only
+no more access than everyone else, also through an access control list or, in
+what is made there later, a folder's default list; named users and groups keep theirs. A file's setuid and setgid bits survive only
 a move, and only where the copy has the same owner or group. Nobody else can open a copy before it is
 finished. If the destination can't store something, scout says so, and a move
 to another disk then keeps the original.

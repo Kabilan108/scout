@@ -6,13 +6,17 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
+#include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QStandardPaths>
 
+#include <cerrno>
+#include <climits>
+#include <cstring>
 #include <fcntl.h>
 #include <functional>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -24,8 +28,79 @@ QJsonObject load() {
     return QJsonDocument::fromJson(f.readAll()).object();
 }
 
-// QSaveFile writes a temporary file and renames it over the old one. The lock
-// keeps another scout process from saving in between our read and our write.
+bool writeAll(int fd, const QByteArray &data) {
+    const char *next = data.constData();
+    size_t left = size_t(data.size());
+    while (left > 0) {
+        const ssize_t n = ::write(fd, next, left);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0) {
+            if (n == 0)
+                errno = EIO;
+            return false;
+        }
+        next += n;
+        left -= size_t(n);
+    }
+    return true;
+}
+
+// Replaces the file `path` leads to, keeping the symlinks on the way and the
+// file's permissions, and returns an error or nothing. Not synced: on a busy
+// disk that takes seconds, in which a window can't zoom or close. Only a power
+// cut could lose the new file, and then it counts as empty.
+QString replace(const QString &path, const QByteArray &contents) {
+    auto failed = [](int err) { return QString::fromLocal8Bit(strerror(err)); };
+    QByteArray final = QFile::encodeName(path);
+    // Each link is read from its own folder without folding "..", which the
+    // kernel follows through a folder that is itself a link; QFileInfo folds it.
+    for (int links = 0;; ++links) {
+        char next[PATH_MAX];
+        const ssize_t n = ::readlink(final.constData(), next, sizeof next);
+        if (n < 0)
+            break;
+        if (links == 40)
+            return failed(ELOOP);
+        const QByteArray target(next, qsizetype(n));
+        final = target.startsWith('/') ? target : final.left(final.lastIndexOf('/') + 1) + target;
+    }
+    struct stat old {};
+    bool existing = false;
+    // Opened for writing, so a file made read-only on purpose stays as it is.
+    if (const int fd = ::open(final.constData(), O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC); fd >= 0) {
+        existing = fstat(fd, &old) == 0;
+        ::close(fd);
+    } else if (errno != ENOENT) {
+        return failed(errno);
+    }
+    QByteArray temp;
+    int fd = -1;
+    for (int attempt = 0; fd < 0 && attempt < 100; ++attempt) {
+        temp = final + '.' + QByteArray::number(QRandomGenerator::global()->generate64(), 36);
+        // A new file gets 0666 less the umask, as it did from QSaveFile.
+        fd = ::open(temp.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, existing ? 0600 : 0666);
+        if (fd < 0 && errno != EEXIST)
+            return failed(errno);
+    }
+    if (fd < 0)
+        return failed(EEXIST);
+    bool ok = (!existing || fchmod(fd, old.st_mode & 07777) == 0) && writeAll(fd, contents);
+    int err = errno;
+    if (::close(fd) != 0 && ok) {
+        ok = false;
+        err = errno;
+    }
+    if (ok) {
+        if (::rename(temp.constData(), final.constData()) == 0)
+            return {};
+        err = errno;
+    }
+    ::unlink(temp.constData());
+    return failed(err);
+}
+
+// The lock keeps another scout process from saving in between our read and our write.
 void update(const std::function<void(QJsonObject &)> &change) {
     QDir().mkpath(QFileInfo(state::path()).absolutePath());
     const int lock = ::open(QFile::encodeName(state::path() + QStringLiteral(".lock")).constData(),
@@ -38,14 +113,8 @@ void update(const std::function<void(QJsonObject &)> &change) {
     });
     QJsonObject root = load();
     change(root);
-    QSaveFile f(state::path());
-    if (!f.open(QIODevice::WriteOnly)) {
-        qWarning("could not write %s: %s", qPrintable(state::path()), qPrintable(f.errorString()));
-        return;
-    }
-    f.write(QJsonDocument(root).toJson());
-    if (!f.commit())
-        qWarning("could not write %s: %s", qPrintable(state::path()), qPrintable(f.errorString()));
+    if (const QString error = replace(state::path(), QJsonDocument(root).toJson()); !error.isEmpty())
+        qWarning("could not write %s: %s", qPrintable(state::path()), qPrintable(error));
 }
 
 } // namespace

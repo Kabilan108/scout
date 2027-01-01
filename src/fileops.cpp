@@ -13,6 +13,7 @@
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QWaitCondition>
+#include <QtEndian>
 
 #include <algorithm>
 #include <cerrno>
@@ -99,6 +100,49 @@ using Attributes = QList<Attribute>;
 constexpr char kAccessList[] = "system.posix_acl_access";
 
 bool isAccessList(const QByteArray &name) { return name.startsWith("system.posix_acl_"); }
+
+// Gives the group's own entry in an access control list no more than others
+// get. Where the group may then do less, it also lowers the most that anyone
+// but the owner may do to what the remaining entries need. Named users and
+// groups keep their rights.
+// `groupBits` gets the mode's group bits that go with the list, and `narrowed`
+// whether the group may now do less. False, and the list left as it is, for a
+// list in a form this doesn't know.
+bool narrowGroupEntry(QByteArray *list, mode_t *groupBits, bool *narrowed) {
+    // A version, then for each entry what it is for, its rights and whose they are, in little endian.
+    enum : quint16 { Owner = 0x01, NamedUser = 0x02, Group = 0x04, NamedGroup = 0x08, Mask = 0x10, Others = 0x20 };
+    constexpr qsizetype kHeader = 4, kEntry = 8;
+    if (list->size() < kHeader || (list->size() - kHeader) % kEntry != 0 || qFromLittleEndian<quint32>(list->constData()) != 2)
+        return false;
+    auto rights = [list](qsizetype entry, qsizetype field = 2) {
+        return qFromLittleEndian<quint16>(list->constData() + kHeader + entry * kEntry + field);
+    };
+    auto setRights = [list](qsizetype entry, quint16 value) { qToLittleEndian(value, list->data() + kHeader + entry * kEntry + 2); };
+    qsizetype group = -1, mask = -1, others = -1;
+    quint16 named = 0;
+    for (qsizetype i = 0; i < (list->size() - kHeader) / kEntry; ++i) {
+        switch (rights(i, 0)) {
+        case Group: group = i; break;
+        case Mask: mask = i; break;
+        case Others: others = i; break;
+        case NamedUser:
+        case NamedGroup: named |= rights(i); break;
+        case Owner: break;
+        default: return false;
+        }
+    }
+    if (group < 0 || others < 0)
+        return false;
+    const quint16 had = rights(group), allowed = rights(others), most = mask < 0 ? 07 : rights(mask);
+    *narrowed = (had & most & ~allowed) != 0;
+    // Also what the mask takes from the group for now, which a wider mask would give back.
+    if (had & ~allowed)
+        setRights(group, had & allowed);
+    if (*narrowed && mask >= 0)
+        setRights(mask, most & (named | (had & allowed)));
+    *groupBits = mode_t(rights(mask < 0 ? group : mask) & 07) << 3;
+    return true;
+}
 
 // Fills `out` through `read`, which reports the size it needs when given no
 // buffer. 0 or an errno.
@@ -980,26 +1024,42 @@ public:
             known = fstat(fd, &made) == 0;
         }
         const bool groupKept = known && made.st_gid == st.st_gid;
+        mode_t mode = st.st_mode & 07777;
         QStringList lost;
         int why = 0;
         bool listLost = false;
+        bool listed = false; // the mode's group bits go with the access list as set
+        bool groupNarrowed = false;
         for (const Attribute &a : attributes) {
-            if (fsetxattr(fd, a.name.constData(), a.value.constData(), size_t(a.value.size()), 0) == 0)
+            // In another group, its members get no more than everybody else, also
+            // through a list, nor through a folder's default list in what is made
+            // there later. Named users and groups keep their rights.
+            QByteArray value = a.value;
+            mode_t groupBits = 0;
+            bool narrowed = false;
+            const bool understood = !groupKept && isAccessList(a.name) && narrowGroupEntry(&value, &groupBits, &narrowed);
+            if (fsetxattr(fd, a.name.constData(), value.constData(), size_t(value.size()), 0) == 0) {
+                groupNarrowed = groupNarrowed || narrowed;
+                if (understood && a.name == kAccessList) {
+                    listed = true;
+                    mode = (mode & ~mode_t(S_IRWXG)) | groupBits;
+                }
                 continue;
+            }
             why = why ? why : errno;
             lost << describeAttribute(a.name);
             listLost = listLost || a.name == kAccessList;
         }
-        mode_t mode = st.st_mode & 07777;
         // Without its list, the group bits would let in everyone the list kept out.
         if (listLost)
             mode &= ~mode_t(S_IRWXG | S_IRWXO);
-        // In another group, its members get no more than everybody else.
+        // Otherwise through the mode, also without a list in a form this knows.
         const mode_t narrowed = (mode & ~mode_t(S_IRWXG)) | (mode & ((mode & S_IRWXO) << 3));
-        const bool groupNarrowed = !groupKept && narrowed != mode;
-        const gid_t newGroup = made.st_gid;
-        if (groupNarrowed)
+        if (!groupKept && !listed && narrowed != mode) {
+            groupNarrowed = true;
             mode = narrowed;
+        }
+        const gid_t newGroup = made.st_gid;
         // A copy belongs to whoever made it, and must not lend that user's
         // rights to others. A move keeps them where the owner or group stays.
         // A folder's setgid bit hands its group on to what is made in it, so
@@ -1008,8 +1068,9 @@ public:
             mode &= ~mode_t(S_ISUID);
         if (!groupKept || (S_ISREG(st.st_mode) && !m_moving))
             mode &= ~mode_t(S_ISGID);
-        // After the list, whose write rewrites the mode; the source's mode agrees
-        // with its list, so this changes the list only where the mode was narrowed.
+        // After the list, whose write rewrites the mode. The mode agrees with the
+        // list as set, so this changes the list only where the mode was narrowed
+        // without a list this understands.
         // Some file systems have no modes to set; the copy is complete without one.
         fchmod(fd, mode);
         if (m_moving && (st.st_mode & (S_ISUID | S_ISGID))) {

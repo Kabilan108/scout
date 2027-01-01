@@ -838,7 +838,8 @@ bool MainWindow::event(QEvent *event) {
         const bool plainTab = (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) &&
                               !(key->modifiers() & (Qt::ControlModifier | Qt::AltModifier));
         if (plainTab && m_chooserBar && m_chooserBar->nameEdit()) {
-            m_chooserBar->nameEdit()->setFocus(Qt::TabFocusReason);
+            if (!key->isAutoRepeat())
+                m_chooserBar->nameEdit()->setFocus(Qt::TabFocusReason);
             return true;
         }
         if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) {
@@ -850,7 +851,7 @@ bool MainWindow::event(QEvent *event) {
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {
-    if (m_prompt->isOpen())
+    if (m_prompt->isOpen() || (event->isAutoRepeat() && !runsWhileHeld(event)))
         return;
     if (m_overlay != Overlay::None) {
         handleOverlayKey(event);
@@ -2205,6 +2206,22 @@ void MainWindow::runFromKeys(const KeyMap::Result &result) {
     m_trigger.clear();
 }
 
+// The system repeats a key while it is held, and also after a stall, when the release reaches the window late; one tap
+// of Delete then trashed four files. So a repeat neither starts nor finishes a sequence, and only commands marked with
+// runsWhileHeld run again. The Rust port's commands::runs_while_held holds the same list.
+bool MainWindow::runsWhileHeld(const QKeyEvent *event) const {
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Escape)
+        return false;
+    const QString token = KeyMap::tokenFor(event);
+    if (m_overlay != Overlay::None) {
+        static const QSet<QString> acts = {QStringLiteral("q"), QStringLiteral("w"), QStringLiteral("x"), QStringLiteral("c")};
+        return !token.isEmpty() && !acts.contains(token);
+    }
+    const Binding *binding = m_keys.alone(token);
+    const CommandDef *def = binding ? m_commands.find(binding->command) : nullptr;
+    return def && def->runsWhileHeld && def->runsWhileHeld();
+}
+
 QString MainWindow::trigger(const QString &command) const {
     return m_trigger.isEmpty() ? QStringLiteral("%1 (command)").arg(command)
                                : QStringLiteral("%1 (key %2)").arg(command, m_trigger);
@@ -2244,25 +2261,35 @@ void MainWindow::registerCommands() {
                       const QString &usage = {}, bool requiresArgs = false) {
         m_commands.add(CommandDef{name, description, usage, requiresArgs, std::move(fn)});
     };
+    // Commands a held key runs again and again: moving, scrolling, zooming and marking. See runsWhileHeld().
+    auto held = [this](const QString &name, const QString &description, std::function<void(const CommandContext &)> fn,
+                       std::function<bool()> when = [] { return true; }) {
+        m_commands.add(CommandDef{name, description, {}, false, std::move(fn), std::move(when)});
+    };
 
     // Movement
-    cmd(QStringLiteral("down"), QStringLiteral("Move the cursor down"), [this](const CommandContext &c) { moveCursor(c.countOr(1)); });
-    cmd(QStringLiteral("up"), QStringLiteral("Move the cursor up"), [this](const CommandContext &c) { moveCursor(-c.countOr(1)); });
-    cmd(QStringLiteral("top"), QStringLiteral("Go to the first entry (or line N)"),
+    held(QStringLiteral("down"), QStringLiteral("Move the cursor down"), [this](const CommandContext &c) { moveCursor(c.countOr(1)); });
+    held(QStringLiteral("up"), QStringLiteral("Move the cursor up"), [this](const CommandContext &c) { moveCursor(-c.countOr(1)); });
+    held(QStringLiteral("top"), QStringLiteral("Go to the first entry (or line N)"),
         [this](const CommandContext &c) { setCursor(c.countOr(1) - 1); });
-    cmd(QStringLiteral("bottom"), QStringLiteral("Go to the last entry (or line N)"), [this](const CommandContext &c) {
+    held(QStringLiteral("bottom"), QStringLiteral("Go to the last entry (or line N)"), [this](const CommandContext &c) {
         setCursor(c.count > 0 ? c.count - 1 : m_currentModel->rowCount() - 1);
     });
-    cmd(QStringLiteral("half-page-down"), QStringLiteral("Move half a page down"),
+    held(QStringLiteral("half-page-down"), QStringLiteral("Move half a page down"),
         [this](const CommandContext &c) { moveCursor(c.countOr(1) * std::max(1, m_currentView->visibleRows() / 2)); });
-    cmd(QStringLiteral("half-page-up"), QStringLiteral("Move half a page up"),
+    held(QStringLiteral("half-page-up"), QStringLiteral("Move half a page up"),
         [this](const CommandContext &c) { moveCursor(-c.countOr(1) * std::max(1, m_currentView->visibleRows() / 2)); });
-    cmd(QStringLiteral("page-down"), QStringLiteral("Move a page down"),
+    held(QStringLiteral("page-down"), QStringLiteral("Move a page down"),
         [this](const CommandContext &c) { moveCursor(c.countOr(1) * m_currentView->visibleRows()); });
-    cmd(QStringLiteral("page-up"), QStringLiteral("Move a page up"),
+    held(QStringLiteral("page-up"), QStringLiteral("Move a page up"),
         [this](const CommandContext &c) { moveCursor(-c.countOr(1) * m_currentView->visibleRows()); });
-    cmd(QStringLiteral("enter"), QStringLiteral("Enter the folder or open the file"), [this](const CommandContext &) { enter(); });
-    cmd(QStringLiteral("leave"), QStringLiteral("Go to the parent folder"), [this](const CommandContext &c) {
+    // Held, it goes down folders but never on to open the file it ends on.
+    held(QStringLiteral("enter"), QStringLiteral("Enter the folder or open the file"), [this](const CommandContext &) { enter(); },
+         [this] {
+             const FileEntry *e = currentEntry();
+             return e && e->isDir;
+         });
+    held(QStringLiteral("leave"), QStringLiteral("Go to the parent folder"), [this](const CommandContext &c) {
         for (int i = 0; i < c.countOr(1); ++i)
             leave();
     });
@@ -2271,7 +2298,7 @@ void MainWindow::registerCommands() {
     cmd(QStringLiteral("cd"), QStringLiteral("Change directory"), [this](const CommandContext &c) {
         cd(c.args.isEmpty() ? QDir::homePath() : c.args.join(u' '));
     }, QStringLiteral("<path>"));
-    cmd(QStringLiteral("back"), QStringLiteral("Go back in history"), [this](const CommandContext &) {
+    held(QStringLiteral("back"), QStringLiteral("Go back in history"), [this](const CommandContext &) {
         if (m_back.isEmpty())
             return;
         const QString from = m_cwd;
@@ -2279,7 +2306,7 @@ void MainWindow::registerCommands() {
         m_forward << from;
         cd(to, {}, false);
     });
-    cmd(QStringLiteral("forward"), QStringLiteral("Go forward in history"), [this](const CommandContext &) {
+    held(QStringLiteral("forward"), QStringLiteral("Go forward in history"), [this](const CommandContext &) {
         if (m_forward.isEmpty())
             return;
         m_back << m_cwd;
@@ -2287,7 +2314,7 @@ void MainWindow::registerCommands() {
     });
 
     // Marks
-    cmd(QStringLiteral("toggle-mark"), QStringLiteral("Mark or unmark, then move down"), [this](const CommandContext &c) {
+    held(QStringLiteral("toggle-mark"), QStringLiteral("Mark or unmark, then move down"), [this](const CommandContext &c) {
         for (int i = 0; i < c.countOr(1); ++i) {
             if (const FileEntry *e = currentEntry())
                 m_marks.toggle(e->path);
@@ -2403,8 +2430,8 @@ void MainWindow::registerCommands() {
     }, QStringLiteral("[text]"));
     cmd(QStringLiteral("search"), QStringLiteral("Jump to a matching name"), [this](const CommandContext &) { promptSearch(false); });
     cmd(QStringLiteral("search-back"), QStringLiteral("Jump to a matching name, backwards"), [this](const CommandContext &) { promptSearch(true); });
-    cmd(QStringLiteral("search-next"), QStringLiteral("Next search match"), [this](const CommandContext &) { searchNext(1); });
-    cmd(QStringLiteral("search-prev"), QStringLiteral("Previous search match"), [this](const CommandContext &) { searchNext(-1); });
+    held(QStringLiteral("search-next"), QStringLiteral("Next search match"), [this](const CommandContext &) { searchNext(1); });
+    held(QStringLiteral("search-prev"), QStringLiteral("Previous search match"), [this](const CommandContext &) { searchNext(-1); });
 
     // View
     cmd(QStringLiteral("toggle-hidden"), QStringLiteral("Show or hide dotfiles"), [this](const CommandContext &) {
@@ -2434,7 +2461,7 @@ void MainWindow::registerCommands() {
         }
         applyOptions();
     }, QStringLiteral("<key>"), true);
-    cmd(QStringLiteral("preview-down"), QStringLiteral("Scroll the preview down, or turn to the next PDF page"), [this](const CommandContext &c) {
+    held(QStringLiteral("preview-down"), QStringLiteral("Scroll the preview down, or turn to the next PDF page"), [this](const CommandContext &c) {
         if (m_preview->turnPage(c.countOr(1)))
             return;
         if (auto *text = qobject_cast<QPlainTextEdit *>(m_preview->currentWidget()))
@@ -2442,7 +2469,7 @@ void MainWindow::registerCommands() {
         else if (m_preview->currentWidget() == m_preview->dirView())
             m_preview->dirView()->verticalScrollBar()->setValue(m_preview->dirView()->verticalScrollBar()->value() + c.countOr(1) * 10 * Theme::instance().rowHeight());
     });
-    cmd(QStringLiteral("preview-up"), QStringLiteral("Scroll the preview up, or turn to the previous PDF page"), [this](const CommandContext &c) {
+    held(QStringLiteral("preview-up"), QStringLiteral("Scroll the preview up, or turn to the previous PDF page"), [this](const CommandContext &c) {
         if (m_preview->turnPage(-c.countOr(1)))
             return;
         if (auto *text = qobject_cast<QPlainTextEdit *>(m_preview->currentWidget()))
@@ -2450,8 +2477,8 @@ void MainWindow::registerCommands() {
         else if (m_preview->currentWidget() == m_preview->dirView())
             m_preview->dirView()->verticalScrollBar()->setValue(m_preview->dirView()->verticalScrollBar()->value() - c.countOr(1) * 10 * Theme::instance().rowHeight());
     });
-    cmd(QStringLiteral("zoom-in"), QStringLiteral("Bigger text"), [](const CommandContext &) { Theme::instance().zoom(1); });
-    cmd(QStringLiteral("zoom-out"), QStringLiteral("Smaller text"), [](const CommandContext &) { Theme::instance().zoom(-1); });
+    held(QStringLiteral("zoom-in"), QStringLiteral("Bigger text"), [](const CommandContext &) { Theme::instance().zoom(1); });
+    held(QStringLiteral("zoom-out"), QStringLiteral("Smaller text"), [](const CommandContext &) { Theme::instance().zoom(-1); });
     cmd(QStringLiteral("zoom-reset"), QStringLiteral("Text back to the configured size"), [](const CommandContext &) { Theme::instance().resetZoom(); });
     cmd(QStringLiteral("reload"), QStringLiteral("Reload the listing"), [this](const CommandContext &) {
         m_currentModel->reload();
@@ -2490,13 +2517,13 @@ void MainWindow::registerCommands() {
             runCommandLine(QStringLiteral("quit"));
         }
     });
-    cmd(QStringLiteral("next-tab"), QStringLiteral("Go to the next tab"), [this](const CommandContext &c) {
+    held(QStringLiteral("next-tab"), QStringLiteral("Go to the next tab"), [this](const CommandContext &c) {
         if (m_tabs.size() < 2)
             return;
         saveTab();
         loadTab(c.count > 0 ? c.count - 1 : (m_tab + 1) % int(m_tabs.size()));
     });
-    cmd(QStringLiteral("prev-tab"), QStringLiteral("Go to the previous tab"), [this](const CommandContext &c) {
+    held(QStringLiteral("prev-tab"), QStringLiteral("Go to the previous tab"), [this](const CommandContext &c) {
         if (m_tabs.size() < 2)
             return;
         saveTab();
@@ -2974,17 +3001,19 @@ bool MainWindow::applyRenames(const QList<QPair<QString, QString>> &renames, boo
             if (e.startsWith(QLatin1String("recovery needed: ")))
                 stranded << e;
         if (!stranded.isEmpty()) {
+            // Each line matters, and the log keeps them after the card is closed,
+            // if it takes them: a full disk may be why the rollback failed.
+            bool logged = true;
+            for (const QString &s : stranded)
+                logged = logging::error(s) && logged;
             const QString count = plural(int(stranded.size()), "file");
-            // Each line matters, and the log keeps them after the card is closed.
-            const QString cut = !logging::isOpen()        ? QString()
+            const QString cut = !logged                 ? QString()
                                 : stranded.size() == 1 ? QStringLiteral("%1, listed in scout.log").arg(count)
                                                        : QStringLiteral("%1, all listed in scout.log").arg(count);
             m_failure->setContent(QStringLiteral("rename failed: %1").arg(errors.first()), count, stranded.join(u'\n'),
                                   FailureCard::Keep::First, cut);
             m_failure->show();
             positionOverlays();
-            for (const QString &s : stranded)
-                logging::error(s);
         }
         error(errors.first() + (errors.size() > 1 ? QStringLiteral(" (+%1 more)").arg(errors.size() - 1) : QString()));
         return false;
@@ -3416,6 +3445,11 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     }
     if (m_chooserBar && watched == m_chooserBar->nameEdit() && event->type() == QEvent::KeyPress) {
         auto *key = static_cast<QKeyEvent *>(event);
+        // Typing and Up/Down repeat; leaving the field and answering the dialog need a fresh press.
+        const bool leaves = key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab || key->key() == Qt::Key_Escape ||
+                            key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+        if (leaves && key->isAutoRepeat())
+            return true;
         switch (key->key()) {
         case Qt::Key_Tab:
         case Qt::Key_Backtab:

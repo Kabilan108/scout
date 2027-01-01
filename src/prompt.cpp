@@ -367,6 +367,13 @@ bool Prompt::eventFilter(QObject *watched, QEvent *event) {
     auto *key = static_cast<QKeyEvent *>(event);
     const bool ctrl = key->modifiers() & Qt::ControlModifier;
     const bool listVisible = m_list && m_list->isVisible();
+    // Typing and moving in the list repeat while a key is held. Answering or closing needs a fresh press, as the
+    // release can reach the window late after a stall; a held Backspace would otherwise go on to leave the folder.
+    const bool closes = key->key() == Qt::Key_Escape || key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter ||
+                        m_spec.style == PromptSpec::Style::Confirm ||
+                        (key->key() == Qt::Key_Backspace && m_edit->text().isEmpty());
+    if (closes && key->isAutoRepeat())
+        return true;
     switch (key->key()) {
     case Qt::Key_Escape:
         close(false);
