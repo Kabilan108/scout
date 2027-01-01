@@ -1,0 +1,23 @@
+{
+  "about": "copies that can't work leave nothing behind",
+  "tree": [
+    {"path": "files/src/ok.txt", "text": "ok"},
+    {"path": "files/src/locked/", "mode": "0000"},
+    {"path": "files/secret.txt", "text": "no", "mode": "0000"},
+    {"path": "files/with pipe/pipe", "pipe": true},
+    {"path": "files/with pipe/ok.txt", "text": "ok"},
+    {"path": "files/self/inner/x", "text": "x"},
+    {"path": "files/alias", "link": "self/inner"},
+    {"path": "files/to/"},
+    {"path": "files/shut/", "mode": "0500"}
+  ],
+  "operations": [
+    {"op": "copy", "sources": ["files/src"], "into": "files/to"},
+    {"op": "copy", "sources": ["files/secret.txt", "files/with pipe"], "into": "files/to"},
+    {"op": "copy", "sources": ["files/self"], "into": "files/self/inner"},
+    {"op": "copy", "sources": ["files/self"], "into": "files/alias"},
+    {"op": "move", "sources": ["files/self"], "into": "files/alias"},
+    {"op": "copy", "sources": ["files/self"], "into": "files/shut"},
+    {"op": "copy", "sources": ["files/self"], "into": "files/nowhere"}
+  ]
+}

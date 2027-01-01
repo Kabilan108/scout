@@ -1,0 +1,68 @@
+[
+    {
+        "error": "scout-no-such-program isn't on scout's PATH",
+        "folder": "%1",
+        "program": "scout-no-such-program",
+        "started": false
+    },
+    {
+        "error": "scout-no-such-program isn't on scout's PATH",
+        "folder": "%1/missing",
+        "program": "scout-no-such-program",
+        "started": false
+    },
+    {
+        "error": "Child process set up failed: execve: No such file or directory",
+        "folder": "%1",
+        "program": "%1/missing",
+        "started": false
+    },
+    {
+        "error": "Child process set up failed: chdir: No such file or directory",
+        "folder": "%1/missing",
+        "program": "%1/missing",
+        "started": false
+    },
+    {
+        "error": "Child process set up failed: execve: Permission denied",
+        "folder": "%1",
+        "program": "%1/file",
+        "started": false
+    },
+    {
+        "error": "Child process set up failed: execve: Permission denied",
+        "folder": "%1",
+        "program": "%1/folder",
+        "started": false
+    },
+    {
+        "error": "Child process set up failed: chdir: No such file or directory",
+        "folder": "%1/missing",
+        "program": "%1/program",
+        "started": false
+    },
+    {
+        "error": "Child process set up failed: chdir: Not a directory",
+        "folder": "%1/file",
+        "program": "%1/program",
+        "started": false
+    },
+    {
+        "error": "Child process set up failed: chdir: Not a directory",
+        "folder": "%1/program",
+        "program": "%1/program",
+        "started": false
+    },
+    {
+        "error": "Child process set up failed: chdir: Permission denied",
+        "folder": "%1/closed",
+        "program": "%1/program",
+        "started": false
+    },
+    {
+        "error": "Child process set up failed: execve: Not a directory",
+        "folder": "%1",
+        "program": "%1/program/x",
+        "started": false
+    }
+]

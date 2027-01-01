@@ -1,0 +1,26 @@
+{
+  "about": "yy dd pp, Ctrl-c, Ctrl-x and Ctrl-v",
+  "open": "files",
+  "steps": [
+    "G",
+    "yy",
+    "pp",
+    "k",
+    "dd",
+    "gg",
+    "l",
+    "pp",
+    "h",
+    "G",
+    "<C-c>",
+    "gg",
+    "l",
+    "<C-v>",
+    "h",
+    "G",
+    "<C-x>",
+    "gg",
+    "l",
+    "<C-v>"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "about": "H and L, and the place remembered in each folder",
+  "open": "files",
+  "steps": [
+    "l",
+    "j",
+    "h",
+    "j",
+    "l",
+    "H",
+    "H",
+    "L",
+    "<A-Left>",
+    "<A-Right>",
+    "3L"
+  ]
+}

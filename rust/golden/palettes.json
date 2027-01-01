@@ -1,0 +1,912 @@
+{
+    "base16": [
+        {
+            "palette": {
+                "badge_tint": "#3d413f",
+                "colors": {
+                    "accent": "#abc2b9",
+                    "base": "#282828",
+                    "crust": "#34312f",
+                    "cyan": "#9cc88c",
+                    "green": "#bfc23c",
+                    "magenta": "#e2afbd",
+                    "mantle": "#3c3836",
+                    "muted": "#bdae93",
+                    "orange": "#fea963",
+                    "overlay": "#665c54",
+                    "red": "#fda49a",
+                    "subtext": "#caba9a",
+                    "surface": "#504945",
+                    "text": "#d5c4a1",
+                    "yellow": "#fcdc91"
+                },
+                "dark": true,
+                "name": "Test",
+                "roles": [
+                    {
+                        "bg": "#282828",
+                        "contrast": 8.593098826729609,
+                        "fg": "#d5c4a1",
+                        "name": "text on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 6.758349325556523,
+                        "fg": "#d5c4a1",
+                        "name": "text on mantle"
+                    },
+                    {
+                        "bg": "#504945",
+                        "contrast": 5.142689599553689,
+                        "fg": "#d5c4a1",
+                        "name": "text on surface"
+                    },
+                    {
+                        "bg": "#282828",
+                        "contrast": 7.700187120917127,
+                        "fg": "#caba9a",
+                        "name": "subtext on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 6.056087039687296,
+                        "fg": "#caba9a",
+                        "name": "subtext on mantle"
+                    },
+                    {
+                        "bg": "#504945",
+                        "contrast": 4.608311043529422,
+                        "fg": "#caba9a",
+                        "name": "subtext on surface"
+                    },
+                    {
+                        "bg": "#282828",
+                        "contrast": 7.809512488482706,
+                        "fg": "#abc2b9",
+                        "name": "accent on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 6.142069877665926,
+                        "fg": "#abc2b9",
+                        "name": "accent on mantle"
+                    },
+                    {
+                        "bg": "#504945",
+                        "contrast": 4.673738713114465,
+                        "fg": "#abc2b9",
+                        "name": "accent on surface"
+                    },
+                    {
+                        "bg": "#282828",
+                        "contrast": 11.101174481084577,
+                        "fg": "#fcdc91",
+                        "name": "yellow on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 8.730914956284373,
+                        "fg": "#fcdc91",
+                        "name": "yellow on mantle"
+                    },
+                    {
+                        "bg": "#504945",
+                        "contrast": 6.643691140746713,
+                        "fg": "#fcdc91",
+                        "name": "yellow on surface"
+                    },
+                    {
+                        "bg": "#282828",
+                        "contrast": 7.687567821600304,
+                        "fg": "#fda49a",
+                        "name": "red on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 6.046162141260484,
+                        "fg": "#fda49a",
+                        "name": "red on mantle"
+                    },
+                    {
+                        "bg": "#504945",
+                        "contrast": 4.600758804150025,
+                        "fg": "#fda49a",
+                        "name": "red on surface"
+                    },
+                    {
+                        "bg": "#282828",
+                        "contrast": 7.70972110176001,
+                        "fg": "#bfc23c",
+                        "name": "green on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 6.063585379261716,
+                        "fg": "#bfc23c",
+                        "name": "green on mantle"
+                    },
+                    {
+                        "bg": "#504945",
+                        "contrast": 4.614016820352392,
+                        "fg": "#bfc23c",
+                        "name": "green on surface"
+                    },
+                    {
+                        "bg": "#282828",
+                        "contrast": 7.7599722747161906,
+                        "fg": "#fea963",
+                        "name": "orange on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 6.1031072080809565,
+                        "fg": "#fea963",
+                        "name": "orange on mantle"
+                    },
+                    {
+                        "bg": "#504945",
+                        "contrast": 4.64409050968589,
+                        "fg": "#fea963",
+                        "name": "orange on surface"
+                    },
+                    {
+                        "bg": "#282828",
+                        "contrast": 7.800036342808327,
+                        "fg": "#e2afbd",
+                        "name": "magenta on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 6.1346170246243545,
+                        "fg": "#e2afbd",
+                        "name": "magenta on mantle"
+                    },
+                    {
+                        "bg": "#504945",
+                        "contrast": 4.668067548755003,
+                        "fg": "#e2afbd",
+                        "name": "magenta on surface"
+                    },
+                    {
+                        "bg": "#282828",
+                        "contrast": 7.724692672270646,
+                        "fg": "#9cc88c",
+                        "name": "cyan on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 6.075360305339411,
+                        "fg": "#9cc88c",
+                        "name": "cyan on mantle"
+                    },
+                    {
+                        "bg": "#504945",
+                        "contrast": 4.622976817381,
+                        "fg": "#9cc88c",
+                        "name": "cyan on surface"
+                    },
+                    {
+                        "bg": "#282828",
+                        "contrast": 6.767505774611455,
+                        "fg": "#bdae93",
+                        "name": "muted on base"
+                    },
+                    {
+                        "bg": "#3c3836",
+                        "contrast": 5.32254650037023,
+                        "fg": "#bdae93",
+                        "name": "muted on mantle"
+                    },
+                    {
+                        "bg": "#4a4539",
+                        "contrast": 7.198688474705756,
+                        "fg": "#fcdc91",
+                        "name": "search match on base"
+                    },
+                    {
+                        "bg": "#6c6151",
+                        "contrast": 4.590430121366949,
+                        "fg": "#fcdc91",
+                        "name": "search match on cursor row"
+                    },
+                    {
+                        "bg": "#463e40",
+                        "contrast": 5.518857902216146,
+                        "fg": "#e2afbd",
+                        "name": "mode badge"
+                    }
+                ],
+                "search_tint": "#4a4539"
+            },
+            "scheme": {
+                "base00": "282828",
+                "base01": "3c3836",
+                "base02": "504945",
+                "base03": "665c54",
+                "base04": "bdae93",
+                "base05": "d5c4a1",
+                "base06": "ebdbb2",
+                "base07": "fbf1c7",
+                "base08": "fb4934",
+                "base09": "fe8019",
+                "base0A": "fabd2f",
+                "base0B": "b8bb26",
+                "base0C": "8ec07c",
+                "base0D": "83a598",
+                "base0E": "d3869b",
+                "base0F": "d65d0e"
+            }
+        },
+        {
+            "palette": {
+                "badge_tint": "#e1e1e8",
+                "colors": {
+                    "accent": "#5f5f8a",
+                    "base": "#fafafa",
+                    "crust": "#e5e5e5",
+                    "cyan": "#4a6b6b",
+                    "green": "#4a6b4a",
+                    "magenta": "#7d567d",
+                    "mantle": "#f0f0f0",
+                    "muted": "#6c6c6c",
+                    "orange": "#756051",
+                    "overlay": "#d0d0d0",
+                    "red": "#805858",
+                    "subtext": "#646464",
+                    "surface": "#e5e5e5",
+                    "text": "#636363",
+                    "yellow": "#5c5740"
+                },
+                "dark": false,
+                "name": "Test",
+                "roles": [
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 5.794441486912084,
+                        "fg": "#636363",
+                        "name": "text on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 5.307106666218989,
+                        "fg": "#636363",
+                        "name": "text on mantle"
+                    },
+                    {
+                        "bg": "#e5e5e5",
+                        "contrast": 4.801206713456161,
+                        "fg": "#636363",
+                        "name": "text on surface"
+                    },
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 5.646491470469953,
+                        "fg": "#646464",
+                        "name": "subtext on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 5.171599815334268,
+                        "fg": "#646464",
+                        "name": "subtext on mantle"
+                    },
+                    {
+                        "bg": "#e5e5e5",
+                        "contrast": 4.678617053382391,
+                        "fg": "#646464",
+                        "name": "subtext on surface"
+                    },
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 5.763991339528087,
+                        "fg": "#5f5f8a",
+                        "name": "accent on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 5.279217493373951,
+                        "fg": "#5f5f8a",
+                        "name": "accent on mantle"
+                    },
+                    {
+                        "bg": "#e5e5e5",
+                        "contrast": 4.775976076064104,
+                        "fg": "#5f5f8a",
+                        "name": "accent on surface"
+                    },
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 6.979971441983108,
+                        "fg": "#5c5740",
+                        "name": "yellow on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 6.39292899124736,
+                        "fg": "#5c5740",
+                        "name": "yellow on mantle"
+                    },
+                    {
+                        "bg": "#e5e5e5",
+                        "contrast": 5.783523023345019,
+                        "fg": "#5c5740",
+                        "name": "yellow on surface"
+                    },
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 5.836909079959581,
+                        "fg": "#805858",
+                        "name": "red on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 5.346002571315229,
+                        "fg": "#805858",
+                        "name": "red on mantle"
+                    },
+                    {
+                        "bg": "#e5e5e5",
+                        "contrast": 4.836394866327237,
+                        "fg": "#805858",
+                        "name": "red on surface"
+                    },
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 5.754201506489446,
+                        "fg": "#4a6b4a",
+                        "name": "green on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 5.270251022956068,
+                        "fg": "#4a6b4a",
+                        "name": "green on mantle"
+                    },
+                    {
+                        "bg": "#e5e5e5",
+                        "contrast": 4.767864334455374,
+                        "fg": "#4a6b4a",
+                        "name": "green on surface"
+                    },
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 5.682235861691168,
+                        "fg": "#756051",
+                        "name": "orange on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 5.204337965742468,
+                        "fg": "#756051",
+                        "name": "orange on mantle"
+                    },
+                    {
+                        "bg": "#e5e5e5",
+                        "contrast": 4.7082344395424425,
+                        "fg": "#756051",
+                        "name": "orange on surface"
+                    },
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 5.7385478957577405,
+                        "fg": "#7d567d",
+                        "name": "magenta on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 5.255913941107494,
+                        "fg": "#7d567d",
+                        "name": "magenta on mantle"
+                    },
+                    {
+                        "bg": "#e5e5e5",
+                        "contrast": 4.754893934960504,
+                        "fg": "#7d567d",
+                        "name": "magenta on surface"
+                    },
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 5.572404231649684,
+                        "fg": "#4a6b6b",
+                        "name": "cyan on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 5.103743598317856,
+                        "fg": "#4a6b6b",
+                        "name": "cyan on mantle"
+                    },
+                    {
+                        "bg": "#e5e5e5",
+                        "contrast": 4.617229230378441,
+                        "fg": "#4a6b6b",
+                        "name": "cyan on surface"
+                    },
+                    {
+                        "bg": "#fafafa",
+                        "contrast": 5.038102850092186,
+                        "fg": "#6c6c6c",
+                        "name": "muted on base"
+                    },
+                    {
+                        "bg": "#f0f0f0",
+                        "contrast": 4.614379018446167,
+                        "fg": "#6c6c6c",
+                        "name": "muted on mantle"
+                    },
+                    {
+                        "bg": "#e1e0dc",
+                        "contrast": 5.508105302375211,
+                        "fg": "#5c5740",
+                        "name": "search match on base"
+                    },
+                    {
+                        "bg": "#cfcecb",
+                        "contrast": 4.636463246827586,
+                        "fg": "#5c5740",
+                        "name": "search match on cursor row"
+                    },
+                    {
+                        "bg": "#e6e0e6",
+                        "contrast": 4.605623544769917,
+                        "fg": "#7d567d",
+                        "name": "mode badge"
+                    }
+                ],
+                "search_tint": "#e1e0dc"
+            },
+            "scheme": {
+                "base00": "fafafa",
+                "base01": "f0f0f0",
+                "base02": "e5e5e5",
+                "base03": "d0d0d0",
+                "base04": "c0c0c0",
+                "base05": "b0b0b0",
+                "base06": "a0a0a0",
+                "base07": "909090",
+                "base08": "ffb0b0",
+                "base09": "ffd0b0",
+                "base0A": "fff0b0",
+                "base0B": "b0ffb0",
+                "base0C": "b0ffff",
+                "base0D": "b0b0ff",
+                "base0E": "ffb0ff",
+                "base0F": "d0b0a0"
+            }
+        }
+    ],
+    "latte": {
+        "badge_tint": "#cdd7ec",
+        "colors": {
+            "accent": "#1750bf",
+            "base": "#eff1f5",
+            "crust": "#dce0e8",
+            "cyan": "#0f6065",
+            "green": "#28631b",
+            "magenta": "#702fc4",
+            "mantle": "#e6e9ef",
+            "muted": "#62667d",
+            "orange": "#933a06",
+            "overlay": "#bcc0cc",
+            "red": "#b00d30",
+            "subtext": "#53566f",
+            "surface": "#ccd0da",
+            "text": "#4c4f69",
+            "yellow": "#67410d"
+        },
+        "dark": false,
+        "name": "catppuccin-latte",
+        "roles": [
+            {
+                "bg": "#eff1f5",
+                "contrast": 7.061999303928261,
+                "fg": "#4c4f69",
+                "name": "text on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 6.566039402982172,
+                "fg": "#4c4f69",
+                "name": "text on mantle"
+            },
+            {
+                "bg": "#ccd0da",
+                "contrast": 5.17258010588561,
+                "fg": "#4c4f69",
+                "name": "text on surface"
+            },
+            {
+                "bg": "#eff1f5",
+                "contrast": 6.336515221768707,
+                "fg": "#53566f",
+                "name": "subtext on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 5.891505625126056,
+                "fg": "#53566f",
+                "name": "subtext on mantle"
+            },
+            {
+                "bg": "#ccd0da",
+                "contrast": 4.641197367228615,
+                "fg": "#53566f",
+                "name": "subtext on surface"
+            },
+            {
+                "bg": "#eff1f5",
+                "contrast": 6.348500837812165,
+                "fg": "#1750bf",
+                "name": "accent on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 5.902649498669995,
+                "fg": "#1750bf",
+                "name": "accent on mantle"
+            },
+            {
+                "bg": "#ccd0da",
+                "contrast": 4.649976263463946,
+                "fg": "#1750bf",
+                "name": "accent on surface"
+            },
+            {
+                "bg": "#eff1f5",
+                "contrast": 7.931968538223286,
+                "fg": "#67410d",
+                "name": "yellow on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 7.374911228923291,
+                "fg": "#67410d",
+                "name": "yellow on mantle"
+            },
+            {
+                "bg": "#ccd0da",
+                "contrast": 5.8097913771390415,
+                "fg": "#67410d",
+                "name": "yellow on surface"
+            },
+            {
+                "bg": "#eff1f5",
+                "contrast": 6.287927303196321,
+                "fg": "#b00d30",
+                "name": "red on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 5.846330006420216,
+                "fg": "#b00d30",
+                "name": "red on mantle"
+            },
+            {
+                "bg": "#ccd0da",
+                "contrast": 4.605609017502481,
+                "fg": "#b00d30",
+                "name": "red on surface"
+            },
+            {
+                "bg": "#eff1f5",
+                "contrast": 6.410944890155466,
+                "fg": "#28631b",
+                "name": "green on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 5.960708143328871,
+                "fg": "#28631b",
+                "name": "green on mantle"
+            },
+            {
+                "bg": "#ccd0da",
+                "contrast": 4.695713575092138,
+                "fg": "#28631b",
+                "name": "green on surface"
+            },
+            {
+                "bg": "#eff1f5",
+                "contrast": 6.505707866838248,
+                "fg": "#933a06",
+                "name": "orange on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 6.0488159739961604,
+                "fg": "#933a06",
+                "name": "orange on mantle"
+            },
+            {
+                "bg": "#ccd0da",
+                "contrast": 4.765122968504454,
+                "fg": "#933a06",
+                "name": "orange on surface"
+            },
+            {
+                "bg": "#eff1f5",
+                "contrast": 6.443570568106368,
+                "fg": "#702fc4",
+                "name": "magenta on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 5.991042539829798,
+                "fg": "#702fc4",
+                "name": "magenta on mantle"
+            },
+            {
+                "bg": "#ccd0da",
+                "contrast": 4.719610339371907,
+                "fg": "#702fc4",
+                "name": "magenta on surface"
+            },
+            {
+                "bg": "#eff1f5",
+                "contrast": 6.4151309087167,
+                "fg": "#0f6065",
+                "name": "cyan on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 5.964600180361413,
+                "fg": "#0f6065",
+                "name": "cyan on mantle"
+            },
+            {
+                "bg": "#ccd0da",
+                "contrast": 4.698779635481108,
+                "fg": "#0f6065",
+                "name": "cyan on surface"
+            },
+            {
+                "bg": "#eff1f5",
+                "contrast": 5.009177332936862,
+                "fg": "#62667d",
+                "name": "muted on base"
+            },
+            {
+                "bg": "#e6e9ef",
+                "contrast": 4.657385866109213,
+                "fg": "#62667d",
+                "name": "muted on mantle"
+            },
+            {
+                "bg": "#d9d5d0",
+                "contrast": 6.138845753913307,
+                "fg": "#67410d",
+                "name": "search match on base"
+            },
+            {
+                "bg": "#bcb9b9",
+                "contrast": 4.608276727673125,
+                "fg": "#67410d",
+                "name": "search match on cursor row"
+            },
+            {
+                "bg": "#dbd2ed",
+                "contrast": 5.008561702187676,
+                "fg": "#702fc4",
+                "name": "mode badge"
+            }
+        ],
+        "search_tint": "#d9d5d0"
+    },
+    "mocha": {
+        "badge_tint": "#2f364f",
+        "colors": {
+            "accent": "#89b4fa",
+            "base": "#1e1e2e",
+            "crust": "#11111b",
+            "cyan": "#94e2d5",
+            "green": "#a6e3a1",
+            "magenta": "#cba6f7",
+            "mantle": "#181825",
+            "muted": "#8388a0",
+            "orange": "#fab387",
+            "overlay": "#45475a",
+            "red": "#f38ba8",
+            "subtext": "#a6adc8",
+            "surface": "#313244",
+            "text": "#cdd6f4",
+            "yellow": "#f9e2af"
+        },
+        "dark": true,
+        "name": "catppuccin-mocha",
+        "roles": [
+            {
+                "bg": "#1e1e2e",
+                "contrast": 11.341133674739684,
+                "fg": "#cdd6f4",
+                "name": "text on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 12.139034709333854,
+                "fg": "#cdd6f4",
+                "name": "text on mantle"
+            },
+            {
+                "bg": "#313244",
+                "contrast": 8.693490660138345,
+                "fg": "#cdd6f4",
+                "name": "text on surface"
+            },
+            {
+                "bg": "#1e1e2e",
+                "contrast": 7.367318284514229,
+                "fg": "#a6adc8",
+                "name": "subtext on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 7.8856430878353905,
+                "fg": "#a6adc8",
+                "name": "subtext on mantle"
+            },
+            {
+                "bg": "#313244",
+                "contrast": 5.647381869710745,
+                "fg": "#a6adc8",
+                "name": "subtext on surface"
+            },
+            {
+                "bg": "#1e1e2e",
+                "contrast": 7.788877434117582,
+                "fg": "#89b4fa",
+                "name": "accent on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 8.33686086692482,
+                "fg": "#89b4fa",
+                "name": "accent on mantle"
+            },
+            {
+                "bg": "#313244",
+                "contrast": 5.970525978128703,
+                "fg": "#89b4fa",
+                "name": "accent on surface"
+            },
+            {
+                "bg": "#1e1e2e",
+                "contrast": 12.906886267235283,
+                "fg": "#f9e2af",
+                "name": "yellow on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 13.814945214547947,
+                "fg": "#f9e2af",
+                "name": "yellow on mantle"
+            },
+            {
+                "bg": "#313244",
+                "contrast": 9.893710667179247,
+                "fg": "#f9e2af",
+                "name": "yellow on surface"
+            },
+            {
+                "bg": "#1e1e2e",
+                "contrast": 7.083463972946173,
+                "fg": "#f38ba8",
+                "name": "red on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 7.581818316931455,
+                "fg": "#f38ba8",
+                "name": "red on mantle"
+            },
+            {
+                "bg": "#313244",
+                "contrast": 5.429794732725206,
+                "fg": "#f38ba8",
+                "name": "red on surface"
+            },
+            {
+                "bg": "#1e1e2e",
+                "contrast": 11.030979184718671,
+                "fg": "#a6e3a1",
+                "name": "green on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 11.807059421183727,
+                "fg": "#a6e3a1",
+                "name": "green on mantle"
+            },
+            {
+                "bg": "#313244",
+                "contrast": 8.45574324973587,
+                "fg": "#a6e3a1",
+                "name": "green on surface"
+            },
+            {
+                "bg": "#1e1e2e",
+                "contrast": 9.265090305795662,
+                "fg": "#fab387",
+                "name": "orange on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 9.916932119199952,
+                "fg": "#fab387",
+                "name": "orange on mantle"
+            },
+            {
+                "bg": "#313244",
+                "contrast": 7.102109749237366,
+                "fg": "#fab387",
+                "name": "orange on surface"
+            },
+            {
+                "bg": "#1e1e2e",
+                "contrast": 8.073380414718528,
+                "fg": "#cba6f7",
+                "name": "magenta on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 8.641379943718356,
+                "fg": "#cba6f7",
+                "name": "magenta on mantle"
+            },
+            {
+                "bg": "#313244",
+                "contrast": 6.188610349195126,
+                "fg": "#cba6f7",
+                "name": "magenta on surface"
+            },
+            {
+                "bg": "#1e1e2e",
+                "contrast": 11.011350147840941,
+                "fg": "#94e2d5",
+                "name": "cyan on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 11.78604939107534,
+                "fg": "#94e2d5",
+                "name": "cyan on mantle"
+            },
+            {
+                "bg": "#313244",
+                "contrast": 8.440696707330316,
+                "fg": "#94e2d5",
+                "name": "cyan on surface"
+            },
+            {
+                "bg": "#1e1e2e",
+                "contrast": 4.708541506532287,
+                "fg": "#8388a0",
+                "name": "muted on base"
+            },
+            {
+                "bg": "#181825",
+                "contrast": 5.039809107042069,
+                "fg": "#8388a0",
+                "name": "muted on mantle"
+            },
+            {
+                "bg": "#413d43",
+                "contrast": 8.344270375537699,
+                "fg": "#f9e2af",
+                "name": "search match on base"
+            },
+            {
+                "bg": "#514e55",
+                "contrast": 6.415881933896219,
+                "fg": "#f9e2af",
+                "name": "search match on cursor row"
+            },
+            {
+                "bg": "#3a344e",
+                "contrast": 5.8223701546827265,
+                "fg": "#cba6f7",
+                "name": "mode badge"
+            }
+        ],
+        "search_tint": "#413d43"
+    }
+}

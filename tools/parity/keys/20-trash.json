@@ -1,0 +1,14 @@
+{
+  "about": "dD and Delete, on the cursor and on marks",
+  "open": "files",
+  "steps": [
+    "G",
+    "dD",
+    "<Del>",
+    "gg",
+    "<Space>",
+    "G",
+    "<Space>",
+    "dD"
+  ]
+}

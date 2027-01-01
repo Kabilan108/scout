@@ -1,0 +1,218 @@
+[
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "no such directory: ~/nope",
+        "redacted": "no such directory: ~/…"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "opened /home/you/repos/scout",
+        "redacted": "opened ~/…"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "'/home/you/my files/a.txt' failed",
+        "redacted": "'~/…' failed"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "/home/you",
+        "redacted": "~"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "/home/yourself/x",
+        "redacted": "/home/yourself/x"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "file:///home/you/a%20b",
+        "redacted": "file://~/…"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "/home/you/.config/scout/scout.conf: 2 errors",
+        "redacted": "~/.config/scout/scout.conf: 2 errors"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "a, /home/you/x, /home/you/y",
+        "redacted": "a, ~/…"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "%2Fhome%2Fyou%2Fx",
+        "redacted": "%2Fhome%2Fyou%2Fx"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "args [/home/you/Down loads/x, --y]",
+        "redacted": "args [~/…, --y]"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "/home/you/.config/scout/scout.conf.bak",
+        "redacted": "~/…"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "~/a b/c: denied",
+        "redacted": "~/…: denied"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "copy /home/you/a to /mnt/b",
+        "redacted": "copy ~/…"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "/home/you/Clients (2026)/Acme/Payroll: denied",
+        "redacted": "~/…: denied"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "one /home/you/a/b\ntwo ~/c/d\nthree",
+        "redacted": "one ~/…\ntwo ~/…\nthree"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "a~/b",
+        "redacted": "a~/b"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "x/home/you/y",
+        "redacted": "x/home/you/y"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "~",
+        "redacted": "~"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "~root/x",
+        "redacted": "~root/x"
+    },
+    {
+        "home": "/home/you",
+        "keep": [
+            "/home/you/.config/scout/scout.conf"
+        ],
+        "line": "\"/home/you/a\", (/home/you/b)",
+        "redacted": "\"~/…)"
+    },
+    {
+        "home": "/home/you space",
+        "keep": [
+            "/home/you space/.config/scout/scout.conf"
+        ],
+        "line": "/home/you space/a",
+        "redacted": "~/…"
+    },
+    {
+        "home": "/home/you space",
+        "keep": [
+            "/home/you space/.config/scout/scout.conf"
+        ],
+        "line": "file:///home/you%20space/a b",
+        "redacted": "file://~/…"
+    },
+    {
+        "home": "/home/you space",
+        "keep": [
+            "/home/you space/.config/scout/scout.conf"
+        ],
+        "line": "/home/you/a",
+        "redacted": "/home/you/a"
+    },
+    {
+        "home": "/home/you%",
+        "keep": [
+            "/home/you%/.config/scout/scout.conf"
+        ],
+        "line": "/home/you%/a",
+        "redacted": "~/…"
+    },
+    {
+        "home": "/home/you%",
+        "keep": [
+            "/home/you%/.config/scout/scout.conf"
+        ],
+        "line": "file:///home/you%25/a",
+        "redacted": "file://~/…"
+    },
+    {
+        "home": "/",
+        "keep": [
+            "//.config/scout/scout.conf"
+        ],
+        "line": "/etc/passwd",
+        "redacted": "/etc/passwd"
+    },
+    {
+        "home": "/",
+        "keep": [
+            "//.config/scout/scout.conf"
+        ],
+        "line": "~/x",
+        "redacted": "~/…"
+    }
+]

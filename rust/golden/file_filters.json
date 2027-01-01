@@ -1,0 +1,1289 @@
+[
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                0,
+                "*.png"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                0,
+                "*.png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                0,
+                "*.png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                0,
+                "*.png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                0,
+                "*.png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                0,
+                "*.png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                0,
+                "*.png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                0,
+                "*.png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                0,
+                "*.png"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                0,
+                "*.PNG"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                0,
+                "*.PNG"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                0,
+                "*.PNG"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                0,
+                "*.PNG"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                0,
+                "*.PNG"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                0,
+                "*.PNG"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                0,
+                "*.PNG"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                0,
+                "*.PNG"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                0,
+                "*.PNG"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                0,
+                "*.[pP][nN][gG]"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                0,
+                "*.[pP][nN][gG]"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                0,
+                "*.[pP][nN][gG]"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                0,
+                "*.[pP][nN][gG]"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                0,
+                "*.[pP][nN][gG]"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                0,
+                "*.[pP][nN][gG]"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                0,
+                "*.[pP][nN][gG]"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                0,
+                "*.[pP][nN][gG]"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                0,
+                "*.[pP][nN][gG]"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                0,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                0,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                0,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                0,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                0,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                0,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                0,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                0,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                0,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                1,
+                "image/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                1,
+                "image/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                1,
+                "image/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                1,
+                "image/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                1,
+                "image/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                1,
+                "image/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                1,
+                "image/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                1,
+                "image/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                1,
+                "image/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                1,
+                "image/png"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                1,
+                "image/png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                1,
+                "image/png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                1,
+                "image/png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                1,
+                "image/png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                1,
+                "image/png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                1,
+                "image/png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                1,
+                "image/png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                1,
+                "image/png"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                1,
+                "text/plain"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                1,
+                "text/plain"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                1,
+                "text/plain"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                1,
+                "text/plain"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                1,
+                "text/plain"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                1,
+                "text/plain"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                1,
+                "text/plain"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                1,
+                "text/plain"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                1,
+                "text/plain"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                1,
+                "text/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                1,
+                "text/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                1,
+                "text/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                1,
+                "text/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                1,
+                "text/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                1,
+                "text/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                1,
+                "text/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                1,
+                "text/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                1,
+                "text/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                1,
+                "application/zip"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                1,
+                "application/zip"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                1,
+                "application/zip"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                1,
+                "application/zip"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                1,
+                "application/zip"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                1,
+                "application/zip"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                1,
+                "application/zip"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                1,
+                "application/zip"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                1,
+                "application/zip"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                1,
+                "*/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                1,
+                "*/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                1,
+                "*/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                1,
+                "*/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                1,
+                "*/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                1,
+                "*/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                1,
+                "*/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                1,
+                "*/*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                1,
+                "*/*"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                0,
+                "*.md"
+            ],
+            [
+                1,
+                "image/svg+xml"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                0,
+                "*.md"
+            ],
+            [
+                1,
+                "image/svg+xml"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                0,
+                "*.md"
+            ],
+            [
+                1,
+                "image/svg+xml"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                0,
+                "*.md"
+            ],
+            [
+                1,
+                "image/svg+xml"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                0,
+                "*.md"
+            ],
+            [
+                1,
+                "image/svg+xml"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                0,
+                "*.md"
+            ],
+            [
+                1,
+                "image/svg+xml"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                0,
+                "*.md"
+            ],
+            [
+                1,
+                "image/svg+xml"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                0,
+                "*.md"
+            ],
+            [
+                1,
+                "image/svg+xml"
+            ]
+        ]
+    },
+    {
+        "accepts": false,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                0,
+                "*.md"
+            ],
+            [
+                1,
+                "image/svg+xml"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.png",
+        "rules": [
+            [
+                2,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.PNG",
+        "rules": [
+            [
+                2,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.svg",
+        "rules": [
+            [
+                2,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.md",
+        "rules": [
+            [
+                2,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.rs",
+        "rules": [
+            [
+                2,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.docx",
+        "rules": [
+            [
+                2,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "a.jar",
+        "rules": [
+            [
+                2,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": false,
+        "name": "noext",
+        "rules": [
+            [
+                2,
+                "*"
+            ]
+        ]
+    },
+    {
+        "accepts": true,
+        "dir": true,
+        "name": "folder",
+        "rules": [
+            [
+                2,
+                "*"
+            ]
+        ]
+    }
+]

@@ -1,0 +1,20 @@
+{
+  "about": "r, cw and F2; the extension stays out of the selection; taken names are refused",
+  "open": "files",
+  "steps": [
+    "G",
+    "r",
+    "new name",
+    "<CR>",
+    "cw",
+    "<Esc>",
+    "<F2>",
+    {"keys": "<C-a>", "same": true},
+    "notes.md",
+    "<CR>",
+    "gg",
+    "r",
+    "omega",
+    "<CR>"
+  ]
+}

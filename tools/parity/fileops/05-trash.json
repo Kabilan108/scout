@@ -1,0 +1,31 @@
+{
+  "about": "trashing, equal names and orphans in the trash, odd names, and restoring",
+  "tree": [
+    {"path": "files/a/note.txt", "text": "a"},
+    {"path": "files/b/note.txt", "text": "b"},
+    {"path": "files/ünï %25 code.txt", "text": "u"},
+    {"path": "files/folder/in.txt", "text": "in"},
+    {"path": "files/link", "link": "folder"},
+    {"path": "files/taken.txt", "text": "first"},
+    {"path": "files/c/pack.tar.gz", "text": "c"},
+    {"path": "files/d/pack.tar.gz", "text": "d"},
+    {"path": "files/d/note.txt", "text": "d"},
+    {"path": "files/orphan.txt", "text": "ours"},
+    {"path": "files/lone", "text": "ours"},
+    {"path": "files/keep/in.txt", "text": "in"},
+    {"path": "files/box/empty/"},
+    {"path": "trash/files/orphan.txt", "text": "theirs"},
+    {"path": "trash/info/lone.trashinfo", "text": "[Trash Info]\nPath=/elsewhere/lone\nDeletionDate=2020-01-01T00:00:00\n"}
+  ],
+  "operations": [
+    {"op": "trash", "sources": ["files/a/note.txt", "files/b/note.txt", "files/ünï %25 code.txt", "files/link", "files/gone.txt"]},
+    {"op": "trash", "sources": ["files/folder", "files/a"]},
+    {"op": "restore", "moves": [["trash/files/note.txt", "files/a/note.txt"], ["trash/files/link", "files/link"]]},
+    {"op": "restore", "moves": [["trash/files/folder", "files/taken.txt"], ["trash/files/gone", "files/gone"]]},
+    {"op": "restore", "moves": [["trash/files/folder", "files/new/parent/folder"]]},
+    {"op": "trash", "sources": ["files/orphan.txt", "files/lone", "files/c/pack.tar.gz", "files/d/pack.tar.gz", "files/d/note.txt"]},
+    {"op": "trash", "sources": ["files/keep/"]},
+    {"op": "trash", "sources": ["files/box"]},
+    {"op": "restore", "moves": [["trash/files/box", "files/shelf/box"], ["trash/files/gone", "files/shelf/box/empty/gone"]]}
+  ]
+}

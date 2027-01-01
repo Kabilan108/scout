@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A user's own types, laid over shared-mime-info by launchdump.sh. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-layered">
+    <comment>Layered &lt;text&gt; &amp; more</comment>
+    <comment xml:lang="de">Geschichteter Text</comment>
+    <alias type="text/x-layered-alias"/>
+    <glob pattern="*.unknownext"/>
+    <glob pattern="*.rich.doc" weight="60"/>
+    <magic priority="90"><match type="string" offset="0" value="hello there"/></magic>
+  </mime-type>
+  <mime-type type="text/x-layered-child">
+    <comment>Layered child</comment>
+    <sub-class-of type="text/x-layered"/>
+    <sub-class-of type="text/x-csrc"/>
+    <glob pattern="*.c" weight="50"/>
+    <glob pattern="A.C" case-sensitive="true"/>
+    <magic priority="50">
+      <match type="string" offset="0:64" value="v 0"><match type="byte" offset="4" value="0x30"/></match>
+    </magic>
+  </mime-type>
+  <mime-type type="text/x-chdr">
+    <comment>My header</comment>
+    <glob-deleteall/>
+    <glob pattern="*.myh"/>
+  </mime-type>
+  <mime-type type="image/png">
+    <comment>My picture</comment>
+    <sub-class-of type="text/x-layered"/>
+  </mime-type>
+  <mime-type type="text/plain">
+    <comment>My text</comment>
+    <glob pattern="*.asc" weight="80"/>
+  </mime-type>
+</mime-info>

@@ -1,0 +1,223 @@
+[
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/t/plain.txt",
+            "text/uri-list": "file:///t/plain.txt\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/plain.txt"
+        },
+        "paths": [
+            "/t/plain.txt"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/t/with space",
+            "text/uri-list": "file:///t/with%20space\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/with%20space"
+        },
+        "paths": [
+            "/t/with space"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/t/ünï.txt",
+            "text/uri-list": "file:///t/%C3%BCn%C3%AF.txt\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/%C3%BCn%C3%AF.txt"
+        },
+        "paths": [
+            "/t/ünï.txt"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/t/50%.txt",
+            "text/uri-list": "file:///t/50%25.txt\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/50%25.txt"
+        },
+        "paths": [
+            "/t/50%.txt"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/t/a#b?c",
+            "text/uri-list": "file:///t/a%23b%3Fc\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/a%23b%3Fc"
+        },
+        "paths": [
+            "/t/a#b?c"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/t/new\nline",
+            "text/uri-list": "file:///t/new%0Aline\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/new%0Aline"
+        },
+        "paths": [
+            "/t/new\nline"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/t/tab\tx",
+            "text/uri-list": "file:///t/tab%09x\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/tab%09x"
+        },
+        "paths": [
+            "/t/tab\tx"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/t/!$&'()*+,;=:@[]{}|^`~\"<>\\",
+            "text/uri-list": "file:///t/!$&'()*+,;=:@%5B%5D%7B%7D%7C%5E%60~%22%3C%3E%5C\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/!$&'()*+,;=:@%5B%5D%7B%7D%7C%5E%60~%22%3C%3E%5C"
+        },
+        "paths": [
+            "/t/!$&'()*+,;=:@[]{}|^`~\"<>\\"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/t/plain.txt\n/t/with space\n/t/ünï.txt\n/t/50%.txt\n/t/a#b?c\n/t/new\nline\n/t/tab\tx\n/t/!$&'()*+,;=:@[]{}|^`~\"<>\\",
+            "text/uri-list": "file:///t/plain.txt\r\nfile:///t/with%20space\r\nfile:///t/%C3%BCn%C3%AF.txt\r\nfile:///t/50%25.txt\r\nfile:///t/a%23b%3Fc\r\nfile:///t/new%0Aline\r\nfile:///t/tab%09x\r\nfile:///t/!$&'()*+,;=:@%5B%5D%7B%7D%7C%5E%60~%22%3C%3E%5C\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/plain.txt\nfile:///t/with%20space\nfile:///t/%C3%BCn%C3%AF.txt\nfile:///t/50%25.txt\nfile:///t/a%23b%3Fc\nfile:///t/new%0Aline\nfile:///t/tab%09x\nfile:///t/!$&'()*+,;=:@%5B%5D%7B%7D%7C%5E%60~%22%3C%3E%5C"
+        },
+        "paths": [
+            "/t/plain.txt",
+            "/t/with space",
+            "/t/ünï.txt",
+            "/t/50%.txt",
+            "/t/a#b?c",
+            "/t/new\nline",
+            "/t/tab\tx",
+            "/t/!$&'()*+,;=:@[]{}|^`~\"<>\\"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/t/plain.txt",
+            "text/uri-list": "file:///t/plain.txt\r\n",
+            "x-special/gnome-copied-files": "cut\nfile:///t/plain.txt"
+        },
+        "paths": [
+            "/t/plain.txt"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/t/with space",
+            "text/uri-list": "file:///t/with%20space\r\n",
+            "x-special/gnome-copied-files": "cut\nfile:///t/with%20space"
+        },
+        "paths": [
+            "/t/with space"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/t/ünï.txt",
+            "text/uri-list": "file:///t/%C3%BCn%C3%AF.txt\r\n",
+            "x-special/gnome-copied-files": "cut\nfile:///t/%C3%BCn%C3%AF.txt"
+        },
+        "paths": [
+            "/t/ünï.txt"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/t/50%.txt",
+            "text/uri-list": "file:///t/50%25.txt\r\n",
+            "x-special/gnome-copied-files": "cut\nfile:///t/50%25.txt"
+        },
+        "paths": [
+            "/t/50%.txt"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/t/a#b?c",
+            "text/uri-list": "file:///t/a%23b%3Fc\r\n",
+            "x-special/gnome-copied-files": "cut\nfile:///t/a%23b%3Fc"
+        },
+        "paths": [
+            "/t/a#b?c"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/t/new\nline",
+            "text/uri-list": "file:///t/new%0Aline\r\n",
+            "x-special/gnome-copied-files": "cut\nfile:///t/new%0Aline"
+        },
+        "paths": [
+            "/t/new\nline"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/t/tab\tx",
+            "text/uri-list": "file:///t/tab%09x\r\n",
+            "x-special/gnome-copied-files": "cut\nfile:///t/tab%09x"
+        },
+        "paths": [
+            "/t/tab\tx"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/t/!$&'()*+,;=:@[]{}|^`~\"<>\\",
+            "text/uri-list": "file:///t/!$&'()*+,;=:@%5B%5D%7B%7D%7C%5E%60~%22%3C%3E%5C\r\n",
+            "x-special/gnome-copied-files": "cut\nfile:///t/!$&'()*+,;=:@%5B%5D%7B%7D%7C%5E%60~%22%3C%3E%5C"
+        },
+        "paths": [
+            "/t/!$&'()*+,;=:@[]{}|^`~\"<>\\"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/t/plain.txt\n/t/with space\n/t/ünï.txt\n/t/50%.txt\n/t/a#b?c\n/t/new\nline\n/t/tab\tx\n/t/!$&'()*+,;=:@[]{}|^`~\"<>\\",
+            "text/uri-list": "file:///t/plain.txt\r\nfile:///t/with%20space\r\nfile:///t/%C3%BCn%C3%AF.txt\r\nfile:///t/50%25.txt\r\nfile:///t/a%23b%3Fc\r\nfile:///t/new%0Aline\r\nfile:///t/tab%09x\r\nfile:///t/!$&'()*+,;=:@%5B%5D%7B%7D%7C%5E%60~%22%3C%3E%5C\r\n",
+            "x-special/gnome-copied-files": "cut\nfile:///t/plain.txt\nfile:///t/with%20space\nfile:///t/%C3%BCn%C3%AF.txt\nfile:///t/50%25.txt\nfile:///t/a%23b%3Fc\nfile:///t/new%0Aline\nfile:///t/tab%09x\nfile:///t/!$&'()*+,;=:@%5B%5D%7B%7D%7C%5E%60~%22%3C%3E%5C"
+        },
+        "paths": [
+            "/t/plain.txt",
+            "/t/with space",
+            "/t/ünï.txt",
+            "/t/50%.txt",
+            "/t/a#b?c",
+            "/t/new\nline",
+            "/t/tab\tx",
+            "/t/!$&'()*+,;=:@[]{}|^`~\"<>\\"
+        ]
+    }
+]

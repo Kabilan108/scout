@@ -1,0 +1,22 @@
+{
+  "about": "a and A, folders by a slash, paths with missing parents, names that are taken",
+  "open": "files",
+  "steps": [
+    "a",
+    "made.txt",
+    "<CR>",
+    "a",
+    "made folder/",
+    "<CR>",
+    "A",
+    {"keys": "<Home>", "same": true},
+    "proper",
+    "<CR>",
+    "a",
+    "deep/er/still.txt",
+    "<CR>",
+    "a",
+    "made.txt",
+    "<CR>"
+  ]
+}

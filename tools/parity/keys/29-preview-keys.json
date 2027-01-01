@@ -1,0 +1,27 @@
+{
+  "about": "J and K scroll the preview or turn PDF pages, zp hides it",
+  "open": "media",
+  "steps": [
+    "j",
+    "J",
+    "J",
+    "3J",
+    "K",
+    "9K",
+    {"keys": "K", "same": true},
+    "j",
+    "J",
+    {"keys": "J", "same": true},
+    "K",
+    {"keys": "K", "same": true},
+    "zp",
+    "k",
+    "zp",
+    "j",
+    "-",
+    "k",
+    "J",
+    "J",
+    "K"
+  ]
+}

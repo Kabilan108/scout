@@ -1,0 +1,22 @@
+{
+  "about": "actions from scout.conf: running, copying their output, refusing folders, asking first, and the card of a failed one",
+  "open": "files",
+  "config": "action share 'Share it' --files-only --copy-output ~/bin/share-ok\naction nas 'Send to NAS' --confirm ~/bin/share-fail\naction gone 'Not there' no-such-program\nmap bs run-action share\nmap bn run-action nas\nmap bg run-action gone\n",
+  "steps": [
+    "bs",
+    "G",
+    "bs",
+    "a",
+    "<C-v>",
+    "<Esc>",
+    "bn",
+    "n",
+    "bn",
+    "y",
+    "k",
+    "<Esc>",
+    "bg",
+    "<Esc>",
+    {"keys": "<Esc>", "same": true}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "about": "T and Ctrl-n start a terminal and another window here",
+  "open": "files",
+  "steps": [
+    "T",
+    "<C-n>",
+    "l",
+    "T"
+  ]
+}

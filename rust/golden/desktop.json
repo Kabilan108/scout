@@ -1,0 +1,497 @@
+{
+    "expand": [
+        {
+            "argv": [
+                [
+                    "app",
+                    "/t/a.txt"
+                ]
+            ],
+            "exec": "app %f",
+            "paths": [
+                "/t/a.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "/t/a.txt"
+                ],
+                [
+                    "app",
+                    "/t/b c#1.txt"
+                ],
+                [
+                    "app",
+                    "/t/50%.txt"
+                ]
+            ],
+            "exec": "app %f",
+            "paths": [
+                "/t/a.txt",
+                "/t/b c#1.txt",
+                "/t/50%.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "/t/a.txt"
+                ]
+            ],
+            "exec": "app %F",
+            "paths": [
+                "/t/a.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "/t/a.txt",
+                    "/t/b c#1.txt",
+                    "/t/50%.txt"
+                ]
+            ],
+            "exec": "app %F",
+            "paths": [
+                "/t/a.txt",
+                "/t/b c#1.txt",
+                "/t/50%.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "file:///t/a.txt"
+                ]
+            ],
+            "exec": "app %u",
+            "paths": [
+                "/t/a.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "file:///t/a.txt"
+                ],
+                [
+                    "app",
+                    "file:///t/b c%231.txt"
+                ],
+                [
+                    "app",
+                    "file:///t/50%25.txt"
+                ]
+            ],
+            "exec": "app %u",
+            "paths": [
+                "/t/a.txt",
+                "/t/b c#1.txt",
+                "/t/50%.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "file:///t/a.txt"
+                ]
+            ],
+            "exec": "app %U",
+            "paths": [
+                "/t/a.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "file:///t/a.txt",
+                    "file:///t/b c%231.txt",
+                    "file:///t/50%25.txt"
+                ]
+            ],
+            "exec": "app %U",
+            "paths": [
+                "/t/a.txt",
+                "/t/b c#1.txt",
+                "/t/50%.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "/t/a.txt"
+                ]
+            ],
+            "exec": "app",
+            "paths": [
+                "/t/a.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "/t/a.txt",
+                    "/t/b c#1.txt",
+                    "/t/50%.txt"
+                ]
+            ],
+            "exec": "app",
+            "paths": [
+                "/t/a.txt",
+                "/t/b c#1.txt",
+                "/t/50%.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "--name=The App",
+                    "--icon",
+                    "the-icon",
+                    "/usr/share/applications/app.desktop",
+                    "/t/a.txt"
+                ]
+            ],
+            "exec": "app --name=%c %i %k %f",
+            "paths": [
+                "/t/a.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "--name=The App",
+                    "--icon",
+                    "the-icon",
+                    "/usr/share/applications/app.desktop",
+                    "/t/a.txt"
+                ],
+                [
+                    "app",
+                    "--name=The App",
+                    "--icon",
+                    "the-icon",
+                    "/usr/share/applications/app.desktop",
+                    "/t/b c#1.txt"
+                ],
+                [
+                    "app",
+                    "--name=The App",
+                    "--icon",
+                    "the-icon",
+                    "/usr/share/applications/app.desktop",
+                    "/t/50%.txt"
+                ]
+            ],
+            "exec": "app --name=%c %i %k %f",
+            "paths": [
+                "/t/a.txt",
+                "/t/b c#1.txt",
+                "/t/50%.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "%f",
+                    "/t/a.txt"
+                ]
+            ],
+            "exec": "app %%f %f",
+            "paths": [
+                "/t/a.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "%f",
+                    "/t/a.txt"
+                ],
+                [
+                    "app",
+                    "%f",
+                    "/t/b c#1.txt"
+                ],
+                [
+                    "app",
+                    "%f",
+                    "/t/50%.txt"
+                ]
+            ],
+            "exec": "app %%f %f",
+            "paths": [
+                "/t/a.txt",
+                "/t/b c#1.txt",
+                "/t/50%.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "/t/a.txt"
+                ]
+            ],
+            "exec": "app %d %n %v %m %F",
+            "paths": [
+                "/t/a.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "/t/a.txt",
+                    "/t/b c#1.txt",
+                    "/t/50%.txt"
+                ]
+            ],
+            "exec": "app %d %n %v %m %F",
+            "paths": [
+                "/t/a.txt",
+                "/t/b c#1.txt",
+                "/t/50%.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "--x=/t/a.txt"
+                ]
+            ],
+            "exec": "app --x=%f",
+            "paths": [
+                "/t/a.txt"
+            ]
+        },
+        {
+            "argv": [
+                [
+                    "app",
+                    "--x=/t/a.txt"
+                ],
+                [
+                    "app",
+                    "--x=/t/b c#1.txt"
+                ],
+                [
+                    "app",
+                    "--x=/t/50%.txt"
+                ]
+            ],
+            "exec": "app --x=%f",
+            "paths": [
+                "/t/a.txt",
+                "/t/b c#1.txt",
+                "/t/50%.txt"
+            ]
+        }
+    ],
+    "split": [
+        {
+            "exec": "app %f",
+            "words": [
+                "app",
+                "%f"
+            ]
+        },
+        {
+            "exec": "app %F",
+            "words": [
+                "app",
+                "%F"
+            ]
+        },
+        {
+            "exec": "app %u",
+            "words": [
+                "app",
+                "%u"
+            ]
+        },
+        {
+            "exec": "app %U",
+            "words": [
+                "app",
+                "%U"
+            ]
+        },
+        {
+            "exec": "app",
+            "words": [
+                "app"
+            ]
+        },
+        {
+            "exec": "\"my app\" --open %f",
+            "words": [
+                "my app",
+                "--open",
+                "%f"
+            ]
+        },
+        {
+            "exec": "app \"a \\\"b\\\"\" %f",
+            "words": [
+                "app",
+                "a b",
+                "%f"
+            ]
+        },
+        {
+            "exec": "app --name=%c %i %k %f",
+            "words": [
+                "app",
+                "--name=%c",
+                "%i",
+                "%k",
+                "%f"
+            ]
+        },
+        {
+            "exec": "app %%f %f",
+            "words": [
+                "app",
+                "%%f",
+                "%f"
+            ]
+        },
+        {
+            "exec": "app 'x y' %U",
+            "words": [
+                "app",
+                "'x",
+                "y'",
+                "%U"
+            ]
+        },
+        {
+            "exec": "app \\\\ %f",
+            "words": [
+                "app",
+                "\\",
+                "%f"
+            ]
+        },
+        {
+            "exec": "env A=1 app %F --end",
+            "words": [
+                "env",
+                "A=1",
+                "app",
+                "%F",
+                "--end"
+            ]
+        }
+    ],
+    "terminals": [
+        {
+            "exec": [
+                "-e"
+            ],
+            "folder": [
+                "--working-directory=/t/a b"
+            ],
+            "terminal": "ghostty"
+        },
+        {
+            "exec": [
+            ],
+            "folder": [
+                "--directory",
+                "/t/a b"
+            ],
+            "terminal": "kitty"
+        },
+        {
+            "exec": [
+                "-e"
+            ],
+            "folder": [
+                "--working-directory=/t/a b"
+            ],
+            "terminal": "foot"
+        },
+        {
+            "exec": [
+                "-e"
+            ],
+            "folder": [
+                "--working-directory=/t/a b"
+            ],
+            "terminal": "alacritty"
+        },
+        {
+            "exec": [
+                "start",
+                "--"
+            ],
+            "folder": [
+                "start",
+                "--cwd",
+                "/t/a b"
+            ],
+            "terminal": "wezterm"
+        },
+        {
+            "exec": [
+                "-e"
+            ],
+            "folder": [
+                "--workdir",
+                "/t/a b"
+            ],
+            "terminal": "konsole"
+        },
+        {
+            "exec": [
+                "--"
+            ],
+            "folder": [
+                "--working-directory=/t/a b"
+            ],
+            "terminal": "gnome-terminal"
+        },
+        {
+            "exec": [
+                "-e"
+            ],
+            "folder": [
+            ],
+            "terminal": "xterm"
+        },
+        {
+            "exec": [
+            ],
+            "folder": [
+                "--directory",
+                "/t/a b"
+            ],
+            "terminal": "/usr/bin/kitty"
+        },
+        {
+            "exec": [
+                "-e"
+            ],
+            "folder": [
+            ],
+            "terminal": "unknown"
+        }
+    ]
+}

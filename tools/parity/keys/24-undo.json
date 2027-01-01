@@ -1,0 +1,20 @@
+{
+  "about": "uu and Ctrl-z take back trashing, renames, moves and copies",
+  "open": "files",
+  "steps": [
+    "G",
+    "dD",
+    "r",
+    "x",
+    "<CR>",
+    "yy",
+    "gg",
+    "l",
+    "pp",
+    "h",
+    "uu",
+    "uu",
+    "<C-z>",
+    {"keys": "uu"}
+  ]
+}

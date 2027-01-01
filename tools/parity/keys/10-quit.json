@@ -1,0 +1,9 @@
+{
+  "about": "Ctrl-q closes the window with its tabs, which the state file remembers",
+  "open": "files",
+  "steps": [
+    "gn",
+    "gh",
+    "<C-q>"
+  ]
+}

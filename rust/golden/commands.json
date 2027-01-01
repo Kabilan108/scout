@@ -1,0 +1,458 @@
+[
+    {
+        "description": "Add a program to the right-click menu",
+        "name": "action",
+        "requires_args": true,
+        "usage": "<name> <label> [options] <program>"
+    },
+    {
+        "description": "Go back in history",
+        "name": "back",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Go to the last entry (or line N)",
+        "name": "bottom",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Rename marked items (or the whole folder) in $EDITOR",
+        "name": "bulk-rename",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Change directory",
+        "name": "cd",
+        "requires_args": false,
+        "usage": "<path>"
+    },
+    {
+        "description": "File chooser: accept the marked items, this folder, or the file name",
+        "name": "choose",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "File chooser: next file type filter",
+        "name": "choose-filter",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Close this tab (the window, if it is the last)",
+        "name": "close-tab",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Open the command palette",
+        "name": "command",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Copy to the clipboard",
+        "name": "copy",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Copy debug report",
+        "name": "copy-debug-report",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Copy this folder's path as text",
+        "name": "copy-dir",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Copy the file name as text",
+        "name": "copy-name",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Copy the full path as text",
+        "name": "copy-path",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Create a file, or a folder if it ends with /",
+        "name": "create",
+        "requires_args": false,
+        "usage": "[name]"
+    },
+    {
+        "description": "Create a folder",
+        "name": "create-folder",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Cut to the clipboard",
+        "name": "cut",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Delete permanently (asks first)",
+        "name": "delete",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Move the cursor down",
+        "name": "down",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Permanently delete everything in the trash (asks first)",
+        "name": "empty-trash",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Enter the folder or open the file",
+        "name": "enter",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Filter this folder as you type",
+        "name": "filter",
+        "requires_args": false,
+        "usage": "[text]"
+    },
+    {
+        "description": "Fuzzy find files below this folder",
+        "name": "find",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Go forward in history",
+        "name": "forward",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Move half a page down",
+        "name": "half-page-down",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Move half a page up",
+        "name": "half-page-up",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Open the command palette",
+        "name": "help",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Invert marks in this folder",
+        "name": "invert-marks",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Show key map",
+        "name": "keymap",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Go to the parent folder",
+        "name": "leave",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Bind keys to a command line",
+        "name": "map",
+        "requires_args": true,
+        "usage": "<keys> <command>"
+    },
+    {
+        "description": "Mark everything in this folder",
+        "name": "mark-all",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Choose and order the right-click menu's items",
+        "name": "menu",
+        "requires_args": true,
+        "usage": "<items>"
+    },
+    {
+        "description": "Create a folder",
+        "name": "mkdir",
+        "requires_args": true,
+        "usage": "<name>"
+    },
+    {
+        "description": "Open a tab here (or at a path)",
+        "name": "new-tab",
+        "requires_args": false,
+        "usage": "[path]"
+    },
+    {
+        "description": "Open another window here",
+        "name": "new-window",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Go to the next tab",
+        "name": "next-tab",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Open with the default application",
+        "name": "open",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Choose an application to open with",
+        "name": "open-with",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Move a page down",
+        "name": "page-down",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Move a page up",
+        "name": "page-up",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Paste here",
+        "name": "paste",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Paste as symbolic links",
+        "name": "paste-link",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Go to the previous tab",
+        "name": "prev-tab",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Scroll the preview down, or turn to the next PDF page",
+        "name": "preview-down",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Scroll the preview up, or turn to the previous PDF page",
+        "name": "preview-up",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Show or hide details and total size under the preview",
+        "name": "properties",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Close the window",
+        "name": "quit",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Reload the listing",
+        "name": "reload",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Rename the entry under the cursor (several marked: bulk rename)",
+        "name": "rename",
+        "requires_args": false,
+        "usage": "[name]"
+    },
+    {
+        "description": "Reopen the last closed tab",
+        "name": "reopen-tab",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Restore trashed items to where they came from",
+        "name": "restore",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Run an action from scout.conf on the selected files",
+        "name": "run-action",
+        "requires_args": true,
+        "usage": "<name>"
+    },
+    {
+        "description": "Jump to a matching name",
+        "name": "search",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Jump to a matching name, backwards",
+        "name": "search-back",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Next search match",
+        "name": "search-next",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Previous search match",
+        "name": "search-prev",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Change an option",
+        "name": "set",
+        "requires_args": true,
+        "usage": "<option> <value>"
+    },
+    {
+        "description": "Sort by name, size, modified or extension",
+        "name": "sort",
+        "requires_args": true,
+        "usage": "<key>"
+    },
+    {
+        "description": "Go to tab N",
+        "name": "tab",
+        "requires_args": true,
+        "usage": "<n>"
+    },
+    {
+        "description": "Show copy, move and delete progress",
+        "name": "tasks",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Open a terminal in this folder",
+        "name": "terminal",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Show or hide dotfiles",
+        "name": "toggle-hidden",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Mark or unmark, then move down",
+        "name": "toggle-mark",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Show or hide the preview column",
+        "name": "toggle-preview",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Go to the first entry (or line N)",
+        "name": "top",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Create an empty file",
+        "name": "touch",
+        "requires_args": true,
+        "usage": "<name>"
+    },
+    {
+        "description": "Move to the trash",
+        "name": "trash",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Undo the last trash, move, rename or copy",
+        "name": "undo",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Remove a key binding",
+        "name": "unmap",
+        "requires_args": true,
+        "usage": "<keys>"
+    },
+    {
+        "description": "Clear all marks",
+        "name": "unmark-all",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Move the cursor up",
+        "name": "up",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Visual mode: mark everything between here and the cursor as it moves",
+        "name": "visual",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Bigger text",
+        "name": "zoom-in",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Smaller text",
+        "name": "zoom-out",
+        "requires_args": false,
+        "usage": ""
+    },
+    {
+        "description": "Text back to the configured size",
+        "name": "zoom-reset",
+        "requires_args": false,
+        "usage": ""
+    }
+]

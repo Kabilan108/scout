@@ -1,0 +1,16 @@
+{
+  "about": "Enter and l open files with the default app, or enter folders",
+  "open": "files",
+  "steps": [
+    "<CR>",
+    "h",
+    "G",
+    "<CR>",
+    "k",
+    "l",
+    "gx",
+    "<Space>",
+    "<Space>",
+    "<CR>"
+  ]
+}

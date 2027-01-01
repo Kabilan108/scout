@@ -1,0 +1,77 @@
+[
+    {
+        "items": [
+            "open"
+        ],
+        "problem": ""
+    },
+    {
+        "items": [
+            "open",
+            "|",
+            "copy"
+        ],
+        "problem": ""
+    },
+    {
+        "items": [
+            "|",
+            "open"
+        ],
+        "problem": ""
+    },
+    {
+        "items": [
+            "open",
+            "|"
+        ],
+        "problem": ""
+    },
+    {
+        "items": [
+            "open",
+            "|",
+            "|",
+            "copy"
+        ],
+        "problem": ""
+    },
+    {
+        "items": [
+            "open",
+            "open"
+        ],
+        "problem": "menu lists open twice"
+    },
+    {
+        "items": [
+            "share"
+        ],
+        "problem": ""
+    },
+    {
+        "items": [
+            "share",
+            "actions"
+        ],
+        "problem": ""
+    },
+    {
+        "items": [
+            "actions",
+            "actions"
+        ],
+        "problem": "menu lists actions twice"
+    },
+    {
+        "items": [
+            "nope"
+        ],
+        "problem": "menu: no item or action named nope"
+    },
+    {
+        "items": [
+        ],
+        "problem": ""
+    }
+]

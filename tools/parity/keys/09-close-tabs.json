@@ -1,0 +1,17 @@
+{
+  "about": "q, Ctrl-w and uq, the last tab closing the window",
+  "open": "files",
+  "steps": [
+    "gn",
+    "gh",
+    "gn",
+    "gr",
+    "q",
+    "<C-w>",
+    "uq",
+    "uq",
+    "q",
+    "q",
+    "q"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "about": "without a path, the tabs of the window closed last come back",
+  "tree": [
+    {
+      "path": ".local/state/scout/state.json",
+      "text": "{\"session\": {\"active\": 2, \"tabs\": [\"@HOME@/files\", \"/nowhere\", \"@HOME@/many\"]}}"
+    }
+  ],
+  "steps": [
+    "gt",
+    "j",
+    "q"
+  ]
+}

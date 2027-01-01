@@ -1,0 +1,273 @@
+[
+    {
+        "cut": true,
+        "formats": {
+            "text/plain": "/",
+            "x-special/gnome-copied-files": "cut"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "text/plain": "/",
+            "x-special/gnome-copied-files": "cut\nhttps://x.example/a"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/uri-list": "file:///t/a\r\n",
+            "x-special/gnome-copied-files": "cut"
+        },
+        "paths": [
+            "/t/a"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/",
+            "text/uri-list": "https://x.example/a\r\n",
+            "x-special/gnome-copied-files": "cut"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/",
+            "text/uri-list": "https://x.example/a\r\n"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/plain": "/"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/uri-list": "file:///t/b\r\n",
+            "x-special/gnome-copied-files": "copy\nfile:///t/a"
+        },
+        "paths": [
+            "/t/a"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/uri-list": "/\r\n"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": true,
+        "formats": {
+            "application/x-kde-cutselection": "1",
+            "text/uri-list": "/\r\n"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/uri-list": "/\r\n/\r\n"
+        },
+        "paths": [
+            "/",
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/uri-list": "/\r\nhttps://x.example/a\r\n"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "hello",
+            "text/uri-list": "/\r\n"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "file:/"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "FILE:///"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "File:///"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "file:///"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "file:///?x"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "file:///#x"
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "file:///usr/../"
+        },
+        "paths": [
+            "/usr/../"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "\t/\r\n/ "
+        },
+        "paths": [
+            "/",
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": " \n/"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "/\nfile:/"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": " / "
+        },
+        "paths": [
+            "/"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "//"
+        },
+        "paths": [
+            "//"
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "~"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "."
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": ""
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "\n\n"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "'/'"
+        },
+        "paths": [
+        ]
+    },
+    {
+        "cut": false,
+        "formats": {
+            "text/plain": "https://x.example/"
+        },
+        "paths": [
+        ]
+    }
+]

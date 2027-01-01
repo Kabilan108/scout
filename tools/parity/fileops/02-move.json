@@ -1,0 +1,15 @@
+{
+  "about": "moves on one file system",
+  "tree": [
+    {"path": "files/a/one.txt", "text": "one"},
+    {"path": "files/a/pair", "same_as": "files/a/one.txt"},
+    {"path": "files/b/one.txt", "text": "in the way"},
+    {"path": "files/link", "link": "a"}
+  ],
+  "operations": [
+    {"op": "move", "sources": ["files/a/one.txt"], "into": "files/b"},
+    {"op": "move", "sources": ["files/b/one.txt"], "into": "files/b"},
+    {"op": "move", "sources": ["files/link"], "into": "files/b"},
+    {"op": "move", "sources": ["files/a", "files/gone"], "into": "files/b"}
+  ]
+}

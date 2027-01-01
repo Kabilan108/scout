@@ -20,6 +20,9 @@ target (`org.freedesktop.FileManager1`).
 - `src/overlays.cpp`: the `card` helpers every popup is drawn with.
 - `nix/hm-module.nix`: `programs.scout` for home-manager.
 - `tools/harness/`: headless verification against the real binary.
+- `tools/bench/`: speed and memory of several scout binaries, compared. Read its README first.
+- `rust/`: the version on Rune, not in use yet. Start with `rust/README.md`. A change in
+  behavior here needs the same change there, or a line in `rust/differences.md`.
 
 ## Checks
 
@@ -61,7 +64,9 @@ Tests point the XDG dirs at temporary folders, and the launcher hook in
 `initTestCase` replaces real program launches. A test that navigates (`h`, `l`,
 `cd`, find) or creates and deletes files works on fixed paths under its own
 temp root. Random walks run in a child confined with Landlock, as
-`visualModeSurvivesRandomUse` does. An unconfined stress test once climbed to
+`visualModeSurvivesRandomUse` does. Where Landlock refuses renames between
+folders, as in a Nix build on Linux 7.3, `random.rs` uses read-only mounts
+instead. An unconfined stress test once climbed to
 `/tmp` and deleted the user's files.
 
 ## Known traps

@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.7.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+scout-core = { path = "crates/scout-core" }
+scout-preview = { path = "crates/scout-preview" }
+scout-service = { path = "crates/scout-service" }
+# Named, since the defaults bring media playback, spelling, developer tools and a shader compiler.
+rune = { git = "https://github.com/anomalyco/rune", rev = "a232e2ef24468e6a461d72d5573a71fd8ee7ad63", default-features = false, features = [
+    "a11y-tree", "aat", "accessibility", "animated", "app-drag", "autohint", "avif", "bmp", "cpu-boot", "dbus",
+    "desktop-shell", "embedded-fonts", "gif", "headless", "heif", "icc", "ico", "icons", "jpeg", "jxl",
+    "layer-effects", "partial-damage", "png", "retained-paint", "svg", "svg-raster", "svg-text", "text-edit",
+    "text-full", "text-selection", "tt-hinting", "virtual-list", "webp", "x11",
+] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a232e2ef24468e6a461d72d5573a71fd8ee7ad63", default-features = false, features = ["syntax"] }
+serde_json = "1"
+tempfile = "3"
+zbus = "5"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+# Nearly four fifths of a test program was debug data. Backtraces still name files and lines.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = "line-tables-only"
+# A quarter off the program. LTO adds little to that, and would run for every test program too.
+codegen-units = 1
+[profile.release.package."*"]
+debug = false

@@ -1,0 +1,16 @@
+{
+  "about": "deleting never follows symlinks, and stops at folders it may not change",
+  "tree": [
+    {"path": "files/keep/precious.txt", "text": "keep"},
+    {"path": "files/bin/link", "link": "../keep"},
+    {"path": "files/bin/deep/er/x", "text": "x"},
+    {"path": "files/direct", "link": "keep"},
+    {"path": "files/shut/", "mode": "0500"},
+    {"path": "files/shut/stays.txt", "text": "stays"},
+    {"path": "files/pipe", "pipe": true}
+  ],
+  "operations": [
+    {"op": "delete", "sources": ["files/bin", "files/direct"]},
+    {"op": "delete", "sources": ["files/shut", "files/gone", "files/pipe"]}
+  ]
+}

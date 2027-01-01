@@ -1,0 +1,14 @@
+{
+  "about": "Ctrl-= Ctrl-- Ctrl-0, within 6 to 32, and the size the state file remembers",
+  "open": "files",
+  "config": "set font-size 30\n",
+  "steps": [
+    "<C-=>",
+    "<C-+>",
+    {"keys": "<C-=>", "same": true},
+    "<C-->",
+    "<C-0>",
+    {"keys": "<C-0>", "same": true},
+    "<C-->"
+  ]
+}

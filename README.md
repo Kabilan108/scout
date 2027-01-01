@@ -226,7 +226,8 @@ unmap q
 `set` takes `hidden`, `dirs-first`, `reverse`, `preview` and `line-numbers`
 (line numbers in text previews, on by default) (`true`, `false` or `toggle`), `sort` (`name`, `size`, `modified`, `extension`, optionally
 followed by `reverse`), `theme` (`auto`, `dark`, `light`, `layered`), `font`,
-`font-size` (6 to 32) and `editor`.
+`font-size` (6 to 32) and `editor`. The Rust version has `diagnostics` too, see
+[its README](rust/README.md#diagnostics).
 
 Problems show up in the status bar at startup and in the log. To check a
 config without starting scout:

@@ -1,0 +1,20 @@
+{
+  "about": "Ctrl-f: fuzzy find below the folder",
+  "open": "files",
+  "steps": [
+    "<C-f>",
+    "deep",
+    "<CR>",
+    "<C-f>",
+    "zzzz",
+    "<Esc>",
+    "h",
+    "h",
+    "<C-f>",
+    "e",
+    "<Down>",
+    "<Down>",
+    "<Up>",
+    "<CR>"
+  ]
+}

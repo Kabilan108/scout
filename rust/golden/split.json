@@ -1,0 +1,149 @@
+[
+    {
+        "line": "",
+        "quoted": "''",
+        "words": [
+        ]
+    },
+    {
+        "line": "  ",
+        "quoted": "'  '",
+        "words": [
+        ]
+    },
+    {
+        "line": "cd ~/work",
+        "quoted": "'cd ~/work'",
+        "words": [
+            "cd",
+            "~/work"
+        ]
+    },
+    {
+        "line": "map gw 'cd ~/my work'",
+        "quoted": "'map gw '\\''cd ~/my work'\\'''",
+        "words": [
+            "map",
+            "gw",
+            "cd ~/my work"
+        ]
+    },
+    {
+        "line": "a \"b c\" d",
+        "quoted": "'a \"b c\" d'",
+        "words": [
+            "a",
+            "b c",
+            "d"
+        ]
+    },
+    {
+        "line": "a\\ b c",
+        "quoted": "'a\\ b c'",
+        "words": [
+            "a b",
+            "c"
+        ]
+    },
+    {
+        "line": "'it''s'",
+        "quoted": "''\\''it'\\'''\\''s'\\'''",
+        "words": [
+            "its"
+        ]
+    },
+    {
+        "line": "\"a\\\"b\"",
+        "quoted": "'\"a\\\"b\"'",
+        "words": [
+            "a\"b"
+        ]
+    },
+    {
+        "line": "\"a\\nb\"",
+        "quoted": "'\"a\\nb\"'",
+        "words": [
+            "anb"
+        ]
+    },
+    {
+        "line": "'a\\b'",
+        "quoted": "''\\''a\\b'\\'''",
+        "words": [
+            "a\\b"
+        ]
+    },
+    {
+        "line": "unterminated 'quote here",
+        "quoted": "'unterminated '\\''quote here'",
+        "words": [
+            "unterminated",
+            "quote here"
+        ]
+    },
+    {
+        "line": "trailing\\",
+        "quoted": "'trailing\\'",
+        "words": [
+            "trailing\\"
+        ]
+    },
+    {
+        "line": "# comment",
+        "quoted": "'# comment'",
+        "words": [
+            "#",
+            "comment"
+        ]
+    },
+    {
+        "line": "set font JetBrains Mono",
+        "quoted": "'set font JetBrains Mono'",
+        "words": [
+            "set",
+            "font",
+            "JetBrains",
+            "Mono"
+        ]
+    },
+    {
+        "line": "a # b",
+        "quoted": "'a # b'",
+        "words": [
+            "a",
+            "#",
+            "b"
+        ]
+    },
+    {
+        "line": "a\tb",
+        "quoted": "'a\tb'",
+        "words": [
+            "a",
+            "b"
+        ]
+    },
+    {
+        "line": "''",
+        "quoted": "''\\'''\\'''",
+        "words": [
+            ""
+        ]
+    },
+    {
+        "line": "\"\" x",
+        "quoted": "'\"\" x'",
+        "words": [
+            "",
+            "x"
+        ]
+    },
+    {
+        "line": "é 'ü ñ'",
+        "quoted": "'é '\\''ü ñ'\\'''",
+        "words": [
+            "é",
+            "ü ñ"
+        ]
+    }
+]

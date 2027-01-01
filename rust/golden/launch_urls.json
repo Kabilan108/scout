@@ -1,0 +1,737 @@
+[
+    {
+        "encoded": "file:///",
+        "path": "/",
+        "shown": "file:///"
+    },
+    {
+        "encoded": "file:///t/plain",
+        "path": "/t/plain",
+        "shown": "file:///t/plain"
+    },
+    {
+        "encoded": "file:///t/a%20b/c%20d",
+        "path": "/t/a b/c d",
+        "shown": "file:///t/a b/c d"
+    },
+    {
+        "encoded": "file:///t/%2520",
+        "path": "/t/%20",
+        "shown": "file:///t/%2520"
+    },
+    {
+        "encoded": "file:///t/100%25",
+        "path": "/t/100%",
+        "shown": "file:///t/100%25"
+    },
+    {
+        "encoded": "file:///t/%25zz%2541",
+        "path": "/t/%zz%41",
+        "shown": "file:///t/%25zz%2541"
+    },
+    {
+        "encoded": "file:///t/a%3Fb%23c",
+        "path": "/t/a?b#c",
+        "shown": "file:///t/a%3Fb%23c"
+    },
+    {
+        "encoded": "file:///t/caf%C3%A9%20%E4%B8%AD%20%F0%9F%98%80",
+        "path": "/t/café 中 😀",
+        "shown": "file:///t/café 中 😀"
+    },
+    {
+        "encoded": "file:///t/nbsp%C2%A0x",
+        "path": "/t/nbsp x",
+        "shown": "file:///t/nbsp x"
+    },
+    {
+        "encoded": "file:///t/zero%E2%80%8Bwidth",
+        "path": "/t/zero​width",
+        "shown": "file:///t/zero​width"
+    },
+    {
+        "encoded": "file:///t/line%E2%80%A8sep",
+        "path": "/t/line sep",
+        "shown": "file:///t/line sep"
+    },
+    {
+        "encoded": "file:///t/c1%C2%85x",
+        "path": "/t/c1x",
+        "shown": "file:///t/c1x"
+    },
+    {
+        "encoded": "file:///t/bidi%E2%80%AEx",
+        "path": "/t/bidi‮x",
+        "shown": "file:///t/bidi‮x"
+    },
+    {
+        "encoded": "file:///t/bom%EF%BB%BFx",
+        "path": "/t/bom﻿x",
+        "shown": "file:///t/bom﻿x"
+    },
+    {
+        "encoded": "file:///t/private%EE%80%80x",
+        "path": "/t/privatex",
+        "shown": "file:///t/privatex"
+    },
+    {
+        "encoded": "file:///t/combining%20e%CC%81",
+        "path": "/t/combining é",
+        "shown": "file:///t/combining é"
+    },
+    {
+        "encoded": "file:///t/soft%C2%ADhyphen",
+        "path": "/t/soft­hyphen",
+        "shown": "file:///t/soft­hyphen"
+    },
+    {
+        "encoded": "file:///t/replacement%EF%BF%BDx",
+        "path": "/t/replacement�x",
+        "shown": "file:///t/replacement�x"
+    },
+    {
+        "encoded": "file:///t/nonchar%EF%BF%BEx",
+        "path": "/t/nonchar￾x",
+        "shown": "file:///t/nonchar￾x"
+    },
+    {
+        "encoded": "file:///t/ideographic%E3%80%80space",
+        "path": "/t/ideographic　space",
+        "shown": "file:///t/ideographic　space"
+    },
+    {
+        "encoded": "file:///t/x%01y",
+        "path": "/t/x\u0001y",
+        "shown": "file:///t/x%01y"
+    },
+    {
+        "encoded": "file:///t/x%02y",
+        "path": "/t/x\u0002y",
+        "shown": "file:///t/x%02y"
+    },
+    {
+        "encoded": "file:///t/x%03y",
+        "path": "/t/x\u0003y",
+        "shown": "file:///t/x%03y"
+    },
+    {
+        "encoded": "file:///t/x%04y",
+        "path": "/t/x\u0004y",
+        "shown": "file:///t/x%04y"
+    },
+    {
+        "encoded": "file:///t/x%05y",
+        "path": "/t/x\u0005y",
+        "shown": "file:///t/x%05y"
+    },
+    {
+        "encoded": "file:///t/x%06y",
+        "path": "/t/x\u0006y",
+        "shown": "file:///t/x%06y"
+    },
+    {
+        "encoded": "file:///t/x%07y",
+        "path": "/t/x\u0007y",
+        "shown": "file:///t/x%07y"
+    },
+    {
+        "encoded": "file:///t/x%08y",
+        "path": "/t/x\by",
+        "shown": "file:///t/x%08y"
+    },
+    {
+        "encoded": "file:///t/x%09y",
+        "path": "/t/x\ty",
+        "shown": "file:///t/x%09y"
+    },
+    {
+        "encoded": "file:///t/x%0Ay",
+        "path": "/t/x\ny",
+        "shown": "file:///t/x%0Ay"
+    },
+    {
+        "encoded": "file:///t/x%0By",
+        "path": "/t/x\u000by",
+        "shown": "file:///t/x%0By"
+    },
+    {
+        "encoded": "file:///t/x%0Cy",
+        "path": "/t/x\fy",
+        "shown": "file:///t/x%0Cy"
+    },
+    {
+        "encoded": "file:///t/x%0Dy",
+        "path": "/t/x\ry",
+        "shown": "file:///t/x%0Dy"
+    },
+    {
+        "encoded": "file:///t/x%0Ey",
+        "path": "/t/x\u000ey",
+        "shown": "file:///t/x%0Ey"
+    },
+    {
+        "encoded": "file:///t/x%0Fy",
+        "path": "/t/x\u000fy",
+        "shown": "file:///t/x%0Fy"
+    },
+    {
+        "encoded": "file:///t/x%10y",
+        "path": "/t/x\u0010y",
+        "shown": "file:///t/x%10y"
+    },
+    {
+        "encoded": "file:///t/x%11y",
+        "path": "/t/x\u0011y",
+        "shown": "file:///t/x%11y"
+    },
+    {
+        "encoded": "file:///t/x%12y",
+        "path": "/t/x\u0012y",
+        "shown": "file:///t/x%12y"
+    },
+    {
+        "encoded": "file:///t/x%13y",
+        "path": "/t/x\u0013y",
+        "shown": "file:///t/x%13y"
+    },
+    {
+        "encoded": "file:///t/x%14y",
+        "path": "/t/x\u0014y",
+        "shown": "file:///t/x%14y"
+    },
+    {
+        "encoded": "file:///t/x%15y",
+        "path": "/t/x\u0015y",
+        "shown": "file:///t/x%15y"
+    },
+    {
+        "encoded": "file:///t/x%16y",
+        "path": "/t/x\u0016y",
+        "shown": "file:///t/x%16y"
+    },
+    {
+        "encoded": "file:///t/x%17y",
+        "path": "/t/x\u0017y",
+        "shown": "file:///t/x%17y"
+    },
+    {
+        "encoded": "file:///t/x%18y",
+        "path": "/t/x\u0018y",
+        "shown": "file:///t/x%18y"
+    },
+    {
+        "encoded": "file:///t/x%19y",
+        "path": "/t/x\u0019y",
+        "shown": "file:///t/x%19y"
+    },
+    {
+        "encoded": "file:///t/x%1Ay",
+        "path": "/t/x\u001ay",
+        "shown": "file:///t/x%1Ay"
+    },
+    {
+        "encoded": "file:///t/x%1By",
+        "path": "/t/x\u001by",
+        "shown": "file:///t/x%1By"
+    },
+    {
+        "encoded": "file:///t/x%1Cy",
+        "path": "/t/x\u001cy",
+        "shown": "file:///t/x%1Cy"
+    },
+    {
+        "encoded": "file:///t/x%1Dy",
+        "path": "/t/x\u001dy",
+        "shown": "file:///t/x%1Dy"
+    },
+    {
+        "encoded": "file:///t/x%1Ey",
+        "path": "/t/x\u001ey",
+        "shown": "file:///t/x%1Ey"
+    },
+    {
+        "encoded": "file:///t/x%1Fy",
+        "path": "/t/x\u001fy",
+        "shown": "file:///t/x%1Fy"
+    },
+    {
+        "encoded": "file:///t/x%20y",
+        "path": "/t/x y",
+        "shown": "file:///t/x y"
+    },
+    {
+        "encoded": "file:///t/x!y",
+        "path": "/t/x!y",
+        "shown": "file:///t/x!y"
+    },
+    {
+        "encoded": "file:///t/x%22y",
+        "path": "/t/x\"y",
+        "shown": "file:///t/x%22y"
+    },
+    {
+        "encoded": "file:///t/x%23y",
+        "path": "/t/x#y",
+        "shown": "file:///t/x%23y"
+    },
+    {
+        "encoded": "file:///t/x$y",
+        "path": "/t/x$y",
+        "shown": "file:///t/x$y"
+    },
+    {
+        "encoded": "file:///t/x%25y",
+        "path": "/t/x%y",
+        "shown": "file:///t/x%25y"
+    },
+    {
+        "encoded": "file:///t/x&y",
+        "path": "/t/x&y",
+        "shown": "file:///t/x&y"
+    },
+    {
+        "encoded": "file:///t/x'y",
+        "path": "/t/x'y",
+        "shown": "file:///t/x'y"
+    },
+    {
+        "encoded": "file:///t/x(y",
+        "path": "/t/x(y",
+        "shown": "file:///t/x(y"
+    },
+    {
+        "encoded": "file:///t/x)y",
+        "path": "/t/x)y",
+        "shown": "file:///t/x)y"
+    },
+    {
+        "encoded": "file:///t/x*y",
+        "path": "/t/x*y",
+        "shown": "file:///t/x*y"
+    },
+    {
+        "encoded": "file:///t/x+y",
+        "path": "/t/x+y",
+        "shown": "file:///t/x+y"
+    },
+    {
+        "encoded": "file:///t/x,y",
+        "path": "/t/x,y",
+        "shown": "file:///t/x,y"
+    },
+    {
+        "encoded": "file:///t/x-y",
+        "path": "/t/x-y",
+        "shown": "file:///t/x-y"
+    },
+    {
+        "encoded": "file:///t/x.y",
+        "path": "/t/x.y",
+        "shown": "file:///t/x.y"
+    },
+    {
+        "encoded": "file:///t/x/y",
+        "path": "/t/x/y",
+        "shown": "file:///t/x/y"
+    },
+    {
+        "encoded": "file:///t/x0y",
+        "path": "/t/x0y",
+        "shown": "file:///t/x0y"
+    },
+    {
+        "encoded": "file:///t/x1y",
+        "path": "/t/x1y",
+        "shown": "file:///t/x1y"
+    },
+    {
+        "encoded": "file:///t/x2y",
+        "path": "/t/x2y",
+        "shown": "file:///t/x2y"
+    },
+    {
+        "encoded": "file:///t/x3y",
+        "path": "/t/x3y",
+        "shown": "file:///t/x3y"
+    },
+    {
+        "encoded": "file:///t/x4y",
+        "path": "/t/x4y",
+        "shown": "file:///t/x4y"
+    },
+    {
+        "encoded": "file:///t/x5y",
+        "path": "/t/x5y",
+        "shown": "file:///t/x5y"
+    },
+    {
+        "encoded": "file:///t/x6y",
+        "path": "/t/x6y",
+        "shown": "file:///t/x6y"
+    },
+    {
+        "encoded": "file:///t/x7y",
+        "path": "/t/x7y",
+        "shown": "file:///t/x7y"
+    },
+    {
+        "encoded": "file:///t/x8y",
+        "path": "/t/x8y",
+        "shown": "file:///t/x8y"
+    },
+    {
+        "encoded": "file:///t/x9y",
+        "path": "/t/x9y",
+        "shown": "file:///t/x9y"
+    },
+    {
+        "encoded": "file:///t/x:y",
+        "path": "/t/x:y",
+        "shown": "file:///t/x:y"
+    },
+    {
+        "encoded": "file:///t/x;y",
+        "path": "/t/x;y",
+        "shown": "file:///t/x;y"
+    },
+    {
+        "encoded": "file:///t/x%3Cy",
+        "path": "/t/x<y",
+        "shown": "file:///t/x%3Cy"
+    },
+    {
+        "encoded": "file:///t/x=y",
+        "path": "/t/x=y",
+        "shown": "file:///t/x=y"
+    },
+    {
+        "encoded": "file:///t/x%3Ey",
+        "path": "/t/x>y",
+        "shown": "file:///t/x%3Ey"
+    },
+    {
+        "encoded": "file:///t/x%3Fy",
+        "path": "/t/x?y",
+        "shown": "file:///t/x%3Fy"
+    },
+    {
+        "encoded": "file:///t/x@y",
+        "path": "/t/x@y",
+        "shown": "file:///t/x@y"
+    },
+    {
+        "encoded": "file:///t/xAy",
+        "path": "/t/xAy",
+        "shown": "file:///t/xAy"
+    },
+    {
+        "encoded": "file:///t/xBy",
+        "path": "/t/xBy",
+        "shown": "file:///t/xBy"
+    },
+    {
+        "encoded": "file:///t/xCy",
+        "path": "/t/xCy",
+        "shown": "file:///t/xCy"
+    },
+    {
+        "encoded": "file:///t/xDy",
+        "path": "/t/xDy",
+        "shown": "file:///t/xDy"
+    },
+    {
+        "encoded": "file:///t/xEy",
+        "path": "/t/xEy",
+        "shown": "file:///t/xEy"
+    },
+    {
+        "encoded": "file:///t/xFy",
+        "path": "/t/xFy",
+        "shown": "file:///t/xFy"
+    },
+    {
+        "encoded": "file:///t/xGy",
+        "path": "/t/xGy",
+        "shown": "file:///t/xGy"
+    },
+    {
+        "encoded": "file:///t/xHy",
+        "path": "/t/xHy",
+        "shown": "file:///t/xHy"
+    },
+    {
+        "encoded": "file:///t/xIy",
+        "path": "/t/xIy",
+        "shown": "file:///t/xIy"
+    },
+    {
+        "encoded": "file:///t/xJy",
+        "path": "/t/xJy",
+        "shown": "file:///t/xJy"
+    },
+    {
+        "encoded": "file:///t/xKy",
+        "path": "/t/xKy",
+        "shown": "file:///t/xKy"
+    },
+    {
+        "encoded": "file:///t/xLy",
+        "path": "/t/xLy",
+        "shown": "file:///t/xLy"
+    },
+    {
+        "encoded": "file:///t/xMy",
+        "path": "/t/xMy",
+        "shown": "file:///t/xMy"
+    },
+    {
+        "encoded": "file:///t/xNy",
+        "path": "/t/xNy",
+        "shown": "file:///t/xNy"
+    },
+    {
+        "encoded": "file:///t/xOy",
+        "path": "/t/xOy",
+        "shown": "file:///t/xOy"
+    },
+    {
+        "encoded": "file:///t/xPy",
+        "path": "/t/xPy",
+        "shown": "file:///t/xPy"
+    },
+    {
+        "encoded": "file:///t/xQy",
+        "path": "/t/xQy",
+        "shown": "file:///t/xQy"
+    },
+    {
+        "encoded": "file:///t/xRy",
+        "path": "/t/xRy",
+        "shown": "file:///t/xRy"
+    },
+    {
+        "encoded": "file:///t/xSy",
+        "path": "/t/xSy",
+        "shown": "file:///t/xSy"
+    },
+    {
+        "encoded": "file:///t/xTy",
+        "path": "/t/xTy",
+        "shown": "file:///t/xTy"
+    },
+    {
+        "encoded": "file:///t/xUy",
+        "path": "/t/xUy",
+        "shown": "file:///t/xUy"
+    },
+    {
+        "encoded": "file:///t/xVy",
+        "path": "/t/xVy",
+        "shown": "file:///t/xVy"
+    },
+    {
+        "encoded": "file:///t/xWy",
+        "path": "/t/xWy",
+        "shown": "file:///t/xWy"
+    },
+    {
+        "encoded": "file:///t/xXy",
+        "path": "/t/xXy",
+        "shown": "file:///t/xXy"
+    },
+    {
+        "encoded": "file:///t/xYy",
+        "path": "/t/xYy",
+        "shown": "file:///t/xYy"
+    },
+    {
+        "encoded": "file:///t/xZy",
+        "path": "/t/xZy",
+        "shown": "file:///t/xZy"
+    },
+    {
+        "encoded": "file:///t/x%5By",
+        "path": "/t/x[y",
+        "shown": "file:///t/x%5By"
+    },
+    {
+        "encoded": "file:///t/x%5Cy",
+        "path": "/t/x\\y",
+        "shown": "file:///t/x%5Cy"
+    },
+    {
+        "encoded": "file:///t/x%5Dy",
+        "path": "/t/x]y",
+        "shown": "file:///t/x%5Dy"
+    },
+    {
+        "encoded": "file:///t/x%5Ey",
+        "path": "/t/x^y",
+        "shown": "file:///t/x%5Ey"
+    },
+    {
+        "encoded": "file:///t/x_y",
+        "path": "/t/x_y",
+        "shown": "file:///t/x_y"
+    },
+    {
+        "encoded": "file:///t/x%60y",
+        "path": "/t/x`y",
+        "shown": "file:///t/x%60y"
+    },
+    {
+        "encoded": "file:///t/xay",
+        "path": "/t/xay",
+        "shown": "file:///t/xay"
+    },
+    {
+        "encoded": "file:///t/xby",
+        "path": "/t/xby",
+        "shown": "file:///t/xby"
+    },
+    {
+        "encoded": "file:///t/xcy",
+        "path": "/t/xcy",
+        "shown": "file:///t/xcy"
+    },
+    {
+        "encoded": "file:///t/xdy",
+        "path": "/t/xdy",
+        "shown": "file:///t/xdy"
+    },
+    {
+        "encoded": "file:///t/xey",
+        "path": "/t/xey",
+        "shown": "file:///t/xey"
+    },
+    {
+        "encoded": "file:///t/xfy",
+        "path": "/t/xfy",
+        "shown": "file:///t/xfy"
+    },
+    {
+        "encoded": "file:///t/xgy",
+        "path": "/t/xgy",
+        "shown": "file:///t/xgy"
+    },
+    {
+        "encoded": "file:///t/xhy",
+        "path": "/t/xhy",
+        "shown": "file:///t/xhy"
+    },
+    {
+        "encoded": "file:///t/xiy",
+        "path": "/t/xiy",
+        "shown": "file:///t/xiy"
+    },
+    {
+        "encoded": "file:///t/xjy",
+        "path": "/t/xjy",
+        "shown": "file:///t/xjy"
+    },
+    {
+        "encoded": "file:///t/xky",
+        "path": "/t/xky",
+        "shown": "file:///t/xky"
+    },
+    {
+        "encoded": "file:///t/xly",
+        "path": "/t/xly",
+        "shown": "file:///t/xly"
+    },
+    {
+        "encoded": "file:///t/xmy",
+        "path": "/t/xmy",
+        "shown": "file:///t/xmy"
+    },
+    {
+        "encoded": "file:///t/xny",
+        "path": "/t/xny",
+        "shown": "file:///t/xny"
+    },
+    {
+        "encoded": "file:///t/xoy",
+        "path": "/t/xoy",
+        "shown": "file:///t/xoy"
+    },
+    {
+        "encoded": "file:///t/xpy",
+        "path": "/t/xpy",
+        "shown": "file:///t/xpy"
+    },
+    {
+        "encoded": "file:///t/xqy",
+        "path": "/t/xqy",
+        "shown": "file:///t/xqy"
+    },
+    {
+        "encoded": "file:///t/xry",
+        "path": "/t/xry",
+        "shown": "file:///t/xry"
+    },
+    {
+        "encoded": "file:///t/xsy",
+        "path": "/t/xsy",
+        "shown": "file:///t/xsy"
+    },
+    {
+        "encoded": "file:///t/xty",
+        "path": "/t/xty",
+        "shown": "file:///t/xty"
+    },
+    {
+        "encoded": "file:///t/xuy",
+        "path": "/t/xuy",
+        "shown": "file:///t/xuy"
+    },
+    {
+        "encoded": "file:///t/xvy",
+        "path": "/t/xvy",
+        "shown": "file:///t/xvy"
+    },
+    {
+        "encoded": "file:///t/xwy",
+        "path": "/t/xwy",
+        "shown": "file:///t/xwy"
+    },
+    {
+        "encoded": "file:///t/xxy",
+        "path": "/t/xxy",
+        "shown": "file:///t/xxy"
+    },
+    {
+        "encoded": "file:///t/xyy",
+        "path": "/t/xyy",
+        "shown": "file:///t/xyy"
+    },
+    {
+        "encoded": "file:///t/xzy",
+        "path": "/t/xzy",
+        "shown": "file:///t/xzy"
+    },
+    {
+        "encoded": "file:///t/x%7By",
+        "path": "/t/x{y",
+        "shown": "file:///t/x%7By"
+    },
+    {
+        "encoded": "file:///t/x%7Cy",
+        "path": "/t/x|y",
+        "shown": "file:///t/x%7Cy"
+    },
+    {
+        "encoded": "file:///t/x%7Dy",
+        "path": "/t/x}y",
+        "shown": "file:///t/x%7Dy"
+    },
+    {
+        "encoded": "file:///t/x~y",
+        "path": "/t/x~y",
+        "shown": "file:///t/x~y"
+    },
+    {
+        "encoded": "file:///t/x%7Fy",
+        "path": "/t/xy",
+        "shown": "file:///t/x%7Fy"
+    }
+]

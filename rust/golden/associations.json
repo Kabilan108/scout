@@ -1,0 +1,1457 @@
+{
+    "all": [
+        {
+            "exec": "editor %f",
+            "file": "data1/applications/editor.desktop",
+            "icon": "",
+            "id": "editor.desktop",
+            "mimes": [
+                "text/plain",
+                "x/twice"
+            ],
+            "name": "editor",
+            "terminal": false
+        },
+        {
+            "exec": "Ide %f",
+            "file": "data2/applications/ide.desktop",
+            "icon": "",
+            "id": "ide.desktop",
+            "mimes": [
+                "text/x-chdr"
+            ],
+            "name": "Ide",
+            "terminal": false
+        },
+        {
+            "exec": "Loud %f",
+            "file": "data1/applications/LOUD.DESKTOP",
+            "icon": "",
+            "id": "LOUD.DESKTOP",
+            "mimes": [
+                "x/loud"
+            ],
+            "name": "Loud",
+            "terminal": false
+        },
+        {
+            "exec": "nested %f",
+            "file": "data1/applications/sub/dir/nested.desktop",
+            "icon": "",
+            "id": "sub-dir-nested.desktop",
+            "mimes": [
+                "x/nested"
+            ],
+            "name": "nested",
+            "terminal": false
+        },
+        {
+            "exec": "Niri viewer %f",
+            "file": "data1/applications/niri-viewer.desktop",
+            "icon": "",
+            "id": "niri-viewer.desktop",
+            "mimes": [
+                "x/niri"
+            ],
+            "name": "Niri viewer",
+            "terminal": false
+        },
+        {
+            "exec": "notype",
+            "file": "data1/applications/notype.desktop",
+            "icon": "",
+            "id": "notype.desktop",
+            "mimes": [
+                "x/notype"
+            ],
+            "name": "notype",
+            "terminal": false
+        },
+        {
+            "exec": "sys %f",
+            "file": "data2/applications/sys.desktop",
+            "icon": "",
+            "id": "sys.desktop",
+            "mimes": [
+                "text/plain",
+                "image/png",
+                "x/both",
+                "x/readd",
+                "application/octet-stream",
+                "text/x-csrc",
+                "text/x-markdown"
+            ],
+            "name": "sys",
+            "terminal": false
+        },
+        {
+            "exec": "term %f",
+            "file": "data1/applications/term.desktop",
+            "icon": "term-icon",
+            "id": "term.desktop",
+            "mimes": [
+                "x/term"
+            ],
+            "name": "term",
+            "terminal": true
+        },
+        {
+            "exec": "tryexec %f",
+            "file": "data1/applications/tryexec.desktop",
+            "icon": "",
+            "id": "tryexec.desktop",
+            "mimes": [
+                "x/tryexec"
+            ],
+            "name": "tryexec",
+            "terminal": false
+        },
+        {
+            "exec": "viewer %f",
+            "file": "data1/applications/viewer.desktop",
+            "icon": "",
+            "id": "viewer.desktop",
+            "mimes": [
+                "image/png",
+                "x/parent"
+            ],
+            "name": "viewer",
+            "terminal": false
+        },
+        {
+            "exec": "words \"a b\" %F",
+            "file": "data1/applications/words.desktop",
+            "icon": "",
+            "id": "words.desktop",
+            "mimes": [
+                "x/words",
+                "x/words2"
+            ],
+            "name": "É words",
+            "terminal": false
+        }
+    ],
+    "cases": [
+        {
+            "desktops": "",
+            "queries": [
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                        "ide.desktop",
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-chdr"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-csrc"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/markdown"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-markdown"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/png"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/svg+xml"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "application/json"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "inode/directory"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/spaces"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/hidden"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop",
+                        "ide.desktop"
+                    ],
+                    "mimes": [
+                        "x/readd"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/twice"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/twice2"
+                    ]
+                },
+                {
+                    "ids": [
+                        "ide.desktop"
+                    ],
+                    "mimes": [
+                        "x/both"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/desktop-removed"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/low"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/data"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/legacy"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/link"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/noexec"
+                    ]
+                },
+                {
+                    "ids": [
+                        "notype.desktop"
+                    ],
+                    "mimes": [
+                        "x/notype"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sub-dir-nested.desktop"
+                    ],
+                    "mimes": [
+                        "x/nested"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/secret"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/inside"
+                    ]
+                },
+                {
+                    "ids": [
+                        "LOUD.DESKTOP"
+                    ],
+                    "mimes": [
+                        "x/loud"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/readme"
+                    ]
+                },
+                {
+                    "ids": [
+                        "tryexec.desktop"
+                    ],
+                    "mimes": [
+                        "x/tryexec"
+                    ]
+                },
+                {
+                    "ids": [
+                        "term.desktop"
+                    ],
+                    "mimes": [
+                        "x/term"
+                    ]
+                },
+                {
+                    "ids": [
+                        "words.desktop"
+                    ],
+                    "mimes": [
+                        "x/words"
+                    ]
+                },
+                {
+                    "ids": [
+                        "words.desktop"
+                    ],
+                    "mimes": [
+                        "x/words2"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/other"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/parent"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "image/png"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/png",
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "text/x-chdr"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-chdr",
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "x/none"
+                    ]
+                }
+            ]
+        },
+        {
+            "desktops": "niri",
+            "queries": [
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                        "ide.desktop",
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-chdr"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-csrc"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/markdown"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-markdown"
+                    ]
+                },
+                {
+                    "ids": [
+                        "niri-viewer.desktop",
+                        "viewer.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/png"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/svg+xml"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "application/json"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "inode/directory"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/spaces"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/hidden"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop",
+                        "ide.desktop"
+                    ],
+                    "mimes": [
+                        "x/readd"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/twice"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/twice2"
+                    ]
+                },
+                {
+                    "ids": [
+                        "ide.desktop"
+                    ],
+                    "mimes": [
+                        "x/both"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/desktop-removed"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/low"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/data"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/legacy"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/link"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/noexec"
+                    ]
+                },
+                {
+                    "ids": [
+                        "notype.desktop"
+                    ],
+                    "mimes": [
+                        "x/notype"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sub-dir-nested.desktop"
+                    ],
+                    "mimes": [
+                        "x/nested"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/secret"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/inside"
+                    ]
+                },
+                {
+                    "ids": [
+                        "LOUD.DESKTOP"
+                    ],
+                    "mimes": [
+                        "x/loud"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/readme"
+                    ]
+                },
+                {
+                    "ids": [
+                        "tryexec.desktop"
+                    ],
+                    "mimes": [
+                        "x/tryexec"
+                    ]
+                },
+                {
+                    "ids": [
+                        "term.desktop"
+                    ],
+                    "mimes": [
+                        "x/term"
+                    ]
+                },
+                {
+                    "ids": [
+                        "words.desktop"
+                    ],
+                    "mimes": [
+                        "x/words"
+                    ]
+                },
+                {
+                    "ids": [
+                        "words.desktop"
+                    ],
+                    "mimes": [
+                        "x/words2"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/other"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/parent"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "image/png"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/png",
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "text/x-chdr"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-chdr",
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "x/none"
+                    ]
+                }
+            ]
+        },
+        {
+            "desktops": "GNOME",
+            "queries": [
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                        "ide.desktop",
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-chdr"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-csrc"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/markdown"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-markdown"
+                    ]
+                },
+                {
+                    "ids": [
+                        "ide.desktop",
+                        "viewer.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/png"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/svg+xml"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "application/json"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "inode/directory"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/spaces"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/hidden"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop",
+                        "ide.desktop"
+                    ],
+                    "mimes": [
+                        "x/readd"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/twice"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/twice2"
+                    ]
+                },
+                {
+                    "ids": [
+                        "ide.desktop"
+                    ],
+                    "mimes": [
+                        "x/both"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/desktop-removed"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/low"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/data"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/legacy"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/link"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/noexec"
+                    ]
+                },
+                {
+                    "ids": [
+                        "notype.desktop"
+                    ],
+                    "mimes": [
+                        "x/notype"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sub-dir-nested.desktop"
+                    ],
+                    "mimes": [
+                        "x/nested"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/secret"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/inside"
+                    ]
+                },
+                {
+                    "ids": [
+                        "LOUD.DESKTOP"
+                    ],
+                    "mimes": [
+                        "x/loud"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/readme"
+                    ]
+                },
+                {
+                    "ids": [
+                        "tryexec.desktop"
+                    ],
+                    "mimes": [
+                        "x/tryexec"
+                    ]
+                },
+                {
+                    "ids": [
+                        "term.desktop"
+                    ],
+                    "mimes": [
+                        "x/term"
+                    ]
+                },
+                {
+                    "ids": [
+                        "words.desktop"
+                    ],
+                    "mimes": [
+                        "x/words"
+                    ]
+                },
+                {
+                    "ids": [
+                        "words.desktop"
+                    ],
+                    "mimes": [
+                        "x/words2"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/other"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/parent"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "image/png"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/png",
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "text/x-chdr"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-chdr",
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "x/none"
+                    ]
+                }
+            ]
+        },
+        {
+            "desktops": "niri:GNOME",
+            "queries": [
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                        "ide.desktop",
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-chdr"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-csrc"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/markdown"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-markdown"
+                    ]
+                },
+                {
+                    "ids": [
+                        "niri-viewer.desktop",
+                        "viewer.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/png"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/svg+xml"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "application/json"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "inode/directory"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/spaces"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/hidden"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop",
+                        "ide.desktop"
+                    ],
+                    "mimes": [
+                        "x/readd"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/twice"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/twice2"
+                    ]
+                },
+                {
+                    "ids": [
+                        "ide.desktop"
+                    ],
+                    "mimes": [
+                        "x/both"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/desktop-removed"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "x/low"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/data"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/legacy"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/link"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/noexec"
+                    ]
+                },
+                {
+                    "ids": [
+                        "notype.desktop"
+                    ],
+                    "mimes": [
+                        "x/notype"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sub-dir-nested.desktop"
+                    ],
+                    "mimes": [
+                        "x/nested"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/secret"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/inside"
+                    ]
+                },
+                {
+                    "ids": [
+                        "LOUD.DESKTOP"
+                    ],
+                    "mimes": [
+                        "x/loud"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/readme"
+                    ]
+                },
+                {
+                    "ids": [
+                        "tryexec.desktop"
+                    ],
+                    "mimes": [
+                        "x/tryexec"
+                    ]
+                },
+                {
+                    "ids": [
+                        "term.desktop"
+                    ],
+                    "mimes": [
+                        "x/term"
+                    ]
+                },
+                {
+                    "ids": [
+                        "words.desktop"
+                    ],
+                    "mimes": [
+                        "x/words"
+                    ]
+                },
+                {
+                    "ids": [
+                        "words.desktop"
+                    ],
+                    "mimes": [
+                        "x/words2"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "x/other"
+                    ]
+                },
+                {
+                    "ids": [
+                        "viewer.desktop"
+                    ],
+                    "mimes": [
+                        "x/parent"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "image/png"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "image/png",
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                        "editor.desktop",
+                        "sys.desktop"
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "text/x-chdr"
+                    ]
+                },
+                {
+                    "ids": [
+                        "sys.desktop",
+                        "editor.desktop"
+                    ],
+                    "mimes": [
+                        "text/x-chdr",
+                        "text/plain"
+                    ]
+                },
+                {
+                    "ids": [
+                    ],
+                    "mimes": [
+                        "text/plain",
+                        "x/none"
+                    ]
+                }
+            ]
+        }
+    ],
+    "files": {
+        "config1/gnome-mimeapps.list": "W0RlZmF1bHQgQXBwbGljYXRpb25zXQppbWFnZS9wbmc9aWRlLmRlc2t0b3A7Cg==",
+        "config1/mimeapps.list": "W0RlZmF1bHQgQXBwbGljYXRpb25zXQp0ZXh0L3BsYWluPW1pc3NpbmcuZGVza3RvcDtlZGl0b3IuZGVza3RvcDt2aWV3ZXIuZGVza3RvcDsKaW1hZ2UvcG5nPXZpZXdlci5kZXNrdG9wCngvc3BhY2VzID0gZWRpdG9yLmRlc2t0b3A7IHZpZXdlci5kZXNrdG9wOwp4L2hpZGRlbj1oaWRkZW4uZGVza3RvcDsKW0FkZGVkIEFzc29jaWF0aW9uc10KdGV4dC94LWNoZHI9aWRlLmRlc2t0b3A7aGlkZGVuLmRlc2t0b3A7CngvcmVhZGQ9dmlld2VyLmRlc2t0b3A7CngvdHdpY2U9ZWRpdG9yLmRlc2t0b3A7CltBZGRlZCBBc3NvY2lhdGlvbnNdCngvdHdpY2U9dmlld2VyLmRlc2t0b3A7CngvdHdpY2UyPXZpZXdlci5kZXNrdG9wOwpbUmVtb3ZlZCBBc3NvY2lhdGlvbnNdCngvYm90aD1zeXMuZGVza3RvcDsKeC9yZWFkZD1zeXMuZGVza3RvcDsKaW1hZ2UvcG5nPXN5cy5kZXNrdG9wOwo=",
+        "config1/niri-mimeapps.list": "IyBkZXNrdG9wCltEZWZhdWx0IEFwcGxpY2F0aW9uc10KaW1hZ2UvcG5nPW5pcmktdmlld2VyLmRlc2t0b3A7CltSZW1vdmVkIEFzc29jaWF0aW9uc10KeC9kZXNrdG9wLXJlbW92ZWQ9ZWRpdG9yLmRlc2t0b3A7Cg==",
+        "config2/mimeapps.list": "W0RlZmF1bHQgQXBwbGljYXRpb25zXQp0ZXh0L3BsYWluPWlkZS5kZXNrdG9wOwp4L2xvdz1lZGl0b3IuZGVza3RvcDsKW0FkZGVkIEFzc29jaWF0aW9uc10KeC9kZXNrdG9wLXJlbW92ZWQ9ZWRpdG9yLmRlc2t0b3A7dmlld2VyLmRlc2t0b3A7CngvcmVhZGQ9c3lzLmRlc2t0b3A7aWRlLmRlc2t0b3A7Cg==",
+        "data1/applications/.dir/inside.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1pbnNpZGUKRXhlYz1pbnNpZGUgJWYKTWltZVR5cGU9eC9pbnNpZGUK",
+        "data1/applications/.secret.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1zZWNyZXQKRXhlYz1zZWNyZXQgJWYKTWltZVR5cGU9eC9zZWNyZXQK",
+        "data1/applications/LOUD.DESKTOP": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1Mb3VkCkV4ZWM9TG91ZCAlZgpNaW1lVHlwZT14L2xvdWQK",
+        "data1/applications/defaults.list": "W0RlZmF1bHQgQXBwbGljYXRpb25zXQp4L2xlZ2FjeT12aWV3ZXIuZGVza3RvcDsK",
+        "data1/applications/editor.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1lZGl0b3IKRXhlYz1lZGl0b3IgJWYKTWltZVR5cGU9dGV4dC9wbGFpbjt4L3R3aWNlCg==",
+        "data1/applications/hidden.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1oaWRkZW4KRXhlYz1oaWRkZW4gJWYKTWltZVR5cGU9eC9oaWRkZW4KSGlkZGVuPXRydWUK",
+        "data1/applications/link.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9TGluawpOYW1lPWxpbmsKRXhlYz1saW5rCk1pbWVUeXBlPXgvbGluawo=",
+        "data1/applications/mimeapps.list": "W0RlZmF1bHQgQXBwbGljYXRpb25zXQp4L2RhdGE9dmlld2VyLmRlc2t0b3A7CltBZGRlZCBBc3NvY2lhdGlvbnNdCngvYm90aD1zeXMuZGVza3RvcDtpZGUuZGVza3RvcDsK",
+        "data1/applications/niri-viewer.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1OaXJpIHZpZXdlcgpFeGVjPU5pcmkgdmlld2VyICVmCk1pbWVUeXBlPXgvbmlyaQo=",
+        "data1/applications/noexec.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1ub2V4ZWMKTWltZVR5cGU9eC9ub2V4ZWMK",
+        "data1/applications/notype.desktop": "W0Rlc2t0b3AgRW50cnldCk5hbWU9bm90eXBlCkV4ZWM9bm90eXBlCk1pbWVUeXBlPXgvbm90eXBlCg==",
+        "data1/applications/readme.txt": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1yZWFkbWUKRXhlYz1yZWFkbWUgJWYKTWltZVR5cGU9eC9yZWFkbWUK",
+        "data1/applications/sub/dir/nested.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1uZXN0ZWQKRXhlYz1uZXN0ZWQgJWYKTWltZVR5cGU9eC9uZXN0ZWQK",
+        "data1/applications/term.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT10ZXJtCkV4ZWM9dGVybSAlZgpNaW1lVHlwZT14L3Rlcm0KVGVybWluYWw9dHJ1ZQpJY29uPXRlcm0taWNvbgo=",
+        "data1/applications/tryexec.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT10cnlleGVjCkV4ZWM9dHJ5ZXhlYyAlZgpNaW1lVHlwZT14L3RyeWV4ZWMKVHJ5RXhlYz0vbm8vc3VjaC9wcm9ncmFtCg==",
+        "data1/applications/viewer.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT12aWV3ZXIKRXhlYz12aWV3ZXIgJWYKTWltZVR5cGU9aW1hZ2UvcG5nO3gvcGFyZW50Ck5vRGlzcGxheT10cnVlCg==",
+        "data1/applications/words.desktop": "77u/IyBmaXJzdA0KTmFtZT1vdXRzaWRlDQpbRGVza3RvcCBFbnRyeV0NClR5cGUgPSBBcHBsaWNhdGlvbg0KTmFtZSA9IMOJIHdvcmRzIA0KTmFtZT1zZWNvbmQNCk5hbWVbZGVdPVdvcnRlDQpFeGVjID0gd29yZHMgImEgYiIgJUYNCk1pbWVUeXBlPTt4L3dvcmRzOzt4L3dvcmRzMg0KVGVybWluYWw9VFJVRQ0KSGlkZGVuPVRydWUNCltEZXNrdG9wIEFjdGlvbiBuZXddDQpOYW1lPU5ldw0KRXhlYz13b3JkcyAtLW5ldw0K",
+        "data2/applications/editor.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1vdGhlci1lZGl0b3IKRXhlYz1vdGhlci1lZGl0b3IgJWYKTWltZVR5cGU9dGV4dC9wbGFpbjt4L290aGVyCg==",
+        "data2/applications/hidden.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1yZXN1cnJlY3RlZApFeGVjPXJlc3VycmVjdGVkICVmCk1pbWVUeXBlPXgvaGlkZGVuCg==",
+        "data2/applications/ide.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1JZGUKRXhlYz1JZGUgJWYKTWltZVR5cGU9dGV4dC94LWNoZHIK",
+        "data2/applications/link.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1yZXN1cnJlY3RlZC1saW5rCkV4ZWM9cmVzdXJyZWN0ZWQtbGluayAlZgpNaW1lVHlwZT14L2xpbmsK",
+        "data2/applications/sys.desktop": "W0Rlc2t0b3AgRW50cnldClR5cGU9QXBwbGljYXRpb24KTmFtZT1zeXMKRXhlYz1zeXMgJWYKTWltZVR5cGU9dGV4dC9wbGFpbjtpbWFnZS9wbmc7eC9ib3RoO3gvcmVhZGQ7YXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtO3RleHQveC1jc3JjO3RleHQveC1tYXJrZG93bgo="
+    }
+}

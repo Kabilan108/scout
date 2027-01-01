@@ -1,0 +1,202 @@
+[
+    {
+        "command": [
+            "prog"
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "Share it",
+        "line": "share 'Share it' prog",
+        "name": "share",
+        "problem": ""
+    },
+    {
+        "command": [
+            "prog",
+            "-x",
+            "a b"
+        ],
+        "confirm": true,
+        "copy_output": true,
+        "files_only": true,
+        "icon": "/home/you/i.svg",
+        "label": "Share it",
+        "line": "share 'Share it' --icon ~/i.svg --files-only --confirm --copy-output prog -x 'a b'",
+        "name": "share",
+        "problem": ""
+    },
+    {
+        "command": [
+        ],
+        "confirm": true,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "Share",
+        "line": "share Share --confirm",
+        "name": "share",
+        "problem": "action share needs a program to run"
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "",
+        "line": "share",
+        "name": "share",
+        "problem": "action share needs a label after its name"
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "",
+        "line": "",
+        "name": "",
+        "problem": "action needs a name made of letters, digits, - and _"
+    },
+    {
+        "command": [
+            "p"
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "X",
+        "line": "1x X p",
+        "name": "1x",
+        "problem": ""
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "",
+        "line": "_x X p",
+        "name": "",
+        "problem": "action needs a name made of letters, digits, - and _"
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "",
+        "line": "open Open p",
+        "name": "",
+        "problem": "action open: that name belongs to a built-in menu item"
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "",
+        "line": "actions A p",
+        "name": "",
+        "problem": "action actions: that name belongs to a built-in menu item"
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "X",
+        "line": "x X --bogus p",
+        "name": "x",
+        "problem": "action x: unknown option --bogus"
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "X",
+        "line": "x X --icon",
+        "name": "x",
+        "problem": "action x: --icon needs an image path starting with / or ~/"
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "rel.svg",
+        "label": "X",
+        "line": "x X --icon rel.svg p",
+        "name": "x",
+        "problem": "action x: --icon needs an image path starting with / or ~/"
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "",
+        "line": "x '  ' p",
+        "name": "x",
+        "problem": "action x needs a label after its name"
+    },
+    {
+        "command": [
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "X",
+        "line": "x X -- p",
+        "name": "x",
+        "problem": "action x: unknown option --"
+    },
+    {
+        "command": [
+            "p",
+            "--confirm"
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "X",
+        "line": "x X p --confirm",
+        "name": "x",
+        "problem": ""
+    },
+    {
+        "command": [
+            "/home/you/bin/p"
+        ],
+        "confirm": false,
+        "copy_output": false,
+        "files_only": false,
+        "icon": "",
+        "label": "X",
+        "line": "x X ~/bin/p",
+        "name": "x",
+        "problem": ""
+    }
+]

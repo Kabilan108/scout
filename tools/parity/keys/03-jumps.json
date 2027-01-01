@@ -1,0 +1,30 @@
+{
+  "about": "gg G 5j, counts, half and whole pages, and the three rows kept in sight around the cursor",
+  "open": "many",
+  "steps": [
+    "17G",
+    "j",
+    "j",
+    "17k",
+    "G",
+    "16k",
+    "k",
+    "gg",
+    "G",
+    "gg",
+    "5j",
+    "3k",
+    "12G",
+    "2gg",
+    "<C-d>",
+    "<C-d>",
+    "<C-u>",
+    "<PageDown>",
+    "<PageUp>",
+    "2<C-d>",
+    "<End>",
+    "<Home>",
+    {"keys": "k", "same": true},
+    "99j"
+  ]
+}

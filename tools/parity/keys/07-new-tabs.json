@@ -1,0 +1,15 @@
+{
+  "about": "gn and Ctrl-t open tabs, each with its own place, all with the same marks",
+  "open": "files",
+  "steps": [
+    "<Space>",
+    "k",
+    "gn",
+    "l",
+    "j",
+    "<C-t>",
+    "gh",
+    "gt",
+    "gp"
+  ]
+}
