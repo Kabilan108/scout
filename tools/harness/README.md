@@ -15,6 +15,7 @@ each run its own `SCOUT_HARNESS_DIR` and any number can go side by side.
 | `SCOUT_HARNESS_DIR` | where everything goes; one per run |
 | `SCOUT_HARNESS_RENDERER` | `cpu` (default): sway draws with pixman, and Rune gets `RUNE_CPU_FIRST=only`. `gpu`: sway draws with GLES on the graphics card, so Rune gets a real GPU surface. Refuses to run if sway only finds a software renderer. |
 | `SCOUT_HARNESS_LIMIT` | how long a step waits for the screen, in ms (8000) |
+| `SCOUT_HARNESS_CONFIG` | lines for the end of scout.conf, such as `set diagnostics true` |
 | `SCOUT_HARNESS_INPUT` | a `harness-input` binary to use instead of the one nix builds |
 
 ## Which script

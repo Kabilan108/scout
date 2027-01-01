@@ -106,6 +106,25 @@ pub enum Preview {
     },
 }
 
+impl Preview {
+    /// Whether the file should have had a better preview, as a picture that is broken or of a format scout can't draw.
+    /// A card is all there is for an empty file, a device or a sound.
+    pub fn failed(&self) -> bool {
+        match self {
+            Self::Text(text) => !text.is_file_text && text.lines.first().is_some_and(|line| line.starts_with(NO_ARCHIVE)),
+            Self::Image(image) => image.frames.is_empty(),
+            Self::Pdf { image, .. } => image.frames.is_empty(),
+            Self::Info { description, note } => ![BROKEN_LINK, SPECIAL, EMPTY].contains(&note.as_str()) && note != description,
+        }
+    }
+}
+
+const BROKEN_LINK: &str = "broken symbolic link";
+const SPECIAL: &str = "special file";
+const EMPTY: &str = "empty file";
+/// What the listing of an archive begins with if there is none.
+const NO_ARCHIVE: &str = "could not read archive: ";
+
 /// Loads a file's preview (never a folder's) on the calling thread. `page` is for PDFs; `pages` is
 /// their count from an earlier load, so turning a page doesn't run pdfinfo again.
 /// Returns `None` once cancelled, and kills any helper program.
@@ -160,7 +179,7 @@ impl Request<'_> {
             return None;
         }
         if entry.is_broken_link {
-            return Some(Preview::Info { description: String::new(), note: "broken symbolic link".into() });
+            return Some(Preview::Info { description: String::new(), note: BROKEN_LINK.into() });
         }
         let mime = mime::for_path(&entry.path);
         if cancel.is_cancelled() {
@@ -169,10 +188,10 @@ impl Request<'_> {
         let info = |note: &str| Some(Preview::Info { description: mime.comment.clone(), note: note.into() });
         // Reading a FIFO or device would block.
         if !entry.is_regular {
-            return info("special file");
+            return info(SPECIAL);
         }
         if entry.size == 0 {
-            return info("empty file");
+            return info(EMPTY);
         }
         match images::kind(&entry.path, &mime.name) {
             images::Kind::Drawn => return self.image(&mime, early),
@@ -206,7 +225,7 @@ impl Request<'_> {
             let listing = worker::run(cancel, worker::SMALL, &mut |_| {}, move |_| {
                 archive::list(&path, archive::Limits::default(), &inner)
             })?;
-            let listing = listing.unwrap_or_else(|| "could not read archive: ".into());
+            let listing = listing.unwrap_or_else(|| NO_ARCHIVE.into());
             return Some(Preview::Text(TextPreview { lines: text::lines(&listing), tokens: Vec::new(), is_file_text: false }));
         }
         if mime.name.starts_with("audio/") || mime.name.starts_with("font/") {

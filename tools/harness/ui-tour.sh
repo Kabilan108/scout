@@ -77,7 +77,7 @@ gif_frames() {
 
 tour() {
     local theme=$1
-    printf 'set theme %s\n' "$theme" > "$XDG_CONFIG_HOME/scout/scout.conf"
+    printf 'set theme %s\n%s\n' "$theme" "${SCOUT_HARNESS_CONFIG:-}" > "$XDG_CONFIG_HOME/scout/scout.conf"
     launch "$BIN" "$TREE/code.cpp"
     shot "$theme-01-text-preview"
     keys gg

@@ -132,6 +132,8 @@ Tony decides on the first section before the switch. The others are for referenc
   warnings go to stderr, and libwayland's messages aren't there.
 - `scout --report` hides the home folder in more spellings, hides file names with line breaks whole, starts its log lines at an
   entry, and names Rune's revision instead of Qt's version. `scout --version` never says "-dirty".
+- `set diagnostics true` records how scout runs, and `scout --diagnostics` sums it up: see "Diagnostics" in
+  [README.md](README.md#diagnostics). The Qt build calls that option an error, so the line has to go before going back to it.
 
 ## The same in both, but it can surprise
 

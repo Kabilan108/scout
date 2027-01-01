@@ -25,6 +25,7 @@ use crate::navigation::Slot;
 use crate::window::Scout;
 
 pub fn view(s: &Scout, cx: &mut Cx<Scout>) -> El {
+    s.drawn_by.set(crate::diagnostics::renderer(cx));
     let p = s.look.palette();
     let (width, height) = cx.window_size();
     let rule = || el().w(1.0).h_full().fill(color(p.overlay));

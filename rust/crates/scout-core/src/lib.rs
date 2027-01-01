@@ -10,6 +10,7 @@ pub mod clipboard;
 pub mod commands;
 pub mod config;
 pub mod desktop;
+pub mod diagnostics;
 pub mod entry;
 pub mod fileops;
 pub mod finder;

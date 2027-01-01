@@ -45,6 +45,8 @@ const STACK: usize = 128 * 1024;
 /// opens the path itself. This descriptor is for when it can't, for example because none are free.
 /// Its number never changes and is never closed, so no other file can turn up behind it.
 static LOG_FD: AtomicI32 = AtomicI32::new(-1);
+/// The same for diagnostics, where a signal adds one line.
+static DIAGNOSTICS_FD: AtomicI32 = AtomicI32::new(-1);
 static LOG_PATH: AtomicPtr<libc::c_char> = AtomicPtr::new(ptr::null_mut());
 static UTC_OFFSET: AtomicI64 = AtomicI64::new(0);
 /// The thread writing a backtrace, which owns `WORKSPACE`. 0 before any crash.
@@ -114,12 +116,22 @@ pub fn publish(file: Option<BorrowedFd>, path: Option<&CStr>) {
     let nothing =
         if file.is_none() { rustix::fs::open(c"/dev/null", OFlags::WRONLY | OFlags::CLOEXEC, Mode::empty()).ok() } else { None };
     let Some(file) = file.or(nothing.as_ref().map(AsFd::as_fd)) else { return };
-    let reserved = LOG_FD.load(Ordering::Acquire);
+    reserve(&LOG_FD, file);
+}
+
+/// Tells the handler which diagnostics file is written to. There is none unless they are on.
+pub fn publish_diagnostics(file: BorrowedFd) {
+    reserve(&DIAGNOSTICS_FD, file);
+}
+
+/// Puts `file` behind the number in `slot`, which stays the same from then on.
+fn reserve(slot: &AtomicI32, file: BorrowedFd) {
+    let reserved = slot.load(Ordering::Acquire);
     if reserved >= 0 {
         // SAFETY: the number is ours for good, and dup3 swaps what is behind it in one step.
         unsafe { libc::dup3(file.as_raw_fd(), reserved, libc::O_CLOEXEC) };
     } else if let Ok(copy) = rustix::io::fcntl_dupfd_cloexec(file, 0) {
-        LOG_FD.store(copy.into_raw_fd(), Ordering::Release);
+        slot.store(copy.into_raw_fd(), Ordering::Release);
     }
 }
 
@@ -242,6 +254,14 @@ fn report(signal: c_int, crash: bool, context: *mut c_void) {
     let reserved = if path.is_null() { -1 } else { LOG_FD.load(Ordering::Acquire) };
     let log = opened.as_ref().map_or(reserved, OwnedFd::as_raw_fd);
     put(log, line.bytes());
+    let diagnostics = DIAGNOSTICS_FD.load(Ordering::Acquire);
+    if diagnostics >= 0 {
+        let mut buffer = [0; 80];
+        let mut line = Line::new(&mut buffer);
+        crate::diagnostics::signal_record(&mut line, signal, now.tv_sec);
+        // SAFETY: a number in DIAGNOSTICS_FD is never closed.
+        super::write_all(unsafe { BorrowedFd::borrow_raw(diagnostics) }, line.bytes());
+    }
     if crash {
         // SAFETY: claim_workspace() made this thread the only user, and `write_on_own_stack` runs while
         // this function waits. `frames` holds FRAMES pointers, and install() made the first backtrace().

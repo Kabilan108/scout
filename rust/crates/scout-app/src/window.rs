@@ -1,5 +1,6 @@
 //! A window's state, and its place in Rune: starting, polling and closing.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -9,12 +10,14 @@ use rune::{App, AppHandle, AppSpec, KeyEvent, Tx};
 use scout_core::actions::Action;
 use scout_core::commands::default_bindings;
 use scout_core::desktop::DesktopApps;
+use scout_core::diagnostics::{Renderer, Timer, WindowKind};
 use scout_core::keymap::KeyMap;
 use scout_core::listing::{FolderWatcher, ViewOptions};
 use scout_core::marks::Marks;
 use scout_core::state::StateFile;
 use scout_core::undo::UndoStack;
 
+use crate::diagnostics;
 use crate::dialog::Dialog;
 use crate::drag::Drag;
 use crate::files::{Files, task_hooks};
@@ -99,6 +102,8 @@ pub struct Scout {
     /// Keys typed before the current folder was listed, and when that began.
     pub(crate) typed_ahead: Vec<KeyEvent>,
     pub(crate) listing_since: f64,
+    /// Since the user went to the current folder, until it is listed.
+    pub(crate) arriving: Option<Timer>,
 
     pub marks: Marks,
     pub keys: KeyMap,
@@ -156,6 +161,8 @@ pub struct Scout {
     pub programs: Programs,
     pub drag: Drag,
 
+    /// Written while drawing, for the diagnostics.
+    pub(crate) drawn_by: Cell<Renderer>,
     pub(crate) handle: AppHandle<Self>,
     watcher: Option<FolderWatcher>,
     _stylix_watcher: Option<FolderWatcher>,
@@ -189,8 +196,9 @@ pub(crate) fn app_with(
     let app = App::new(spec).app_id("scout");
     let handle = app.handle();
     handle.update(begin);
+    let kind = if dialog.is_some() { WindowKind::Dialog } else { WindowKind::Files };
     let state = Scout { in_chooser: dialog.is_some(), dialog, ticket, ..Scout::new(places, handle) };
-    app.with_state(state)
+    diagnostics::observe(app.with_state(state), kind)
         .on_open_failed(Scout::open_failed)
         .on_close(Scout::on_close)
         .on_focus(Scout::on_focus)
@@ -244,6 +252,7 @@ impl Scout {
             pending_moves: None,
             typed_ahead: Vec::new(),
             listing_since: 0.0,
+            arriving: None,
             marks: Marks::default(),
             default_keys: keys.clone(),
             keys,
@@ -272,6 +281,7 @@ impl Scout {
             dialog: None,
             when_listed: None,
             ticket: None,
+            drawn_by: Cell::new(Renderer::Unknown),
             handle,
             watcher: watcher.inspect_err(|e| scout_core::logging::warning(&format!("can't watch folders: {e}"))).ok(),
             _stylix_watcher: stylix_watcher,
@@ -325,6 +335,7 @@ impl Scout {
     /// The window is gone from the screen.
     pub fn on_close(&mut self, tx: &mut Tx) {
         self.dialog_closed();
+        self.gave_up_waiting();
         let reason = self.closing.take().unwrap_or_else(|| "the window manager".into());
         let tabs = count(self.tabs.count(), "tab");
         scout_core::logging::info(&format!("window closed by {reason}: {} ({tabs})", self.current.path.display()));

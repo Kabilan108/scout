@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use scout_core::entry::human_size;
 use scout_core::{Cancel, os_message};
 
+use crate::NO_ARCHIVE;
+
 const MOST_ENTRIES: usize = 2000;
 
 /// How far a listing goes: names behind compressed contents can only be reached by unpacking those.
@@ -57,14 +59,14 @@ impl Until {
 pub fn list(path: &Path, limits: Limits, cancel: &Cancel) -> Option<String> {
     let file = match crate::open_regular(path) {
         Ok(file) => file,
-        Err(_) => return Some(format!("could not read archive: Failed to open '{}'", path.display())),
+        Err(_) => return Some(format!("{NO_ARCHIVE}Failed to open '{}'", path.display())),
     };
     let until = Until { cancel: cancel.clone(), started: Instant::now(), limits };
     let _utf8 = Utf8Names::enter();
     let mut archive = match Archive::open(file, until.clone()) {
         Ok(archive) => archive,
         Err(_) if cancel.is_cancelled() => return None,
-        Err(message) => return Some(format!("could not read archive: {message}")),
+        Err(message) => return Some(format!("{NO_ARCHIVE}{message}")),
     };
     let mut lines = Vec::new();
     let mut total: i64 = 0;

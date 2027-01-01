@@ -24,6 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use crate::diagnostics::{self, Operation};
 use crate::undo::FileStamp;
 use crate::{Cancel, display_name};
 use run::{Host, Run};
@@ -125,6 +126,16 @@ impl Job {
 }
 
 impl TaskKind {
+    fn operation(self) -> Operation {
+        match self {
+            TaskKind::Copy => Operation::Copy,
+            TaskKind::Move => Operation::Move,
+            TaskKind::Link => Operation::Link,
+            TaskKind::Trash => Operation::Trash,
+            TaskKind::Delete => Operation::Delete,
+            TaskKind::Restore => Operation::Restore,
+        }
+    }
     pub(crate) fn done(self) -> &'static str {
         match self {
             TaskKind::Copy => "copied",
@@ -369,8 +380,14 @@ impl Shared {
         } else {
             TaskState::Failed
         };
+        let outcome = match p.state {
+            TaskState::Cancelled => diagnostics::Outcome::Cancelled,
+            TaskState::Failed => diagnostics::Outcome::Failed,
+            TaskState::Done | TaskState::Running => diagnostics::Outcome::Done,
+        };
         drop(p);
         self.ended.notify_all();
+        diagnostics::operation(self.job.kind().operation(), outcome);
     }
 }
 

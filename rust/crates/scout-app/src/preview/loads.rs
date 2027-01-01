@@ -9,8 +9,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use scout_core::Cancel;
+use scout_core::diagnostics::{Timer, Wait};
 
 use super::load::Job;
+use crate::diagnostics::preview_of;
 use crate::latest::Latest;
 
 /// A passed file that takes longer lets another one load beside it.
@@ -25,6 +27,8 @@ struct Load {
     cancel: Cancel,
     lane: usize,
     since: f64,
+    timer: Timer,
+    what: Wait,
 }
 
 pub struct Loads {
@@ -63,6 +67,7 @@ impl Loads {
 
     /// Starts a load for the file under the cursor, in place of another for it.
     pub fn start(&mut self, path: PathBuf, now: f64, job: impl FnOnce(Cancel) -> Job) -> io::Result<()> {
+        let timer = Timer::start();
         if let Some(other) = self.wanted.take() {
             self.give_up(&other);
         }
@@ -73,8 +78,10 @@ impl Loads {
             .map(|i| (id as usize + i) % self.lanes.len())
             .find(|lane| self.passed.iter().all(|load| load.lane != *lane))
             .unwrap_or_default();
-        self.lanes[lane].send((id, job(cancel.clone())))?;
-        self.wanted = Some(Load { id, path, cancel, lane, since: now });
+        let job = job(cancel.clone());
+        let what = preview_of(&job.entry);
+        self.lanes[lane].send((id, job))?;
+        self.wanted = Some(Load { id, path, cancel, lane, since: now, timer, what });
         Ok(())
     }
 
@@ -130,6 +137,13 @@ impl Loads {
         Some(Arrived::Passed)
     }
 
+    /// Counts a load whose last part is there. Call it before [`Loads::arrived`].
+    pub fn count(&self, id: u64, worked: bool) {
+        if let Some(load) = self.wanted.iter().chain(&self.passed).find(|load| load.id == id) {
+            load.timer.done(load.what, worked);
+        }
+    }
+
     pub fn stop_passed(&mut self) {
         for load in std::mem::take(&mut self.passed) {
             self.give_up(&load);
@@ -144,6 +158,7 @@ impl Loads {
     }
 
     fn give_up(&self, load: &Load) {
+        load.timer.left(load.what);
         load.cancel.cancel();
         self.lanes[load.lane].clear();
     }

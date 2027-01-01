@@ -418,6 +418,9 @@ impl Scout {
     fn preview_loaded(&mut self, id: u64, loaded: Loaded, last: bool, tx: &mut Tx) -> bool {
         // Moves that wait to be applied may leave the file.
         let moved = self.settle(tx);
+        if last && let Some(worked) = loaded.worked() {
+            self.preview.loads.count(id, worked);
+        }
         let Some(arrived) = self.preview.loads.arrived(id, last) else { return moved };
         if arrived == Arrived::Wanted {
             self.preview.slow.clear();

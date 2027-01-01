@@ -10,6 +10,7 @@ use scout_core::actions::Action;
 use scout_core::chooser::clean_path;
 use scout_core::commands::{COMMANDS, CommandDef, expand_home, find, quote, split};
 use scout_core::desktop::{DesktopApp, DesktopApps};
+use scout_core::diagnostics::{self, Operation, Outcome};
 use scout_core::entry::{EntryKind, FileEntry};
 use scout_core::fuzzy::fuzzy_match;
 use scout_core::keymap::{KeyMap, key_label, sorted_for_display};
@@ -158,8 +159,8 @@ pub fn command_items(keys: &KeyMap, actions: &[Action], in_chooser: bool, query:
 }
 
 /// In the order the palette offers them.
-const OPTIONS: [&str; 10] =
-    ["hidden", "theme", "font", "font-size", "sort", "reverse", "dirs-first", "preview", "line-numbers", "editor"];
+const OPTIONS: [&str; 11] =
+    ["hidden", "theme", "font", "font-size", "sort", "reverse", "dirs-first", "preview", "line-numbers", "editor", "diagnostics"];
 
 impl Scout {
     /// `initial` is the text to start with, such as "cd ".
@@ -544,7 +545,10 @@ impl Scout {
             let mut names = Vec::new();
             for (app, paths) in by_app {
                 match app.launch(&paths, &folder, None) {
-                    Ok(()) => names.push(app.name.clone()),
+                    Ok(()) => {
+                        diagnostics::operation(Operation::Open, Outcome::Done);
+                        names.push(app.name.clone());
+                    }
                     Err(problem) => {
                         logging::warning(&problem);
                         unhandled.extend(paths);
@@ -552,7 +556,9 @@ impl Scout {
                 }
             }
             for path in unhandled {
-                if let Err(e) = launcher::open_url(&path, None) {
+                let opened = launcher::open_url(&path, None);
+                diagnostics::operation(Operation::Open, if opened.is_ok() { Outcome::Done } else { Outcome::Failed });
+                if let Err(e) = opened {
                     logging::error(&format!("can't open {}: {}", path.display(), os_message(&e)));
                 }
             }
@@ -572,6 +578,7 @@ impl Scout {
         self.in_background("open-with", move || {
             // Rune has activation tokens for global shortcuts only, not for a key pressed in a window.
             let launched = app.launch(&paths, &folder, None);
+            diagnostics::operation(Operation::Open, if launched.is_ok() { Outcome::Done } else { Outcome::Failed });
             move |s: &mut Self, tx: &mut Tx| {
                 match launched {
                     Ok(()) => s.info(format!("opened with {}", app.name), tx),

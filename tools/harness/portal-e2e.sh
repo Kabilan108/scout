@@ -6,6 +6,7 @@ source "$(dirname "$0")/lib.sh"
 BIN=$(realpath "${1:?usage: portal-e2e.sh path/to/scout}")
 : "${SCOUT_XDP:?run inside nix develop, which sets SCOUT_XDP}"
 start_sway
+printf '%s\n' "${SCOUT_HARNESS_CONFIG:-}" > "$XDG_CONFIG_HOME/scout/scout.conf"
 
 E=$HARNESS/portal
 rm -rf "$E"

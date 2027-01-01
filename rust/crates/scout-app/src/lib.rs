@@ -2,6 +2,7 @@
 
 pub mod cli;
 pub mod commands;
+pub mod diagnostics;
 pub mod dialog;
 pub mod drag;
 pub mod files;

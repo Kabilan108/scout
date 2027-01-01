@@ -116,7 +116,8 @@ fn options_match_qt() {
     for row in rows("options") {
         let (name, value) = (text(&row["name"]), text(&row["value"]));
         let problem = config::check_option(name, value).unwrap_or_default();
-        assert_eq!(problem, text(&row["problem"]), "{row}");
+        // The one option the Qt build doesn't have.
+        assert_eq!(problem.replace(", editor, diagnostics", ", editor"), text(&row["problem"]), "{row}");
         assert_eq!(config::parse_option(name, value).err().unwrap_or_default(), problem, "{row}");
     }
 }

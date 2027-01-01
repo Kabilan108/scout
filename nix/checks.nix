@@ -69,7 +69,11 @@ let
     };
   plain = (home pkgs { }).config;
   # Its scout.conf is checked by the Rust version while it is built.
-  rune = (home pkgs { programs.scout.package = scout-rune; }).config;
+  rune =
+    (home pkgs {
+      programs.scout.package = scout-rune;
+      programs.scout.settings.diagnostics = true;
+    }).config;
   # An overlay that marks its scout as the file manager wins over this flake's package.
   overlaid =
     (home (
@@ -110,7 +114,8 @@ in
     assert lib.any (p: p.outPath == scout-rune.outPath) rune.home.packages;
     pkgs.runCommand "scout-home-manager-module" { } ''
       diff -u ${expected} ${plain.xdg.configFile."scout/scout.conf".source}
-      diff -u ${expected} ${rune.xdg.configFile."scout/scout.conf".source}
+      { echo 'set diagnostics true'; cat ${expected}; } > expected-rune
+      diff -u expected-rune ${rune.xdg.configFile."scout/scout.conf".source}
       touch $out
     '';
 

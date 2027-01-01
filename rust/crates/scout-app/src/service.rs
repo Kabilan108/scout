@@ -13,6 +13,7 @@ use scout_core::logging::{self, Level};
 use scout_core::{fileops, launcher};
 use scout_service::{Reply, Show, Windows};
 
+use crate::diagnostics;
 use crate::dialog::dialog_app;
 use crate::files::wait_for_tasks;
 use crate::look::watch_desktop;
@@ -193,6 +194,7 @@ impl Service {
 pub fn app(places: Places, open: Opener) -> (App<Service>, Desk, Arc<AtomicU8>) {
     let spec = AppSpec::without_init("scout", (1.0, 1.0), |_: &Service, _| col());
     let app = spec.with_state(Service { places, open, windows: HashMap::new(), dark: None }).args([]).windowless();
+    let app = diagnostics::watch(app);
     let status = Arc::new(AtomicU8::new(0));
     let desk = Desk {
         service: app.handle(),

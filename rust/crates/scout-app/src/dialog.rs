@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use rune::{App, Key, KeyEvent, TextEdit, Tx};
 use scout_core::chooser::{self, ChooserMode, ChooserRequest, ChooserResult, Decision, Situation, Start};
+use scout_core::diagnostics::{self, Operation, Outcome};
 use scout_core::display_name;
 use scout_service::Reply;
 
@@ -160,6 +161,7 @@ impl Scout {
     fn answer(&mut self, paths: Vec<PathBuf>, tx: &mut Tx) {
         let Some(dialog) = &mut self.dialog else { return };
         let Some(reply) = dialog.reply.take() else { return };
+        diagnostics::operation(Operation::Dialog, Outcome::Done);
         let ids = dialog.request.choices.iter().map(|choice| choice.id.clone());
         reply.accept(ChooserResult { paths, filter: dialog.filter, choices: ids.zip(dialog.choices.iter().cloned()).collect() });
         self.close("file chooser accepted".into(), tx);
@@ -169,6 +171,7 @@ impl Scout {
     pub fn cancel_dialog(&mut self, tx: &mut Tx) {
         if let Some(reply) = self.dialog.as_mut().and_then(|d| d.reply.take()) {
             reply.cancel();
+            diagnostics::operation(Operation::Dialog, Outcome::Cancelled);
             self.close("file chooser cancelled".into(), tx);
         }
     }
@@ -177,12 +180,16 @@ impl Scout {
     pub(crate) fn dialog_closed(&mut self) {
         if let Some(reply) = self.dialog.as_mut().and_then(|d| d.reply.take()) {
             reply.cancel();
+            diagnostics::operation(Operation::Dialog, Outcome::Cancelled);
         }
     }
 
     /// There never was a window.
     pub(crate) fn dialog_failed(&mut self) {
-        drop(self.dialog.as_mut().and_then(|d| d.reply.take()));
+        if let Some(reply) = self.dialog.as_mut().and_then(|d| d.reply.take()) {
+            drop(reply);
+            diagnostics::operation(Operation::Dialog, Outcome::Failed);
+        }
     }
 
     fn apply_file_filter(&mut self, tx: &mut Tx) {

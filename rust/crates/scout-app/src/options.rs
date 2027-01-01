@@ -49,6 +49,8 @@ impl Scout {
                 }
             }
             Setting::Editor(command) => self.editor = command,
+            Setting::Diagnostics(_) if self.loading_config => {}
+            Setting::Diagnostics(_) => self.info("put it into scout.conf: diagnostics begin when scout starts", tx),
         }
         tx.instant();
         self.rearrange(tx);

@@ -49,6 +49,17 @@ pub enum Loaded {
     File(FileEntry, Option<Stamp>, Preview),
 }
 
+impl Loaded {
+    /// Whether there is something to see. `None` if nothing had to be loaded.
+    pub fn worked(&self) -> Option<bool> {
+        match self {
+            Self::Unchanged => None,
+            Self::Folder { listed, .. } => Some(listed.is_ok()),
+            Self::File(_, _, preview) => Some(!preview.failed()),
+        }
+    }
+}
+
 pub struct Job {
     pub entry: FileEntry,
     pub page: u32,

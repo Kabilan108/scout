@@ -1903,3 +1903,23 @@ fn every_listed_language_exists() {
         assert!(rune_highlights::Lang::from_name(name).is_some(), "{name}");
     }
 }
+
+#[test]
+fn previews_that_failed_are_told_from_plain_cards() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let broken: Vec<u8> = fs::read(fixture("three.png")).expect("three.png").into_iter().take(40).collect();
+    for (name, contents, failed) in [
+        ("a.txt", &b"text"[..], false),
+        ("could not read archive: x", b"could not read archive: x", false),
+        ("data.bin", b"\0\x01\x02", false),
+        ("empty.png", b"", false),
+        ("sound.mp3", b"ID3\x04", false),
+        ("broken.png", &broken, true),
+        ("other.png", b"not a picture", true),
+        ("cut.tar.gz", b"\x1f\x8b\x08\0\0\0\0\0\0\x03\x01", true),
+    ] {
+        let path = write(&dir, name, contents);
+        assert_eq!(show(&path).failed(), failed, "{name}: {:?}", show(&path));
+    }
+    assert!(!show(&fixture("three.png")).failed());
+}

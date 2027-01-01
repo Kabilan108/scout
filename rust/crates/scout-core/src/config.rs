@@ -57,10 +57,10 @@ pub fn read(path: &Path) -> io::Result<String> {
     Ok(text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text))
 }
 
-const FLAGS: [&str; 5] = ["hidden", "dirs-first", "reverse", "preview", "line-numbers"];
+const FLAGS: [&str; 6] = ["hidden", "dirs-first", "reverse", "preview", "line-numbers", "diagnostics"];
 
 pub fn option_names() -> &'static [&'static str] {
-    &["hidden", "dirs-first", "reverse", "preview", "line-numbers", "sort", "theme", "font", "font-size", "editor"]
+    &["hidden", "dirs-first", "reverse", "preview", "line-numbers", "sort", "theme", "font", "font-size", "editor", "diagnostics"]
 }
 
 /// The problem with `set name value`, if there is one.
@@ -111,6 +111,8 @@ pub enum Setting {
     Reverse(Option<bool>),
     Preview(Option<bool>),
     LineNumbers(Option<bool>),
+    /// Read when scout starts, see [`wants_diagnostics`].
+    Diagnostics(Option<bool>),
     /// Sort key, if named, and whether `reverse` was given. With a key, `reverse` turns reversing on, and
     /// without `reverse` it stays as it was. On its own, `reverse` toggles it.
     Sort(Option<SortKey>, bool),
@@ -137,6 +139,7 @@ pub fn parse_option(name: &str, value: &str) -> Result<Setting, String> {
         "reverse" => Setting::Reverse(flag()),
         "preview" => Setting::Preview(flag()),
         "line-numbers" => Setting::LineNumbers(flag()),
+        "diagnostics" => Setting::Diagnostics(flag()),
         "sort" => return parse_sort(&commands::split(value)),
         "theme" => Setting::Theme(match v.as_str() {
             "dark" => ThemeMode::Dark,
@@ -147,6 +150,19 @@ pub fn parse_option(name: &str, value: &str) -> Result<Setting, String> {
         "font-size" => Setting::FontSize(value.trim().parse().map_err(|_| "font-size needs a number".to_owned())?),
         "editor" => Setting::Editor(value.to_owned()),
         _ => return Err(format!("unknown option: {name}")),
+    })
+}
+
+/// Whether scout.conf turns diagnostics on. They belong to the process and not to a window, so the service has to know
+/// before its first one.
+pub fn wants_diagnostics(text: &str) -> bool {
+    let setting = |line: &str| match commands::split(line.trim()).as_slice() {
+        [set, name, value @ ..] if set == "set" && name == "diagnostics" => parse_option(name, &value.join(" ")).ok(),
+        _ => None,
+    };
+    text.split('\n').filter_map(setting).fold(false, |on, setting| match setting {
+        Setting::Diagnostics(wanted) => wanted.unwrap_or(!on),
+        _ => on,
     })
 }
 
@@ -518,6 +534,23 @@ menu copy
             assert_eq!(parse_option(name, value), Ok(setting), "set {name} {value:?}");
         }
         assert!(parse_option("font-size", "nan").is_err());
+    }
+
+    #[test]
+    fn diagnostics_are_off_until_asked_for() {
+        for (text, wanted) in [
+            ("", false),
+            ("# set diagnostics true\nset hidden true", false),
+            ("map gd set diagnostics true", false),
+            ("  set diagnostics true  ", true),
+            ("set 'diagnostics' ON", true),
+            ("set diagnostics", true),
+            ("set diagnostics true\nset diagnostics off", false),
+            ("set diagnostics true\nset diagnostics maybe", true),
+        ] {
+            assert_eq!(wants_diagnostics(text), wanted, "{text}");
+        }
+        assert!(check_option("diagnostics", "maybe").is_some());
     }
 
     #[test]

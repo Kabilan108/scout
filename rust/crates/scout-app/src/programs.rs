@@ -10,6 +10,7 @@ use scout_core::actions::{self, Action};
 use scout_core::clipboard::PLAIN;
 use scout_core::commands::split;
 use scout_core::desktop;
+use scout_core::diagnostics::{self, Operation, Outcome};
 use scout_core::launcher::{self, RunResult};
 use scout_core::{config, display_name, logging, os_message, report};
 
@@ -163,7 +164,9 @@ impl Scout {
         if let Some(at) = self.programs.running.iter().position(|l| l == label) {
             self.programs.running.remove(at);
         }
-        if !result.started || result.crashed || result.exit_code != 0 {
+        let failed = !result.started || result.crashed || result.exit_code != 0;
+        diagnostics::operation(Operation::Action, if failed { Outcome::Failed } else { Outcome::Done });
+        if failed {
             let meta = match result {
                 RunResult { started: false, .. } => "didn't start".into(),
                 RunResult { crashed: true, .. } => "crashed".into(),

@@ -167,9 +167,21 @@ fn the_old_names_open_the_palette() {
 fn options_are_completed() {
     let mut w = window();
     command(&mut w, "set ");
-    let all = ["hidden", "theme", "font", "font-size", "sort", "reverse", "dirs-first", "preview", "line-numbers", "editor"];
-    assert_eq!(texts(&w)[..10], all);
-    assert_eq!(items(&w).len(), 15, "and five commands");
+    let all = [
+        "hidden",
+        "theme",
+        "font",
+        "font-size",
+        "sort",
+        "reverse",
+        "dirs-first",
+        "preview",
+        "line-numbers",
+        "editor",
+        "diagnostics",
+    ];
+    assert_eq!(texts(&w)[..11], all);
+    assert_eq!(items(&w).len(), 16, "and five commands");
     w.keys("the");
     w.press(Key::Tab, Mods::NONE);
     assert_eq!(w.typed(), "set theme");

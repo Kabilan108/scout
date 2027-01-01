@@ -15,6 +15,7 @@ use rune::{ClipboardOffer, Tx};
 use scout_core::chooser::clean_path;
 use scout_core::clipboard::{ClipboardFiles, GNOME_COPIED, KDE_CUT, PLAIN, URI_LIST};
 use scout_core::commands::expand_home;
+use scout_core::diagnostics::{self, Operation, Outcome};
 use scout_core::entry::{EntryKind, FileEntry};
 use scout_core::fileops::{
     self, Job, RECOVERY_NEEDED, Task, TaskId, TaskKind, TaskState, busy_message, busy_rename, busy_with, rename_no_replace,
@@ -407,6 +408,9 @@ impl Scout {
     pub(crate) fn undo(&mut self, tx: &mut Tx) {
         self.settle(tx);
         let Some(undone) = self.undo_stack.undo() else { return self.info("nothing to undo", tx) };
+        // Files that are moved back count as their own operation too.
+        let worked = undone.problem().is_none() && undone.action.is_some();
+        diagnostics::operation(Operation::Undo, if worked { Outcome::Done } else { Outcome::Failed });
         if let Some(problem) = undone.problem() {
             self.error(problem, tx);
         }
@@ -499,6 +503,12 @@ impl Scout {
 
     /// `to` counts from the folder `from` is in, whatever shows by now.
     fn rename_to(&mut self, from: &Path, to: &Path, tx: &mut Tx) -> bool {
+        let worked = self.try_rename(from, to, tx);
+        diagnostics::operation(Operation::Rename, if worked { Outcome::Done } else { Outcome::Failed });
+        worked
+    }
+
+    fn try_rename(&mut self, from: &Path, to: &Path, tx: &mut Tx) -> bool {
         let to = clean_path(&from.parent().unwrap_or(from).join(to));
         if let Some((_, busy)) = busy_rename(&[(from.to_owned(), to.clone())]) {
             self.error(busy_message(&format!("rename {}", base_name(from)), busy), tx);
@@ -560,7 +570,9 @@ impl Scout {
         {
             return self.error(busy_message(&format!("create {shown}"), busy), tx);
         }
-        match fileops::create(&path, name.ends_with('/')) {
+        let created = fileops::create(&path, name.ends_with('/'));
+        diagnostics::operation(Operation::Create, if created.is_ok() { Outcome::Done } else { Outcome::Failed });
+        match created {
             Ok(()) => {
                 let first = path.ancestors().find(|p| p.parent() == Some(&self.current.path)).map(Path::to_owned);
                 match first {
@@ -610,6 +622,7 @@ impl Scout {
             None => self.list(Slot::Current),
         }
         if record {
+            diagnostics::operation(Operation::BulkRename, if problems.is_empty() { Outcome::Done } else { Outcome::Failed });
             self.undo_stack.record_renames(done);
         }
         if let Some(first) = problems.first() {

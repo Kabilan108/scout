@@ -18,6 +18,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rustix::fs::{FlockOperation, Mode, OFlags};
 
+use crate::diagnostics::{self, End};
+pub(crate) use crash::publish_diagnostics;
+
 /// What scout opens its log with.
 pub const MAX_BYTES: u64 = 1024 * 1024;
 
@@ -89,6 +92,7 @@ pub fn open(path: &Path, max_bytes: u64) -> io::Result<()> {
     crash::at_exit(|| {
         if !EXIT_LOGGED.load(Ordering::Relaxed) {
             warning("exit() called before main() returned");
+            diagnostics::finish(End::Early);
         }
     });
     result
@@ -138,6 +142,7 @@ pub fn install_crash_handler() {
     crash::install();
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
+        diagnostics::panicked();
         if path().is_none() {
             return previous(panic);
         }
@@ -159,6 +164,7 @@ pub fn install_crash_handler() {
 pub fn log_exit(status: i32) {
     EXIT_LOGGED.store(true, Ordering::Relaxed);
     info(&format!("exit status {status}"));
+    diagnostics::finish(End::Status(status));
 }
 
 /// "0.6.0 (abc1234)"

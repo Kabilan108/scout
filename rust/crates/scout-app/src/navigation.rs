@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use rune::Tx;
 use scout_core::chooser::clean_path;
 use scout_core::commands::expand_home;
+use scout_core::diagnostics::{Timer, Wait};
 use scout_core::entry::FileEntry;
 use scout_core::listing::{ViewOptions, Vigil, list_directory, list_watched, sort_entries};
 use scout_core::os_message;
@@ -62,7 +63,9 @@ impl Scout {
     pub fn cd(&mut self, path: &Path, select: Option<&OsStr>, record: bool, tx: &mut Tx) -> bool {
         let base = if self.current.path.as_os_str().is_empty() { &self.places.here } else { &self.current.path };
         let target = clean_path(&base.join(path));
+        let timer = Timer::start();
         let Ok(meta) = target.metadata() else {
+            timer.done(Wait::Navigation, false);
             self.error(format!("no such directory: {}", self.tilde(&target)), tx);
             return false;
         };
@@ -101,6 +104,8 @@ impl Scout {
         self.last_row = 0;
         self.open_at_top(Slot::Current, &target, tx);
         self.listing_since = tx.clock();
+        self.gave_up_waiting();
+        self.arriving = Some(timer);
         match target.parent() {
             Some(parent) => self.open_at_top(Slot::Parent, parent, tx),
             None => self.parent.close(),
@@ -116,6 +121,13 @@ impl Scout {
         }
         self.watch();
         true
+    }
+
+    /// The folder went from the screen. If it was never listed, nobody waits for that any more.
+    pub(crate) fn gave_up_waiting(&mut self) {
+        if let Some(timer) = self.arriving.take() {
+            timer.left(Wait::Navigation);
+        }
     }
 
     /// Another folder doesn't start where the last one was scrolled to.
@@ -223,6 +235,12 @@ impl Scout {
                 changed
             }
         };
+        if matches!(slot, Slot::Current)
+            && self.current.loaded
+            && let Some(timer) = self.arriving.take()
+        {
+            timer.done(Wait::Navigation, self.current.error.is_none());
+        }
         // A name may be waiting to be selected even in a folder that stayed the same.
         let selects = matches!(slot, Slot::Current) && self.wanted.is_some();
         if !changed && !selects {

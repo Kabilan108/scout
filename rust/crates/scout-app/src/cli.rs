@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+use scout_core::diagnostics::{self, Mode, summary};
 use scout_core::{config, launcher, logging, report};
 
 use crate::files::wait_for_tasks;
@@ -25,6 +26,9 @@ Options:
                   opening a window; exits with 1 if it has errors.
   --report        Print a debug report to paste into a bug report, without
                   opening a window.
+  --diagnostics[=DAYS]
+                  Sum up what `set diagnostics true` recorded in the last
+                  7 days, or up to 14.
 
 Arguments:
   path            Folder to open, or a file to reveal.
@@ -36,6 +40,7 @@ pub enum Command {
     Service,
     CheckConfig(Option<PathBuf>),
     Report,
+    Diagnostics { days: i64 },
     Help,
     Version,
 }
@@ -44,6 +49,7 @@ pub enum Command {
 pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     let (mut service, mut check, mut report, mut help, mut version) = (false, false, false, false, false);
     let mut config = true;
+    let mut diagnostics = None;
     let mut path = None;
     let mut only_paths = false;
     for argument in arguments {
@@ -53,6 +59,11 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
             Some("--service") => service = true,
             Some("--check-config") => check = true,
             Some("--report") => report = true,
+            Some("--diagnostics") => diagnostics = Some(summary::DAYS),
+            Some(option) if option.starts_with("--diagnostics=") => {
+                let days = option["--diagnostics=".len()..].parse().ok().filter(|days| (1..=summary::MOST_DAYS).contains(days));
+                diagnostics = Some(days.ok_or_else(|| format!("--diagnostics takes 1 to {} days.", summary::MOST_DAYS))?);
+            }
             Some("--no-config") => config = false,
             Some("-h" | "--help" | "--help-all") => help = true,
             Some("-v" | "--version") => version = true,
@@ -66,6 +77,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
         () if version => Command::Version,
         () if help => Command::Help,
         () if report => Command::Report,
+        () if let Some(days) = diagnostics => Command::Diagnostics { days },
         () if check => Command::CheckConfig(path),
         () if service => Command::Service,
         () => Command::Window { path, config },
@@ -84,6 +96,11 @@ pub fn main(arguments: Vec<OsString>) -> u8 {
         }
     };
     match command {
+        Command::Diagnostics { days } => {
+            let (folder, home) = (diagnostics::default_folder(), Places::of_user().home);
+            let shown = folder.strip_prefix(&home).map_or_else(|_| folder.clone(), |below| Path::new("~").join(below));
+            print!("{}", diagnostics::report(&folder, &shown.display().to_string(), days));
+        }
         Command::Help => print!("{USAGE}"),
         Command::Version => println!("scout {}", logging::version()),
         Command::CheckConfig(path) => return check_config(path.as_deref()),
@@ -95,7 +112,7 @@ pub fn main(arguments: Vec<OsString>) -> u8 {
             }
             let status = match command {
                 Command::Window { path, config } => window(path, config),
-                _ => service::run(Places::of_user()),
+                _ => service(),
             };
             logging::log_exit(status.into());
             return status;
@@ -109,9 +126,10 @@ fn window(path: Option<PathBuf>, config: bool) -> u8 {
     if !config {
         places.config = None;
     }
+    crate::diagnostics::begin(&places, Mode::Window);
     // Rune ends the process with the last window, so nothing after `try_run` would run.
     rune::fast_exit(|| logging::log_exit(0));
-    let app = app(places, path.as_deref());
+    let app = crate::diagnostics::watch(app(places, path.as_deref()));
     // Scout draws everything itself and asks for light or dark below; the rest would only keep the portal busy.
     rune::leave_preferences_to_app();
     let _colors = follow_desktop(app.handle());
@@ -124,6 +142,12 @@ fn window(path: Option<PathBuf>, config: bool) -> u8 {
             1
         }
     }
+}
+
+fn service() -> u8 {
+    let places = Places::of_user();
+    crate::diagnostics::begin(&places, Mode::Service);
+    service::run(places)
 }
 
 fn start_log(command: &Command, arguments: &[OsString]) {
@@ -197,6 +221,11 @@ mod tests {
         assert_eq!(parsed(&["--check-config", "x.conf"]), Ok(Command::CheckConfig(Some("x.conf".into()))));
         assert_eq!(parsed(&["--service"]), Ok(Command::Service));
         assert_eq!(parsed(&["-v"]), Ok(Command::Version));
+        assert_eq!(parsed(&["--diagnostics"]), Ok(Command::Diagnostics { days: 7 }));
+        assert_eq!(parsed(&["--diagnostics=14"]), Ok(Command::Diagnostics { days: 14 }));
+        for days in ["0", "15", "-1", "x", ""] {
+            assert_eq!(parsed(&[&format!("--diagnostics={days}")]), Err("--diagnostics takes 1 to 14 days.".into()));
+        }
         assert_eq!(parsed(&["--nope"]), Err("Unknown option 'nope'.".into()));
     }
 }
