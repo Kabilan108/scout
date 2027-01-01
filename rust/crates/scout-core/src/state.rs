@@ -318,6 +318,24 @@ mod tests {
         assert_eq!(state.session().unwrap().tabs, [Path::new("/a"), Path::new("/new")]);
     }
 
+    /// scout -> elsewhere/folder and state.json -> ../real.json: that is elsewhere/real.json, not xdg/real.json.
+    #[test]
+    fn follows_links_as_the_kernel_does() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |below: &str| root.path().join(below);
+        fs::create_dir(at("xdg")).unwrap();
+        fs::create_dir_all(at("elsewhere/folder")).unwrap();
+        symlink("../elsewhere/folder", at("xdg/scout")).unwrap();
+        let state = StateFile { path: at("xdg/scout/state.json") };
+        symlink("../real.json", &state.path).unwrap();
+        fs::write(at("xdg/real.json"), "someone else's").unwrap();
+        state.set_font_size(Some(6.5)).unwrap();
+        assert_eq!(state.font_size(), Some(6.5));
+        assert!(state.path.is_symlink());
+        assert!(fs::read_to_string(at("elsewhere/real.json")).unwrap().contains("6.5"));
+        assert_eq!(fs::read_to_string(at("xdg/real.json")).unwrap(), "someone else's");
+    }
+
     #[test]
     fn replaces_the_file_a_link_names_and_keeps_its_mode() {
         let root = tempfile::tempdir().unwrap();

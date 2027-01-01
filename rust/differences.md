@@ -17,33 +17,26 @@ Tony decides on the first section before the switch. The others are for referenc
 5. **Shift moves files dropped from other programs.** The Qt build copies them. The cursor can still say "copy" until the drop,
    since the compositor doesn't tell scout about the key.
 6. **A file dialog stays above the window that asked for it.** The Qt build opens a window of its own.
-7. **Closing and zooming don't wait for a busy disk.** After a power cut, the last change of tabs or zoom may be forgotten.
-8. **A previewed file that changes is shown again** at once. The Qt build shows the old contents until the cursor leaves.
-9. **While a preview loads, the last one stays** for 0.15 seconds at most. Then the caption or "reading archive…" shows.
+7. **A previewed file that changes is shown again** at once. The Qt build shows the old contents until the cursor leaves.
+8. **While a preview loads, the last one stays** for 0.15 seconds at most. Then the caption or "reading archive…" shows.
    `J` and `K` do nothing until the new preview is there.
    While `j` or `k` is held down, photos show as fast as they load, a little behind the cursor. The Qt build only shows files
    that load before the next key.
-10. **Going back to a tab shows its files at once**, then lists the folder again.
-11. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
+9. **Going back to a tab shows its files at once**, then lists the folder again.
+10. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
     about 210 MB and the Qt build 65; with 100,000 files 260 and 100. Holding `j` at 120 keys a second takes about half of one
     core, and the Qt build a twentieth. Both keep up with the keys.
-12. **There is no `layered` theme.** `set theme layered` is an error here, and the palette doesn't offer it.
-13. **Scrolling has other distances.** A notch of the mouse wheel moves a list by six rows, and by three in the Qt build. On a
+11. **There is no `layered` theme.** `set theme layered` is an error here, and the palette doesn't offer it.
+12. **Scrolling has other distances.** A notch of the mouse wheel moves a list by six rows, and by three in the Qt build. On a
     touchpad a slow drag moves less than in the Qt build, and a flick keeps going for a while where the Qt build stops at once.
-14. **A key that is held down only moves, scrolls, zooms, marks and types.** Everything else needs a press each time: trashing,
+13. **A key that is held down only moves, scrolls, zooms, marks and types.** Everything else needs a press each time: trashing,
     pasting, undoing, opening, closing, and the second key of a sequence such as `pp`. The Qt build repeats all of them. If the
     computer stalls, the release can arrive late and one tap then counts as several.
 
 ## Safer with files
 
 - Nothing touches a copy that is still being made: "is still being copied". This also holds for a second scout.
-- A copied access list never gives the copy's new group more than others get. In the Qt build it can for the instant before the
-  mode is set.
-  The same goes for a folder's default list, which is for what is made there later. A move that had to take rights from it keeps
-  the original. The Qt build copies that list as it is and says nothing.
 - A move to another disk that would lose a program's file capabilities keeps the original and says so. The Qt build drops them.
-- When a failed bulk rename leaves files under other names and scout.log can't take the list, the card has all of it and scrolls.
-  The Qt build says that they are listed in the log.
 - Undoing the move of two names of one file works on a disk without creation times too. The Qt build leaves the second one alone
   there, since moving the first changes the only time it has to go by.
 - While a copy or a move runs, renames and new files also keep away from a copy that had to be called "name (2)".

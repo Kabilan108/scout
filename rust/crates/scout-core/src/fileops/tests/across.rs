@@ -235,16 +235,18 @@ fn restoring_folders_and_what_belongs_in_them() {
     assert!(calls.load(Ordering::Relaxed) <= 60);
 }
 
+/// An access list of these entries: what each is for, its rights, and the user or group.
+fn list_of(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+    let entry =
+        |&(tag, rights, id): &(u16, u16, u32)| [&tag.to_le_bytes()[..], &rights.to_le_bytes(), &id.to_le_bytes()].concat();
+    [2u32.to_le_bytes().to_vec(), entries.iter().flat_map(entry).collect()].concat()
+}
+
+const NO_ID: u32 = u32::MAX;
+
 /// An access list: the owner, one user, the group, the most that any of these may do, and everybody else.
 fn access_list(user: u32, [owner, one, group, mask, others]: [u16; 5]) -> Vec<u8> {
-    const NOBODY: u32 = u32::MAX;
-    let entries = [(0x01, owner, NOBODY), (0x02, one, user), (0x04, group, NOBODY), (0x10, mask, NOBODY), (0x20, others, NOBODY)];
-    let mut bytes = 2u32.to_le_bytes().to_vec();
-    for (tag, rights, id) in entries {
-        bytes.extend([u16::to_le_bytes(tag), rights.to_le_bytes()].concat());
-        bytes.extend(id.to_le_bytes());
-    }
-    bytes
+    list_of(&[(0x01, owner, NO_ID), (0x02, one, user), (0x04, group, NO_ID), (0x10, mask, NO_ID), (0x20, others, NO_ID)])
 }
 
 fn attribute(path: &Path, name: &str) -> Option<Vec<u8>> {
@@ -730,20 +732,12 @@ fn a_list_never_lets_the_new_group_in() {
     let p = run_on(host, copy(&sources, beta.clone()));
     let lost = ["listed", "folder"].map(|name| without_its_group(&src.join(name), &beta.join(name), group));
     assert_eq!(p.errors, lost);
-    // Not for a moment more than others get.
-    assert_eq!(*seen.lock().unwrap(), [0o600, 0o711]);
-    assert_eq!([mode(beta.join("listed")), mode(beta.join("folder"))], [0o600, 0o711]);
-    // As changing the mode does: the mask is what is left, and the entries below it stay.
+    // The mode shows the most anyone but the owner may do, which the named user still needs.
+    assert_eq!(*seen.lock().unwrap(), [0o660, 0o771]);
+    assert_eq!([mode(beta.join("listed")), mode(beta.join("folder"))], [0o660, 0o771]);
+    // The group's own entry is what others get, from the moment the list is there.
     let list = |name: &str| list_rights(&attribute(&beta.join(name), ACCESS).unwrap());
-    assert_eq!([list("listed"), list("folder")], [[6, 6, 4, 0, 0], [7, 7, 5, 1, 1]]);
-
-    // To the byte what setting the whole list and then the mode gives, as the Qt build does it.
-    for (name, narrow) in [("listed", 0o600), ("folder", 0o711)] {
-        chmod(src.join(name), narrow);
-        assert_eq!(attribute(&beta.join(name), ACCESS), attribute(&src.join(name), ACCESS), "{name}");
-    }
-    chmod(src.join("listed"), 0o660);
-    chmod(src.join("folder"), 0o771);
+    assert_eq!([list("listed"), list("folder")], [[6, 6, 0, 6, 0], [7, 7, 1, 7, 1]]);
 
     // With its group, a copy keeps the list as it is.
     let kept = tree.path().join("kept");
@@ -1203,9 +1197,10 @@ fn a_default_list_gives_the_new_group_no_more_than_others() {
     assert_eq!(p.moved, [(sources[1].clone(), other.path().join("same"))]);
     assert!(exists(&sources[0]) && !exists(&sources[1]));
     // Nothing else about it changed.
-    assert_eq!((list_rights(&attribute(&wide, DEFAULT).unwrap()), mode(&wide)), ([7, 7, 7, 0, 0], 0o755));
+    assert_eq!((list_rights(&attribute(&wide, DEFAULT).unwrap()), mode(&wide)), ([7, 7, 0, 7, 0], 0o755));
     write(wide.join("later"), "x");
-    assert_eq!(mode(wide.join("later")) & 0o077, 0);
+    let [_, _, group_gets, _, others_get] = list_rights(&attribute(&wide.join("later"), ACCESS).unwrap());
+    assert_eq!((group_gets, others_get), (0, 0));
     assert_eq!(attribute(&other.path().join("same"), DEFAULT), Some(access_list(me, [7, 5, 5, 5, 5])));
 
     // With its group, it keeps the list.
@@ -1213,6 +1208,114 @@ fn a_default_list_gives_the_new_group_no_more_than_others() {
     assert_eq!(p.errors, [""; 0]);
     let p = run(move_to(&[tree.path().join("beta/wide")], other.path().to_owned()));
     assert_eq!((p.errors, list_rights(&attribute(&other.path().join("wide (2)"), DEFAULT).unwrap())), (vec![], [7, 7, 7, 7, 0]));
+}
+
+/// The cases of the Qt build's listsGiveACopysNewGroupNoMoreThanOthers.
+#[test]
+fn lists_give_a_copys_new_group_no_more_than_others() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let (src, beta) = (tree.path().join("src"), tree.path().join("beta"));
+    // The rights of the owner, of nobody, of the group, the most of these, and of others.
+    let with_user = |rights| access_list(65534, rights);
+    let with_group = |[owner, one, group, most, others]: [u16; 5]| {
+        list_of(&[(1, owner, NO_ID), (4, group, NO_ID), (8, one, 65534), (0x10, most, NO_ID), (0x20, others, NO_ID)])
+    };
+    let short = |[owner, group, others]: [u16; 3]| list_of(&[(1, owner, NO_ID), (4, group, NO_ID), (0x20, others, NO_ID)]);
+    let items = [
+        ("named", 0o660, ACCESS, with_user([6, 6, 6, 6, 0]), with_user([6, 6, 0, 6, 0]), 0o660, true),
+        ("grouped", 0o660, ACCESS, with_group([6, 4, 6, 6, 0]), with_group([6, 4, 0, 4, 0]), 0o640, true),
+        ("nothing", 0o660, ACCESS, with_user([6, 6, 0, 6, 0]), with_user([6, 6, 0, 6, 0]), 0o660, false),
+        // The mask takes from the group what others don't get, until it is widened.
+        ("masked", 0o644, ACCESS, with_user([6, 4, 6, 4, 4]), with_user([6, 4, 4, 4, 4]), 0o644, false),
+        // Then nobody may do less, so the mask and the mode stay.
+        ("hidden", 0o644, ACCESS, with_user([6, 0, 2, 4, 4]), with_user([6, 0, 0, 4, 4]), 0o644, false),
+        ("team", 0o2755, DEFAULT, with_user([7, 5, 7, 7, 0]), with_user([7, 5, 0, 5, 0]), 0o755, true),
+        ("bare", 0o2755, DEFAULT, short([7, 7, 0]), short([7, 0, 0]), 0o755, true),
+        ("plain", 0o755, DEFAULT, with_user([7, 5, 7, 7, 0]), with_user([7, 5, 0, 5, 0]), 0o755, true),
+    ];
+    for (name, before, kind, had, ..) in &items {
+        let path = src.join(name);
+        if *kind == ACCESS {
+            write(&path, "x")
+        } else {
+            fs::create_dir_all(&path).unwrap()
+        }
+        give_to(&path, group);
+        if !chmod_special(&path, *before) || !give(&path, kind, had) {
+            return;
+        }
+        assert_eq!(mode(&path), *before, "{name}");
+    }
+    let sources: Vec<_> = items.iter().map(|(name, ..)| src.join(name)).collect();
+    let check = |into: &Path| {
+        for (name, _, kind, _, copied, after, _) in &items {
+            assert_eq!((attribute(&into.join(name), kind).as_ref(), mode(into.join(name))), (Some(copied), *after), "{name}");
+        }
+    };
+    let p = run_on(without_group(group), copy(&sources, beta.clone()));
+    check(&beta);
+    let less = |into: &Path, name: &str| without_its_group(&src.join(name), &into.join(name), group);
+    let lost: Vec<_> = items.iter().filter(|item| item.6).map(|(name, ..)| less(&beta, name)).collect();
+    assert_eq!(p.errors, lost);
+
+    let p = run_on(without_group(group), move_to(&sources, other.path().to_owned()));
+    check(other.path());
+    let (mut errors, mut moved) = (Vec::new(), Vec::new());
+    for (name, before, kind, had, _, _, is_less) in &items {
+        let path = src.join(name);
+        if !is_less {
+            assert!(!exists(&path), "{name}");
+            moved.push((path, other.path().join(name)));
+            continue;
+        }
+        errors.push(format!("{}: copied, but the original was kept: the copy lacks some of its metadata", path.display()));
+        if before & 0o2000 != 0 {
+            errors.push(format!("{}: copied without its setgid bit (Operation not permitted)", path.display()));
+        }
+        errors.push(less(other.path(), name));
+        assert_eq!((attribute(&path, kind).as_ref(), mode(&path)), (Some(had), *before), "{name}");
+    }
+    assert_eq!((p.errors, p.moved), (errors, moved));
+}
+
+#[test]
+fn a_list_in_an_unknown_form_is_narrowed_through_the_mode() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let (secret, beta) = (tree.path().join("secret"), tree.path().join("beta"));
+    write(&secret, "x");
+    give_to(&secret, group);
+    chmod(&secret, 0o660);
+    let unknown = [&3u32.to_le_bytes()[..], &access_list(0, [6, 6, 6, 6, 0])[4..]].concat();
+    let (given, seen) = (unknown.clone(), Arc::new(Mutex::new(Vec::new())));
+    let host = Host {
+        list_attributes: Box::new(|_, buffer| {
+            let names = b"system.posix_acl_access\0";
+            if !buffer.is_empty() {
+                buffer[..names.len()].copy_from_slice(names);
+            }
+            Ok(names.len())
+        }),
+        get_attribute: Box::new(move |_, _, buffer| {
+            if !buffer.is_empty() {
+                buffer[..given.len()].copy_from_slice(&given);
+            }
+            Ok(given.len())
+        }),
+        set_attribute: {
+            let seen = Arc::clone(&seen);
+            Box::new(move |_, _, value| {
+                seen.lock().unwrap().push(value.to_vec());
+                Ok(())
+            })
+        },
+        ..without_group(group)
+    };
+    let p = run_on(host, copy(std::slice::from_ref(&secret), beta.clone()));
+    assert_eq!(p.errors, [without_its_group(&secret, &beta.join("secret"), group)]);
+    assert_eq!((seen.lock().unwrap().as_slice(), mode(beta.join("secret"))), (&[unknown][..], 0o600));
 }
 
 /// Some network disks say yes and do nothing.
