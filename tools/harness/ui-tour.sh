@@ -120,11 +120,16 @@ tour() {
     launch "$BIN" "$PICTURES/00.ppm"
     wtype -P j -s 1600 -p j &
     local holding=$!
-    shot "$theme-21-held-j-a" 0.9
-    shot "$theme-22-held-j-b" 0.25
-    shot "$theme-23-held-j-c" 0.25
+    sleep 0.9
+    shot "$theme-21-held-j-a" 0
+    sleep 0.25
+    shot "$theme-22-held-j-b" 0
+    sleep 0.25
+    shot "$theme-23-held-j-c" 0
     wait "$holding"
     shot "$theme-24-held-j-released" 1
+    local -a held=("$OUT/$theme"-2[1-4]-held-j-*.png)
+    [ "$(sha256sum "${held[@]}" | cut -d' ' -f1 | sort -u | wc -l)" = 4 ] || fail "the screen stood still while j was held"
     quit_scout
     cat >> "$XDG_CONFIG_HOME/scout/scout.conf" <<EOF
 action share 'Share on PageBin' --files-only --copy-output $HARNESS/share-ok
