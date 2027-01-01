@@ -29,9 +29,6 @@ Tony decides on the first section before the switch. The others are for referenc
 11. **There is no `layered` theme.** `set theme layered` is an error here, and the palette doesn't offer it.
 12. **Scrolling has other distances.** A notch of the mouse wheel moves a list by six rows, and by three in the Qt build. On a
     touchpad a slow drag moves less than in the Qt build, and a flick keeps going for a while where the Qt build stops at once.
-13. **A key that is held down only moves, scrolls, zooms, marks and types.** Everything else needs a press each time: trashing,
-    pasting, undoing, opening, closing, and the second key of a sequence such as `pp`. The Qt build repeats all of them. If the
-    computer stalls, the release can arrive late and one tap then counts as several.
 
 ## Safer with files
 

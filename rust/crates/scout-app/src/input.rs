@@ -85,10 +85,11 @@ impl Scout {
             return !space;
         }
         if let Some(prompt) = &self.prompt {
-            return prompt.style() != Style::Confirm;
+            // Backspace closes an empty one, and would go on to leave the folder.
+            return prompt.style() != Style::Confirm && !(event.key == RuneKey::Backspace && prompt.edit.text.is_empty());
         }
         if self.naming() && !dialog::is_for_the_window(event) {
-            return true;
+            return event.key != RuneKey::Tab;
         }
         let Some(token) = token(event) else { return false };
         if self.overlays.open.is_some() {

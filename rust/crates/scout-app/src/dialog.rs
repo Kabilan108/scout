@@ -38,7 +38,7 @@ pub struct Dialog {
     /// Save: the file name.
     pub name: Option<TextEdit>,
     /// Keys go to the name instead of the files. The field's own flag turns false with every click beside it.
-    naming: bool,
+    pub naming: bool,
     /// Which of the request's filters is on.
     pub filter: Option<usize>,
     /// What the request's choices are set to: an option's id, or "true" or "false".

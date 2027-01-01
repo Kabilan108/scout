@@ -118,6 +118,37 @@ fn a_question_takes_no_repeated_answer() {
     assert!(w.path("home/b").exists());
 }
 
+#[test]
+fn a_held_backspace_empties_a_prompt_and_stays() {
+    let mut w = open();
+    w.keys("/ab");
+    w.hold(Key::Backspace, NONE, 5);
+    assert!(w.rt.state.prompt.as_ref().is_some_and(|prompt| prompt.edit.text.is_empty()));
+    assert_eq!(w.rt.state.current.path, w.path("home"));
+    w.press(Key::Backspace, NONE);
+    assert!(w.rt.state.prompt.is_none(), "a press closes it");
+}
+
+#[test]
+fn a_held_tab_leaves_the_name_once() {
+    let root = tree();
+    let folder = root.path().join("home");
+    let request = ChooserRequest {
+        mode: ChooserMode::Save,
+        current_name: "new".into(),
+        current_folder: folder,
+        ..ChooserRequest::default()
+    };
+    let app = dialog_app(places(root.path()), request, Reply::new(|_| ()), None);
+    let mut w = Window::of(root, app);
+    let naming = |w: &Window| w.rt.state.dialog.as_ref().unwrap().naming;
+    let before = naming(&w);
+    w.hold(Key::Tab, NONE, 1);
+    assert_ne!(naming(&w), before);
+    w.hold(Key::Tab, NONE, 1);
+    assert_eq!(naming(&w), before);
+}
+
 /// Entering a folder must not go on to the first file in it.
 #[test]
 fn a_held_key_enters_folders_and_opens_no_file() {
