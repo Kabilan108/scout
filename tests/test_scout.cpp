@@ -5786,7 +5786,10 @@ private slots:
         const QString capable = from + QStringLiteral("/capable"), plain = from + QStringLiteral("/plain");
         writeFile(capable);
         writeFile(plain);
-        const auto reset = qScopeGuard([] { fakeCapabilities = false; });
+        const auto reset = qScopeGuard([] {
+            fakeCapabilities = false;
+            syncHook = {};
+        });
         fakeCapabilities = true;
         TaskManager tasks;
         QSignalSpy finished(&tasks, &TaskManager::taskFinished);
@@ -5807,7 +5810,6 @@ private slots:
         writeFile(later);
         QVERIFY(QDir().mkpath(into + QStringLiteral("/later")));
         fakeCapabilities = false;
-        const auto resetSync = qScopeGuard([] { syncHook = {}; });
         // Runs once everything is copied and before any original is removed.
         syncHook = [] {
             fakeCapabilities = true;
@@ -6036,9 +6038,11 @@ private slots:
                                   QStringLiteral("crossDeviceMoveToRamfsKeepsWhatItCannotHold")});
             QVERIFY(child.waitForFinished(2 * 60 * 1000));
             const QString output = QString::fromLocal8Bit(child.readAll());
-            if (!output.contains(QLatin1String("Start testing")))
+            QVERIFY2(child.exitStatus() == QProcess::NormalExit, qPrintable(output));
+            // unshare says why it couldn't start the run.
+            if (!output.contains(QLatin1String("Start testing")) && output.startsWith(QLatin1String("unshare:")))
                 QSKIP(qPrintable(QStringLiteral("no user namespaces here: ") + output.trimmed()));
-            QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, qPrintable(output));
+            QVERIFY2(child.exitCode() == 0, qPrintable(output));
             for (const QString &line : output.split(u'\n'))
                 if (line.startsWith(QLatin1String("SKIP   : ScoutTest::crossDeviceMoveToRamfsKeepsWhatItCannotHold")))
                     QSKIP(qPrintable(QStringLiteral("child: ") + line.trimmed()));
