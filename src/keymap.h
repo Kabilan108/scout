@@ -49,6 +49,8 @@ public:
     QList<Continuation> continuations() const;
     QList<Binding> bindings() const { return m_bindings.values(); }
     const Binding *binding(const QString &sequence) const { return exact(parseSequence(sequence)); }
+    // What a key runs on its own: nothing was typed before it, and no longer binding starts with it.
+    const Binding *alone(const QString &token) const;
     bool isFromConfig(const QString &sequence) const;
     QString keysFor(const QString &command) const;
 

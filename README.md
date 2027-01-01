@@ -73,6 +73,12 @@ places and then copy, trash, or drag them together. Visual mode ends when you
 leave the folder or run a command such as `yy` or `dD`, which then acts on
 everything marked.
 
+A held key moves, scrolls, zooms, marks (`Space`) and types. Everything else
+needs a press each time: trashing, pasting, undoing, opening a file, closing a
+tab, `Enter`, `Esc`, and the second key of a sequence such as `pp`. Held `l`
+goes down folders but doesn't open the file it ends on. If the desktop stalls,
+the key's release can arrive late, and one tap would otherwise count as several.
+
 ## Palette, search, and properties
 
 `Ctrl-k` opens the command palette. Each row is a command: what it does, its

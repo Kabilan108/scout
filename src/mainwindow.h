@@ -129,6 +129,8 @@ private:
     void error(const QString &text) { message(text, StatusBar::Level::Error); }
 
     void runFromKeys(const KeyMap::Result &result);
+    // For a key the system repeats: whether it moves, scrolls, zooms or marks, which go on while a key is held.
+    bool runsWhileHeld(const QKeyEvent *event) const;
     // How a command was started, for the log: "quit (key <C-q>)".
     QString trigger(const QString &command) const;
 

@@ -216,6 +216,11 @@ bool KeyMap::hasLonger(const QStringList &keys) const {
     return false;
 }
 
+const Binding *KeyMap::alone(const QString &token) const {
+    const QStringList keys{normalizeToken(token)};
+    return token.isEmpty() || isPending() || hasLonger(keys) ? nullptr : exact(keys);
+}
+
 bool KeyMap::hasAmbiguousExact() const { return !m_pending.isEmpty() && exact(m_pending) && hasLonger(m_pending); }
 
 KeyMap::Result KeyMap::feed(const QString &rawToken) {

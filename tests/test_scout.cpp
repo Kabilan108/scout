@@ -415,6 +415,57 @@ private:
         QTest::keyClick(target, k, mods);
     }
 
+    // Waits for running tasks and for the listing and preview they change.
+    static void settle(MainWindow &w) {
+        QTRY_COMPARE(w.tasks()->activeCount(), 0);
+        QTest::qWait(20);
+        QTRY_VERIFY(w.isIdle());
+    }
+
+    // Sends one event of a held key to the prompt, if one is open, or else to the window.
+    static void sendHeld(MainWindow &w, QEvent::Type type, Qt::Key k, Qt::KeyboardModifiers mods, bool repeat) {
+        QString text;
+        if (k >= Qt::Key_A && k <= Qt::Key_Z && !(mods & Qt::ControlModifier))
+            text = (mods & Qt::ShiftModifier) ? QString(QChar(char16_t(k))) : QString(QChar(char16_t(k))).toLower();
+        else if (k == Qt::Key_Space)
+            text = QStringLiteral(" ");
+        else if (k == Qt::Key_Return)
+            text = QStringLiteral("\r");
+        else if (k == Qt::Key_Backspace)
+            text = QStringLiteral("\b");
+        else if (k == Qt::Key_Escape)
+            text = QStringLiteral("\x1b");
+        else if (k == Qt::Key_Delete)
+            text = QStringLiteral("\x7f");
+        else if (k > Qt::Key_Space && k < 0x7f)
+            text = QString(QChar(char16_t(k)));
+        QWidget *target = w.prompt()->isOpen() ? static_cast<QWidget *>(w.prompt()->edit()) : &w;
+        QKeyEvent event(type, k, mods, text, repeat);
+        QApplication::sendEvent(target, &event);
+    }
+
+    // Presses a key and then repeats it as Qt does while it is held, or when its release comes late after a stall:
+    // a release and a press, both marked as repeats. The window settles after each press.
+    static void hold(MainWindow &w, Qt::Key k, int repeats, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        sendHeld(w, QEvent::KeyPress, k, mods, false);
+        settle(w);
+        for (int i = 0; i < repeats; ++i) {
+            sendHeld(w, QEvent::KeyRelease, k, mods, true);
+            sendHeld(w, QEvent::KeyPress, k, mods, true);
+            settle(w);
+        }
+        sendHeld(w, QEvent::KeyRelease, k, mods, false);
+    }
+
+    // home/alpha/deep/one and the files b to f, as in the Rust port's tests of held keys. Returns home.
+    QString heldTree() {
+        const QString home = m_root.path() + QStringLiteral("/held-") + QString::number(++m_trees) + QStringLiteral("/home");
+        QDir().mkpath(home + QStringLiteral("/alpha/deep"));
+        for (const char *file : {"alpha/deep/one", "b", "c", "d", "e", "f"})
+            writeFile(home + u'/' + QLatin1String(file), "text");
+        return home;
+    }
+
     static QString currentName(MainWindow &w) {
         const FileEntry *e = w.currentEntry();
         return e ? e->name : QString();
@@ -3468,6 +3519,310 @@ private slots:
                          qPrintable(a.keys.join(QString()) + QStringLiteral(" / ") + b.keys.join(QString())));
         QVERIFY(std::none_of(all.begin(), all.end(), [](const Binding &b) { return b.fromConfig; }));
         QVERIFY(config::analyze(QString(), w.commands(), w.defaultKeys()).errors.isEmpty());
+    }
+
+    // The Rust port's commands::runs_while_held has the same list, with enter as a rule of its own.
+    void onlyMovingScrollingZoomingAndMarkingRunWhileAKeyIsHeld() {
+        MainWindow w(heldTree(), false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        QStringList held;
+        for (const CommandDef *def : w.commands().all())
+            if (def->runsWhileHeld)
+                held << def->name;
+        held.sort();
+        QCOMPARE(held, (QStringList{
+                           QStringLiteral("back"),         QStringLiteral("bottom"),       QStringLiteral("down"),
+                           QStringLiteral("enter"),        QStringLiteral("forward"),      QStringLiteral("half-page-down"),
+                           QStringLiteral("half-page-up"), QStringLiteral("leave"),        QStringLiteral("next-tab"),
+                           QStringLiteral("page-down"),    QStringLiteral("page-up"),      QStringLiteral("prev-tab"),
+                           QStringLiteral("preview-down"), QStringLiteral("preview-up"),   QStringLiteral("search-next"),
+                           QStringLiteral("search-prev"),  QStringLiteral("toggle-mark"),  QStringLiteral("top"),
+                           QStringLiteral("up"),           QStringLiteral("zoom-in"),      QStringLiteral("zoom-out"),
+                       }));
+        // A binding with arguments, such as gh for "cd ~", needs a fresh press like cd itself.
+        w.keymap()->bind(QStringLiteral("x"), QStringLiteral("down 2"));
+        hold(w, Qt::Key_X, 2);
+        QCOMPARE(currentName(w), QStringLiteral("b"));
+    }
+
+    void movesGoOnWhileAKeyIsHeld() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        hold(w, Qt::Key_J, 3);
+        QCOMPARE(currentName(w), QStringLiteral("e"));
+        hold(w, Qt::Key_Up, 1);
+        QCOMPARE(currentName(w), QStringLiteral("c"));
+        keys(w, QStringLiteral("2"));
+        hold(w, Qt::Key_J, 1);
+        QCOMPARE(currentName(w), QStringLiteral("f")); // a count is for the press alone
+        keys(w, QStringLiteral("gg"));
+        hold(w, Qt::Key_Space, 2);
+        QCOMPARE(w.marks()->size(), 3);
+
+        Theme &theme = Theme::instance();
+        const auto restore = qScopeGuard([&theme] { theme.resetZoom(); });
+        const double size = theme.font().pointSizeF();
+        hold(w, Qt::Key_Equal, 2, Qt::ControlModifier);
+        QCOMPARE(theme.font().pointSizeF(), size + 3);
+        hold(w, Qt::Key_Minus, 1, Qt::ControlModifier);
+        QCOMPARE(theme.font().pointSizeF(), size + 1);
+    }
+
+    void onePressTrashesOnce() {
+        const QString home = heldTree(), trash = home + QStringLiteral("/../data/Trash/files");
+        const auto data = ownDataHome(home + QStringLiteral("/../data"));
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("j"));
+        hold(w, Qt::Key_Delete, 3);
+        QCOMPARE(namesIn(trash), QStringList{QStringLiteral("b")});
+        QCOMPARE(namesIn(home), (QStringList{QStringLiteral("alpha"), QStringLiteral("c"), QStringLiteral("d"),
+                                             QStringLiteral("e"), QStringLiteral("f")}));
+        hold(w, Qt::Key_Delete, 0);
+        QCOMPARE(namesIn(trash).size(), 2); // each press counts
+    }
+
+    void aRepeatFinishesNoSequence() {
+        const QString home = heldTree(), trash = home + QStringLiteral("/../data/Trash/files");
+        const auto data = ownDataHome(home + QStringLiteral("/../data"));
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("G"));
+        hold(w, Qt::Key_G, 2);
+        QCOMPARE(currentName(w), QStringLiteral("f")); // no gg
+        key(w, Qt::Key_Escape);
+        QVERIFY(!w.keymap()->isPending());
+
+        w.cd(home + QStringLiteral("/b"));
+        settle(w);
+        keys(w, QStringLiteral("yy"));
+        hold(w, Qt::Key_Delete, 0);
+        QCOMPARE(namesIn(trash).size(), 1);
+        hold(w, Qt::Key_U, 2);
+        QCOMPARE(namesIn(trash).size(), 1); // u alone undoes nothing
+        keys(w, QStringLiteral("u"));
+        settle(w);
+        QCOMPARE(namesIn(trash).size(), 0); // a second press does
+
+        w.cd(home + QStringLiteral("/alpha"));
+        settle(w);
+        hold(w, Qt::Key_P, 2);
+        QCOMPARE(namesIn(home + QStringLiteral("/alpha")), QStringList{QStringLiteral("deep")}); // p alone pastes nothing
+        keys(w, QStringLiteral("p"));
+        settle(w);
+        QCOMPARE(namesIn(home + QStringLiteral("/alpha")), (QStringList{QStringLiteral("b"), QStringLiteral("deep")}));
+    }
+
+    void undoAndPasteHappenOncePerPress() {
+        const QString home = heldTree(), trash = home + QStringLiteral("/../data/Trash/files");
+        const auto data = ownDataHome(home + QStringLiteral("/../data"));
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("j"));
+        hold(w, Qt::Key_Delete, 0);
+        hold(w, Qt::Key_Delete, 0);
+        QCOMPARE(namesIn(trash).size(), 2);
+        hold(w, Qt::Key_Z, 3, Qt::ControlModifier);
+        QCOMPARE(namesIn(trash).size(), 1);
+
+        w.cd(home + QStringLiteral("/f"));
+        settle(w);
+        keys(w, QStringLiteral("yy"));
+        w.cd(home + QStringLiteral("/alpha"));
+        settle(w);
+        hold(w, Qt::Key_V, 3, Qt::ControlModifier);
+        QCOMPARE(namesIn(home + QStringLiteral("/alpha")), (QStringList{QStringLiteral("deep"), QStringLiteral("f")}));
+    }
+
+    void aHeldKeyClosesOneTabAndNoWindow() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        key(w, Qt::Key_T, Qt::ControlModifier);
+        key(w, Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(w.tabCount(), 3);
+        hold(w, Qt::Key_Q, 5);
+        QCOMPARE(w.tabCount(), 2);
+        QVERIFY(w.isVisible());
+        hold(w, Qt::Key_W, 0);
+        hold(w, Qt::Key_Q, 2);
+        QCOMPARE(w.tabCount(), 2); // it closed the task list
+        hold(w, Qt::Key_Q, 0);
+        QCOMPARE(w.tabCount(), 1);
+    }
+
+    void aQuestionTakesNoRepeatedAnswer() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("jd"));
+        hold(w, Qt::Key_X, 2, Qt::ShiftModifier);
+        QVERIFY(w.prompt()->isOpen()); // it still asks
+        QCOMPARE(w.prompt()->style(), PromptSpec::Style::Confirm);
+        hold(w, Qt::Key_Escape, 2);
+        QVERIFY(!w.prompt()->isOpen());
+        QVERIFY(QFile::exists(home + QStringLiteral("/b")));
+    }
+
+    // Holding l walks down folders, but nothing opens the file it ends on.
+    void aHeldKeyEntersFoldersAndOpensNoFile() {
+        const QList<QPair<Qt::Key, QString>> cases = {
+            {Qt::Key_L, QStringLiteral("/alpha/deep")},
+            {Qt::Key_Right, QStringLiteral("/alpha/deep")},
+            {Qt::Key_Return, QStringLiteral("/alpha")},
+        };
+        for (const auto &[k, below] : cases) {
+            const QString home = heldTree();
+            ChooserRequest request;
+            request.currentFolder = home;
+            int answers = 0;
+            MainWindow w(home, false);
+            w.setChooser(request, [&answers](const ChooserResult &) { ++answers; });
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            hold(w, k, 5);
+            QCOMPARE(w.cwd(), home + below);
+            QCOMPARE(answers, 0);
+            w.cd(home + QStringLiteral("/alpha/deep"));
+            settle(w);
+            hold(w, k, 0);
+            QCOMPARE(answers, 1); // a press still chooses
+        }
+        for (const Qt::Key k : {Qt::Key_L, Qt::Key_Return}) {
+            const QString home = heldTree();
+            MainWindow w(home, false);
+            w.show();
+            w.cd(home + QStringLiteral("/b"));
+            settle(w);
+            QCOMPARE(currentName(w), QStringLiteral("b"));
+            const qsizetype before = m_launches.size();
+            hold(w, k, 3);
+            QCOMPARE(m_launches.size(), before + 1);
+            QVERIFY(m_launches.last().join(u' ').contains(QStringLiteral("/b")));
+        }
+    }
+
+    void textPromptsKeepTheirRepeat() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        w.cd(home + QStringLiteral("/b"));
+        settle(w);
+        keys(w, QStringLiteral("a"));
+        QVERIFY(w.prompt()->isOpen());
+        hold(w, Qt::Key_X, 3);
+        QCOMPARE(w.prompt()->text(), QStringLiteral("xxxx"));
+        hold(w, Qt::Key_Backspace, 5);
+        QCOMPARE(w.prompt()->text(), QString());
+        QVERIFY(w.prompt()->isOpen()); // a repeat doesn't close it, or go on to the folder above
+        QCOMPARE(w.cwd(), home);
+        hold(w, Qt::Key_Escape, 0);
+        QVERIFY(!w.prompt()->isOpen());
+
+        key(w, Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(w.prompt()->isOpen());
+        QCOMPARE(w.picker()->selectedIndex(), 0);
+        hold(w, Qt::Key_Down, 3);
+        QCOMPARE(w.picker()->selectedIndex(), 4);
+        hold(w, Qt::Key_Escape, 0);
+
+        const qsizetype before = m_launches.size();
+        keys(w, QStringLiteral("f"));
+        hold(w, Qt::Key_Return, 3);
+        QVERIFY(!w.prompt()->isOpen());
+        QCOMPARE(m_launches.size(), before); // the Enter that closed the filter opens nothing
+        QCOMPARE(currentName(w), QStringLiteral("b"));
+    }
+
+    void previewsFollowAHeldKey() {
+        const QString home = heldTree();
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        keys(w, QStringLiteral("j"));
+        settle(w);
+        QCOMPARE(w.preview()->path(), home + QStringLiteral("/b"));
+        // The key stays down throughout: no release that isn't a repeat comes in between.
+        sendHeld(w, QEvent::KeyPress, Qt::Key_J, Qt::NoModifier, false);
+        for (const char *name : {"c", "d", "e"}) {
+            QTRY_COMPARE(w.preview()->path(), home + u'/' + QLatin1String(name));
+            sendHeld(w, QEvent::KeyRelease, Qt::Key_J, Qt::NoModifier, true);
+            sendHeld(w, QEvent::KeyPress, Qt::Key_J, Qt::NoModifier, true);
+        }
+        QTRY_COMPARE(w.preview()->path(), home + QStringLiteral("/f"));
+        sendHeld(w, QEvent::KeyRelease, Qt::Key_J, Qt::NoModifier, false);
+        QCOMPARE(currentName(w), QStringLiteral("f"));
+    }
+
+    void picturesShowWhileAKeyIsHeld() {
+        const QString home = m_root.path() + QStringLiteral("/pictures-") + QString::number(++m_trees);
+        QDir().mkpath(home);
+        auto colorOf = [](int number) { return QColor::fromHsv(number * 37 % 360, 255, 200).rgb() & 0xffffff; };
+        for (int number = 0; number < 31; ++number) {
+            QImage image(500, 500, QImage::Format_RGB32);
+            image.fill(colorOf(number));
+            QVERIFY(image.save(home + QStringLiteral("/%1.png").arg(number, 2, 10, QChar(u'0'))));
+        }
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        // The number of the picture in the pane, -1 for none, or -2 if its pixels belong to another.
+        auto shown = [&w, &colorOf]() -> int {
+            if (!w.preview()->imageShown())
+                return -1;
+            const int number = QFileInfo(w.preview()->imageView()->path()).completeBaseName().toInt();
+            const QImage image = w.preview()->imageView()->image();
+            return (image.pixel(image.width() / 2, image.height() / 2) & 0xffffff) == colorOf(number) ? number : -2;
+        };
+        QElapsedTimer started;
+        started.start();
+        w.cd(home + QStringLiteral("/15.png"));
+        QTRY_COMPARE(shown(), 15);
+        const qint64 takes = started.elapsed();
+        keys(w, QStringLiteral("gg"));
+        QTRY_COMPARE(shown(), 0);
+
+        // Holds a key for 30 rows at 30 repeats a second, or three a load if that is slower. Gives the pictures shown.
+        auto held = [&](Qt::Key k) {
+            QList<int> seen{shown()};
+            const int slice = int(std::max<qint64>(33, takes / 3) / 4);
+            for (int move = 0; move < 30; ++move) {
+                if (move > 0)
+                    sendHeld(w, QEvent::KeyRelease, k, Qt::NoModifier, true);
+                sendHeld(w, QEvent::KeyPress, k, Qt::NoModifier, move > 0);
+                for (int i = 0; i < 4; ++i) {
+                    QTest::qWait(slice);
+                    if (const int now = shown(); now != -1 && now != seen.last())
+                        seen << now;
+                }
+            }
+            sendHeld(w, QEvent::KeyRelease, k, Qt::NoModifier, false);
+            return seen;
+        };
+        auto listed = [](const QList<int> &numbers) {
+            QStringList out;
+            for (const int n : numbers)
+                out << QString::number(n);
+            return out.join(u' ');
+        };
+        const QList<int> down = held(Qt::Key_J);
+        QVERIFY2(down.size() >= 5, qPrintable(listed(down)));
+        QVERIFY2(std::is_sorted(down.begin(), down.end()) && !down.contains(-2), qPrintable(listed(down)));
+        QTRY_COMPARE(shown(), 30);
+        QCOMPARE(currentName(w), QStringLiteral("30.png"));
+        const QList<int> up = held(Qt::Key_K);
+        QVERIFY2(up.size() >= 5, qPrintable(listed(up)));
+        QVERIFY2(std::is_sorted(up.rbegin(), up.rend()) && !up.contains(-2), qPrintable(listed(up)));
+        QTRY_COMPARE(shown(), 0);
     }
 
     void configCheckFindsErrorsAndOverrides() {
