@@ -33,7 +33,6 @@ Tony decides on the first section before the switch. The others are for referenc
 ## Safer with files
 
 - Nothing touches a copy that is still being made: "is still being copied". This also holds for a second scout.
-- A move to another disk that would lose a program's file capabilities keeps the original and says so. The Qt build drops them.
 - Undoing the move of two names of one file works on a disk without creation times too. The Qt build leaves the second one alone
   there, since moving the first changes the only time it has to go by.
 - While a copy or a move runs, renames and new files also keep away from a copy that had to be called "name (2)".

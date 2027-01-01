@@ -6,7 +6,7 @@ use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rustix::fs::{CWD, Gid, XattrFlags, fchown, fgetxattr, flistxattr, fsetxattr, symlinkat, syncfs};
+use rustix::fs::{CWD, Gid, Mode, XattrFlags, fchmod, fchown, fgetxattr, flistxattr, fsetxattr, symlinkat, syncfs};
 use rustix::io::{Errno, Result};
 
 use super::across::{Move, Waiting};
@@ -59,6 +59,8 @@ pub(super) type ListAttributes = dyn Fn(BorrowedFd<'_>, &mut [u8]) -> Result<usi
 pub(super) type GetAttribute = dyn Fn(BorrowedFd<'_>, &[u8], &mut [u8]) -> Result<usize> + Send;
 /// Gives an open file or folder to a group.
 pub(super) type SetGroup = dyn Fn(BorrowedFd<'_>, u32) -> Result<()> + Send;
+/// Gives an open file or folder a mode.
+pub(super) type SetMode = dyn Fn(BorrowedFd<'_>, Mode) -> Result<()> + Send;
 pub(super) type LookUp = dyn Fn(&Job) -> Claims + Send;
 
 /// What a job needs from around it.
@@ -71,6 +73,7 @@ pub(super) struct Host {
     pub list_attributes: Box<ListAttributes>,
     pub get_attribute: Box<GetAttribute>,
     pub set_group: Box<SetGroup>,
+    pub set_mode: Box<SetMode>,
     /// What a job is going to work on. Can hang on a dead network mount.
     pub look_up: Box<LookUp>,
 }
@@ -85,6 +88,7 @@ impl Default for Host {
             list_attributes: Box::new(|file, buffer| flistxattr(file, buffer)),
             get_attribute: Box::new(|file, name, buffer| fgetxattr(file, name, buffer)),
             set_group: Box::new(|file, group| fchown(file, None, Some(Gid::from_raw(group)))),
+            set_mode: Box::new(|file, mode| fchmod(file, mode)),
             look_up: Box::new(Claims::of),
         }
     }

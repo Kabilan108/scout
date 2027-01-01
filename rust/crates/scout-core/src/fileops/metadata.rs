@@ -1,10 +1,10 @@
 //! Extended attributes, access lists and modes of copies.
 
 use std::ffi::OsStr;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
 
-use rustix::fs::{FileType, Mode, fchmod};
+use rustix::fs::{FileType, Mode};
 use rustix::io::{Errno, Result};
 
 use super::run::Host;
@@ -14,6 +14,9 @@ use crate::{display_name, os_message};
 
 const ACCESS_LIST: &[u8] = b"system.posix_acl_access";
 const ACCESS_LISTS: &[u8] = b"system.posix_acl_";
+
+const SPECIAL: Mode = Mode::SUID.union(Mode::SGID).union(Mode::SVTX);
+const RIGHTS: Mode = Mode::RWXU.union(Mode::RWXG).union(Mode::RWXO);
 
 /// The user's own attributes and the access lists. The others belong to the system the file is on: labels, and
 /// capabilities, which a copy doesn't get for the same reason that it isn't setuid.
@@ -65,7 +68,7 @@ impl Attributes {
         let mut list_lost = false;
         let mut mode = source.mode;
         let mut listed = false;
-        let mut group_narrowed = false;
+        let mut list_narrowed = false;
         for (name, value) in &self.copied {
             // In another group, its members get no more than everybody else. A folder's default list counts too, for what is
             // made there later.
@@ -75,7 +78,7 @@ impl Attributes {
                 lost.push(described(name));
                 list_lost |= name == ACCESS_LIST;
             } else if let Some(narrowed) = narrowed {
-                group_narrowed |= narrowed.is_less;
+                list_narrowed |= narrowed.is_less;
                 if name == ACCESS_LIST {
                     listed = true;
                     mode = (mode - Mode::RWXG) | narrowed.group_bits;
@@ -91,9 +94,10 @@ impl Attributes {
             mode -= Mode::RWXG | Mode::RWXO;
         }
         // Without a list, or with one in a form this doesn't know, the mode is what keeps the new group out.
+        let mut mode_narrowed = false;
         if !group_kept && !listed {
             let narrowed = mode - (Mode::RWXG - Mode::from_raw_mode((mode & Mode::RWXO).as_raw_mode() << 3));
-            group_narrowed |= narrowed != mode;
+            mode_narrowed = narrowed != mode;
             mode = narrowed;
         }
         // A copy belongs to whoever made it, and must not lend that user's rights to others. A move keeps them where the
@@ -107,15 +111,18 @@ impl Attributes {
             mode -= Mode::SGID;
         }
         // After the list, whose write changes the mode. The two agree, so this leaves the list as it was set, unless its form
-        // isn't known. Some file systems have no modes to set, and the copy is complete without one.
-        let _ = fchmod(copy, mode);
-        if moving {
-            let kept = Stat::of(copy).map_or(Mode::empty(), |made| made.mode);
-            for (bit, name) in [(Mode::SUID, "its setuid bit"), (Mode::SGID, "its setgid bit")] {
-                if source.mode.contains(bit) && !kept.contains(bit) {
-                    why.get_or_insert(Errno::PERM);
-                    lost.push(name.into());
-                }
+        // isn't known.
+        let given = give_mode(host, copy, mode, mode_narrowed);
+        if let Given::Failed(error) = given {
+            why.get_or_insert(error);
+            lost.push("its mode".into());
+        }
+        // What a move had, or a copy was to get.
+        let missing = (if moving { source.mode } else { mode }) - shown(copy);
+        for (bit, name) in [(Mode::SUID, "its setuid bit"), (Mode::SGID, "its setgid bit"), (Mode::SVTX, "its sticky bit")] {
+            if missing.contains(bit) {
+                why.get_or_insert(Errno::PERM);
+                lost.push(name.into());
             }
         }
         let mut said = Vec::new();
@@ -123,7 +130,8 @@ impl Attributes {
             let alone = if list_lost { ", so only its owner has access" } else { "" };
             said.push(format!("copied without {}{alone} ({})", lost.join(", "), os_message(&why.into())));
         }
-        if group_narrowed {
+        // A list that the disk keeps counts there, whatever becomes of modes.
+        if list_narrowed || (mode_narrowed && given != Given::Ignored) {
             let name = |group: u32| owner_group(0, group).1;
             let new = made.map_or("its new group".into(), |made| format!("group {}", name(made.gid)));
             let why = os_message(&refused.into());
@@ -131,6 +139,70 @@ impl Attributes {
         }
         said
     }
+}
+
+/// What became of a mode that a copy was given.
+#[derive(Clone, Copy, PartialEq)]
+enum Given {
+    /// As far as anyone can tell.
+    Kept,
+    /// The disk doesn't keep modes, as vfat and exFAT don't. Its mount options say who gets in, so the group's rights mean
+    /// nothing there, and the copy is complete without them.
+    Ignored,
+    Failed(Errno),
+}
+
+/// Gives a copy its mode. `probe` is for when it matters whether the disk keeps modes at all.
+fn give_mode(host: &Host, copy: BorrowedFd<'_>, mode: Mode, probe: bool) -> Given {
+    // Some disks report success and show another mode.
+    let set = |mode: Mode| {
+        (host.set_mode)(copy, mode)?;
+        let ignored = Stat::of(copy).is_ok_and(|made| made.mode & RIGHTS != mode & RIGHTS);
+        if ignored { Err(Errno::OPNOTSUPP) } else { Ok(()) }
+    };
+    let unsupported = |error: Errno| matches!(error, Errno::OPNOTSUPP | Errno::NOSYS);
+    let result = |error: Errno| if unsupported(error) { Given::Ignored } else { Given::Failed(error) };
+
+    let mut asked = mode;
+    let mut answer = set(asked);
+    // vfat and exFAT refuse setuid, setgid and sticky bits but may take the rest, and a disk may drop a sticky bit quietly.
+    let sticky = mode.contains(Mode::SVTX);
+    let refused = match answer {
+        Ok(()) => sticky && !shown(copy).contains(Mode::SVTX),
+        Err(error) => matches!(error, Errno::PERM | Errno::OPNOTSUPP),
+    };
+    if mode.intersects(SPECIAL) && refused {
+        asked = mode & RIGHTS;
+        // Anyone who may write to a folder without one may remove what others put there.
+        if sticky {
+            asked -= Mode::WGRP | Mode::WOTH;
+        }
+        answer = set(asked);
+    }
+    if let Err(error) = answer {
+        return result(error);
+    }
+    if !probe {
+        return Given::Kept;
+    }
+    // The disk may show the mode asked for by chance. So it is asked for one that differs in a right to read or run and gives
+    // nobody more, except the owner where nobody has such a right, and then for the mode again.
+    let owner_writes = asked & Mode::WUSR;
+    let other = if asked.intersects(Mode::from_raw_mode(0o555)) { owner_writes } else { owner_writes | Mode::RUSR };
+    let probed = set(other);
+    match (probed, set(asked)) {
+        (Ok(()), Ok(())) => Given::Kept,
+        // One that took the other mode and then not this one again is failing.
+        (Ok(()), Err(error)) => Given::Failed(error),
+        (Err(_), Err(error)) if !unsupported(error) => Given::Failed(error),
+        (Err(error), _) if unsupported(error) => Given::Ignored,
+        // It has the mode, and nothing says that modes mean nothing there.
+        (Err(_), _) => Given::Kept,
+    }
+}
+
+fn shown(copy: BorrowedFd<'_>) -> Mode {
+    Stat::of(copy).map_or(Mode::empty(), |made| made.mode)
 }
 
 /// An access list whose group has no more rights than everybody else.

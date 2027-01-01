@@ -697,6 +697,197 @@ fn cross_device_move_keeps_a_setgid_folder_whose_group_cannot_stay() {
     assert!(exists(tools.join("inner")));
 }
 
+/// A disk that answers each mode with `answer`: `Ok(true)` takes it, and `Ok(false)` changes nothing and reports success, as
+/// vfat does with a mode that it can't show.
+fn with_modes(answer: impl FnMut(u32) -> rustix::io::Result<bool> + Send + 'static, host: Host) -> Host {
+    let (real, answer) = (Host::default().set_mode, Mutex::new(answer));
+    let set = move |file: BorrowedFd<'_>, mode: Mode| {
+        let takes = (*answer.lock().unwrap())(mode.bits() & 0o7777)?;
+        if takes { real(file, mode) } else { Ok(()) }
+    };
+    Host { set_mode: Box::new(set), ..host }
+}
+
+const KEPT: &str = "copied, but the original was kept: the copy lacks some of its metadata";
+
+/// On a disk that doesn't keep modes, every file gets the access that the mount options give, and a group's bits mean nothing.
+/// There a group that can't stay isn't lost, but any other failure to set the mode is.
+#[test]
+fn a_move_counts_the_group_only_where_modes_hold() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Outcome {
+        Moves,
+        ForItsGroup,
+        ForItsMode(Errno),
+        ForItsBit(&'static str),
+    }
+    use Outcome::*;
+    type Answer = Box<dyn FnMut(u32) -> rustix::io::Result<bool> + Send>;
+    // Takes this many modes, and then answers differently.
+    let takes = |mut count: u32, then: rustix::io::Result<bool>| -> Answer {
+        Box::new(move |_| {
+            let left = count > 0;
+            count = count.saturating_sub(1);
+            if left { Ok(true) } else { then }
+        })
+    };
+    let always = |answer| takes(0, answer);
+    let without_special = |rest| -> Answer { Box::new(move |mode| if mode & 0o7000 != 0 { Err(Errno::PERM) } else { Ok(rest) }) };
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let (from, into) = (tree.path().join("from"), other.path());
+    // Files are made 0600 and folders 0700, which 0640 and 0750 narrow to, so a disk that ignores modes can show the right one.
+    let items = [
+        ("held", 0o640, always(Ok(true)), ForItsGroup, 0o600),
+        ("folder/", 0o750, always(Ok(true)), ForItsGroup, 0o700),
+        ("ignored", 0o640, always(Ok(false)), Moves, 0o600),
+        ("shared", 0o664, always(Ok(false)), Moves, 0o600),
+        ("unsupported", 0o640, always(Err(Errno::OPNOTSUPP)), Moves, 0o600),
+        ("unknown", 0o640, always(Err(Errno::NOSYS)), Moves, 0o600),
+        // One that takes modes and then stops is failing, whatever it shows.
+        ("fickle", 0o640, takes(2, Ok(false)), ForItsMode(Errno::OPNOTSUPP), 0o200),
+        // A disk that fails otherwise may keep modes.
+        ("refused", 0o640, always(Err(Errno::PERM)), ForItsMode(Errno::PERM), 0o600),
+        ("broken", 0o640, always(Err(Errno::IO)), ForItsMode(Errno::IO), 0o600),
+        ("full", 0o640, always(Err(Errno::NOSPC)), ForItsMode(Errno::NOSPC), 0o600),
+        ("readonly", 0o640, always(Err(Errno::ROFS)), ForItsMode(Errno::ROFS), 0o600),
+        // And never leaves a folder so that its owner can't open it.
+        ("stuck/", 0o750, takes(1, Err(Errno::IO)), ForItsMode(Errno::IO), 0o700),
+        // Without the sticky bit, anyone could remove what others put there.
+        ("sticky/", 0o1777, without_special(true), ForItsBit("its sticky bit"), 0o755),
+        // vfat refuses setuid bits and the like, and ignores the rest.
+        ("setuid", 0o4750, without_special(false), ForItsBit("its setuid bit"), 0o600),
+    ];
+    for (name, had, mut answer, outcome, copied) in items {
+        if name.ends_with('/') {
+            fs::create_dir_all(from.join(name)).unwrap();
+        }
+        fill(&from, group, &[(name, had)]);
+        let name = name.trim_end_matches('/');
+        let (source, copy) = (from.join(name), into.join(name));
+        if mode(&source) != had {
+            continue;
+        }
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let host = {
+            let asked = Arc::clone(&asked);
+            let answer = move |mode| {
+                asked.lock().unwrap().push(mode);
+                answer(mode)
+            };
+            with_modes(answer, without_group(group))
+        };
+        let p = run_on(host, move_to(std::slice::from_ref(&source), into.to_owned()));
+        let shown = source.display();
+        let kept = format!("{shown}: {KEPT}");
+        let without = |what: &str, why: Errno| format!("{shown}: copied without {what} ({})", crate::os_message(&why.into()));
+        let expected = match outcome {
+            Moves => vec![],
+            ForItsGroup => vec![kept, without_its_group(&source, &copy, group)],
+            ForItsMode(why) => vec![kept, without("its mode", why), without_its_group(&source, &copy, group)],
+            ForItsBit(bit) => vec![kept, without(bit, Errno::PERM)],
+        };
+        assert_eq!(p.errors, expected, "{name}");
+        assert_eq!((exists(&source), mode(&copy)), (outcome != Moves, copied), "{name}");
+        if outcome != Moves {
+            assert_eq!(mode(&source), had, "{name}");
+        }
+        // Finding out gives nobody more than the copy gets, but the owner the right to read where nobody may read or run it.
+        let most = (had & !0o070) | (had & ((had & 0o007) << 3));
+        let allowed = if most & 0o555 == 0 { most | 0o400 } else { most };
+        let asked = asked.lock().unwrap();
+        assert!(!asked.is_empty(), "{name}");
+        for mode in asked.iter() {
+            assert_eq!(mode & !allowed, 0, "{name} asked for {mode:o}");
+        }
+    }
+}
+
+/// A copy gets no setuid bit, nor a setgid bit for another group, but a folder's setgid and sticky bits are its own.
+#[test]
+fn copies_say_which_special_bits_the_disk_refuses() {
+    let tree = tree();
+    let (src, beta) = (tree.path().join("src"), tree.path().join("beta"));
+    let sources = ["sticky", "shared"].map(|name| src.join(name));
+    for (path, mode) in sources.iter().zip([0o1777, 0o2775]) {
+        fs::create_dir_all(path).unwrap();
+        if !chmod_special(path, mode) {
+            return;
+        }
+    }
+    let [sticky, shared] = sources.each_ref().map(|path| path.display());
+    let lost_sticky = format!("{sticky}: copied without its sticky bit (Operation not permitted)");
+    let refuses = with_modes(|mode| if mode & 0o7000 != 0 { Err(Errno::PERM) } else { Ok(true) }, host(|_, _, _| {}));
+    let p = run_on(refuses, copy(&sources, beta.clone()));
+    let lost_group = format!("{shared}: copied without its setgid bit (Operation not permitted)");
+    assert_eq!(p.errors, [lost_sticky.clone(), lost_group]);
+    assert_eq!(["sticky", "shared"].map(|name| mode(beta.join(name))), [0o755, 0o775]);
+
+    // Some take the mode and only leave that bit out.
+    let real = Host::default().set_mode;
+    let drops = Host { set_mode: Box::new(move |file, mode| real(file, mode - Mode::SVTX)), ..host(|_, _, _| {}) };
+    let into = tree.path().join("alpha");
+    let p = run_on(drops, copy(&sources[..1], into.clone()));
+    assert_eq!((p.errors, mode(into.join("sticky"))), (vec![lost_sticky], 0o755));
+}
+
+/// As on a USB stick with vfat: one group, no modes and no attributes. Losing the group doesn't count there, the others do.
+#[test]
+fn a_move_to_a_disk_without_modes_keeps_what_has_attributes() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let (from, into) = (tree.path().join("from"), other.path());
+    fill(&from, group, &[("tagged", 0o640), ("listed", 0o640), ("plain", 0o640)]);
+    let list = access_list(rustix::process::getuid().as_raw(), [6, 4, 4, 4, 0]);
+    let origin = ("user.xdg.origin.url", &b"https://example.org/download"[..]);
+    if !give(&from.join("tagged"), origin.0, origin.1) || !give(&from.join("listed"), ACCESS, &list) {
+        return;
+    }
+    let set_group = without_group(group).set_group;
+    let host = with_modes(|_| Ok(false), Host { set_group, ..refusing(b"") });
+    let sources = ["tagged", "listed", "plain"].map(|name| from.join(name));
+    let p = run_on(host, move_to(&sources, into.to_owned()));
+    let kept = |name: &str, what: &str| {
+        let shown = from.join(name).display().to_string();
+        [format!("{shown}: {KEPT}"), format!("{shown}: copied without {what} (Operation not supported)")]
+    };
+    let expected = [kept("tagged", origin.0), kept("listed", "its access control list, so only its owner has access")];
+    assert_eq!(p.errors, expected.concat());
+    assert_eq!(p.moved, [(from.join("plain"), into.join("plain"))]);
+    assert_eq!(attribute(&from.join("tagged"), origin.0).unwrap(), origin.1);
+    assert_eq!(attribute(&from.join("listed"), ACCESS), Some(list));
+    assert!(!exists(from.join("plain")));
+}
+
+/// A list that the disk keeps says who gets in, also where modes mean nothing.
+#[test]
+fn a_group_narrowed_through_a_list_counts_where_modes_are_ignored() {
+    let Some(group) = second_group() else { return };
+    let tree = tree();
+    let Some(other) = other_device(&tree) else { return };
+    let (from, into) = (tree.path().join("from"), other.path());
+    fs::create_dir_all(from.join("team")).unwrap();
+    // The folder's mode gives the group no more than others; its default list does.
+    fill(&from, group, &[("listed", 0o660), ("team/", 0o755), ("plain", 0o640)]);
+    let listed = give(&from.join("listed"), ACCESS, &access_list(65534, [6, 6, 6, 6, 0]));
+    if !listed || !give(&from.join("team"), DEFAULT, &access_list(65534, [7, 5, 7, 7, 0])) {
+        return;
+    }
+    let sources = ["listed", "team", "plain"].map(|name| from.join(name));
+    let p = run_on(with_modes(|_| Ok(false), without_group(group)), move_to(&sources, into.to_owned()));
+    let expected = ["listed", "team"].map(|name| {
+        let source = from.join(name);
+        [format!("{}: {KEPT}", source.display()), without_its_group(&source, &into.join(name), group)]
+    });
+    assert_eq!(p.errors, expected.concat());
+    assert_eq!(p.moved, [(from.join("plain"), into.join("plain"))]);
+    assert_eq!(attribute(&into.join("listed"), ACCESS), Some(access_list(65534, [6, 6, 0, 6, 0])));
+    assert_eq!(attribute(&into.join("team"), DEFAULT), Some(access_list(65534, [7, 5, 0, 5, 0])));
+    assert!(exists(from.join("listed")) && exists(from.join("team")));
+}
+
 /// What the group and the users named in the list may really do.
 fn list_rights(list: &[u8]) -> [u16; 5] {
     let at = |i: usize| u16::from_le_bytes([list[4 + 8 * i + 2], list[4 + 8 * i + 3]]);
