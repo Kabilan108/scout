@@ -23,9 +23,10 @@ Tony decides on the first section before the switch. The others are for referenc
    While `j` or `k` is held down, photos show as fast as they load, a little behind the cursor. The Qt build only shows files
    that load before the next key.
 9. **Going back to a tab shows its files at once**, then lists the folder again.
-10. **It takes more memory and processor time.** In a folder of 200 text files, drawn by the graphics card, an idle window takes
-    about 210 MB and the Qt build 65; with 100,000 files 260 and 100. Holding `j` at 120 keys a second takes about half of one
-    core, and the Qt build a twentieth. Both keep up with the keys.
+10. **It takes more memory, and sometimes more processor time.** Drawn by the graphics card, an idle window takes about 140 MiB
+    and the Qt build 80. With `j` or `k` held down and previews on, a row costs between 0.4 and 1.4 times as much as in the Qt
+    build, and about twice as much with previews off. At 120 keys a second with previews it takes a quarter of one core, and the
+    Qt build a tenth. JPEG and WebP previews take about a sixth longer.
 11. **There is no `layered` theme.** `set theme layered` is an error here, and the palette doesn't offer it.
 12. **Scrolling has other distances.** A notch of the mouse wheel moves a list by six rows, and by three in the Qt build. On a
     touchpad a slow drag moves less than in the Qt build, and a flick keeps going for a while where the Qt build stops at once.
