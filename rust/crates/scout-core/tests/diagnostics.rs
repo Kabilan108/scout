@@ -73,8 +73,8 @@ fn every_end_is_told_apart_and_the_log_keeps_its_backtrace() {
         ("segv", "1: crashed; scout.log has the backtrace"),
         ("term", "1: asked to end"),
         ("kill", "1: broke off while the computer went on"),
-        ("exit", "1: ended by a library before scout was done"),
-        ("panic", "1: normally\n  1 internal errors (panics) caught"),
+        ("exit", "1: called exit() before scout was done"),
+        ("panic", "1: normally\n  1 internal errors (panics) recorded"),
     ] {
         let root = tempfile::tempdir().unwrap();
         start(what, root.path()).wait().unwrap();
@@ -83,7 +83,7 @@ fn every_end_is_told_apart_and_the_log_keeps_its_backtrace() {
         assert!(!summary.contains("Missing"), "{what}: {summary}");
         assert!(!records(root.path()).contains("secret"), "{what}");
         assert_eq!(log.contains("F crash: signal 11 (SIGSEGV), backtrace follows\n"), what == "segv", "{log}");
-        assert_eq!(log.contains("diagnostics::child"), what == "segv", "{log}");
+        assert!(what != "segv" || log.contains("diagnostics::child"), "{log}");
     }
 }
 

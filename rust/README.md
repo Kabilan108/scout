@@ -66,8 +66,9 @@ reports stay as they are.
 What the numbers can't tell:
 
 - **A session that broke off** left no end. That can be a kill, too little memory, the display going away, or a power loss. If the
-  computer went on, as later records of the same start show, the summary says so, but not which of the others it was. Up to a
-  minute of its counts is missing. Crashes and requests to end (SIGTERM) are recorded as such.
+  computer went on, as later records of the same start show, the summary says so, but not which of the others it was.
+- **A crash or a request to end** (SIGTERM, as when the user logs out) is recorded as such. In these sessions, and in those that
+  broke off, the counts of the last minute are missing. Single stalls and drawing problems are written at once.
 - Processor time is of scout alone, without pdftoppm, ffmpegthumbnailer and programs it opened. Battery use isn't measured.
 - Memory is what the process has in RAM (RSS), with libraries that other programs share. Memory of the graphics card isn't in it.
 - Waits end when there is something to draw, not when it is on the screen. What drawing adds shows up as a stall if it is long.

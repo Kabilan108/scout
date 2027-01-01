@@ -165,9 +165,9 @@ impl Total {
         }
         self.swap.extend(record["swap_kib"].as_u64());
         let entries = |value: &Value| value.as_object().cloned().unwrap_or_default();
-        for (renderer, windows) in entries(&record["windows"]) {
+        for (renderer, ms) in entries(&record["drawn_ms"]) {
             if let Some(renderer) = known(&renderer.into(), Renderer::ALL.iter().map(|r| r.word())) {
-                *self.renderers.entry(renderer).or_default() += awake * number(&windows);
+                *self.renderers.entry(renderer).or_default() += number(&ms);
             }
         }
         for (kind, n) in entries(&record["opened"]) {
@@ -404,7 +404,7 @@ impl Total {
                 Ending::Runs => "still running",
                 Ending::AskedTo => "asked to end by the system or the user (SIGTERM, SIGHUP, SIGINT)",
                 Ending::Crashed => "crashed; scout.log has the backtrace",
-                Ending::Early => "ended by a library before scout was done, as when the display goes away",
+                Ending::Early => "called exit() before scout was done; scout.log may say why",
                 Ending::Vanished => "broke off while the computer went on: killed, out of memory, or the display went away",
                 Ending::Lost => "broke off, perhaps with the computer: power loss, a restart, or any of the above",
             };
@@ -419,7 +419,7 @@ impl Total {
             }
         }
         if self.panics > 0 {
-            let _ = writeln!(out, "  {} internal errors (panics) caught; see scout.log", self.panics);
+            let _ = writeln!(out, "  {} internal errors (panics) recorded; see scout.log", self.panics);
         }
     }
 
@@ -562,7 +562,7 @@ mod tests {
         let minute = |time: i64, cpu: u64, frames: u64| {
             json!({
                 "e": "minute", "t": time, "awake_ms": 60_000, "asleep_ms": 1000, "cpu_ms": cpu, "rss_kib": 102_400,
-                "swap_kib": 0, "frames": frames, "windows": { "gpu": 1 },
+                "swap_kib": 0, "frames": frames, "windows": { "gpu": 1 }, "drawn_ms": { "gpu": 45_000, "processor": 15_000 },
                 "waits": { "preview-image": { "groups": [18, 0, 0, 1, 0, 0, 0, 1], "max": 3100, "failed": 2, "left": 5 } },
                 "ops": { "copy": { "done": 3, "failed": 1 } }, "opened": { "files": 1 },
                 "stalls": { "n": 2, "ms": 600, "max": 400 },
@@ -594,7 +594,7 @@ mod tests {
             "minutes without: 0.01% of a core",
             "memory in use: 100 MiB (median)",
             "swapped out: 0 MiB",
-            "by the graphics card: 100.0%",
+            "by the graphics card: 75.0% of the time windows were open",
             "1 times from gpu to processor (files), a fallback",
             "error: gpu_device_lost, at least 1 times",
             "4 (1 in the first 5 s of a session), 1 s in all, the longest 400 ms",
@@ -611,7 +611,7 @@ mod tests {
     fn unknown_is_not_zero() {
         let root = tempfile::tempdir().unwrap();
         let minute = json!({ "e": "minute", "t": NOW - 60, "awake_ms": 60_000, "cpu_ms": null, "rss_kib": null, "swap_kib": null,
-            "frames": 1, "windows": { "unknown": 1 } });
+            "frames": 1, "windows": { "unknown": 1 }, "drawn_ms": { "unknown": 60_000 } });
         write(root.path(), (NOW - 120, 1), &[header(NOW - 120, "window", None), minute]);
         let text = text(root.path(), 7);
         has(&text, "at least 0 s (1 samples unknown)");
@@ -642,7 +642,7 @@ mod tests {
         let text = text(root.path(), 7);
         for words in [
             "  1: with an error status",
-            "  1: ended by a library",
+            "  1: called exit() before scout was done",
             "  1: crashed; scout.log has the backtrace\n     2027-01-14 08:08 (window, SIGSEGV)",
             "  1: asked to end",
             "  2: broke off while the computer went on",

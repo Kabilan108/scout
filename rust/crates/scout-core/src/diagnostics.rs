@@ -162,7 +162,14 @@ struct State {
     events: Vec<Value>,
     windows: BTreeMap<u64, (WindowKind, Renderer)>,
     last_window: u64,
-    finished: bool,
+    /// How long windows were drawn by what since the last sample, up to `counted`.
+    drawn: BTreeMap<Renderer, Duration>,
+    counted: Option<Instant>,
+    /// The stall going on has an event of its own, so its end gets one too.
+    notes_stall: bool,
+    end: Option<End>,
+    /// Everything, the end too.
+    is_written: bool,
 }
 
 /// What the system says about this process at one moment. What it doesn't say is `None`.
@@ -260,31 +267,29 @@ impl Recorder {
     fn serve(&self) {
         loop {
             let mut state = locked(&self.0.state);
-            let is_due = loop {
-                if state.finished {
-                    return;
-                }
+            let (is_due, end) = loop {
                 let left = self.0.minute.saturating_sub(locked(&self.0.last).at.elapsed());
-                if left.is_zero() || !state.events.is_empty() {
-                    break left.is_zero();
+                if left.is_zero() || state.end.is_some() || !state.events.is_empty() {
+                    break (left.is_zero(), state.end);
                 }
                 state = self.0.news.wait_timeout(state, left).unwrap_or_else(PoisonError::into_inner).0;
             };
-            // Before the state is let go, so that the end of the program comes after this and not before.
-            let mut store = locked(&self.0.store);
-            let lines = self.take(&mut state, is_due);
+            let mut lines = std::mem::take(&mut state.events);
+            if is_due || end.is_some() {
+                lines.push(self.sample(&mut state));
+            }
             drop(state);
-            self.write(&mut store, &lines);
+            lines.extend(end.map(|end| match end {
+                End::Status(status) => json!({ "e": "end", "t": epoch(), "status": status }),
+                End::Early => json!({ "e": "end", "t": epoch(), "early": true }),
+            }));
+            self.write(&lines);
+            if end.is_some() {
+                locked(&self.0.state).is_written = true;
+                self.0.news.notify_all();
+                return;
+            }
         }
-    }
-
-    /// What there is to write.
-    fn take(&self, state: &mut State, with_sample: bool) -> Vec<Value> {
-        let mut lines = std::mem::take(&mut state.events);
-        if with_sample {
-            lines.push(self.sample(state));
-        }
-        lines
     }
 
     fn sample(&self, state: &mut State) -> Value {
@@ -294,6 +299,9 @@ impl Recorder {
         let awake = now.awake.saturating_sub(last.awake);
         let asleep = now.whole.saturating_sub(last.whole).saturating_sub(awake);
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        state.count_drawn();
+        let drawn: BTreeMap<_, _> =
+            std::mem::take(&mut state.drawn).iter().map(|(by, time)| (by.word(), millis(*time))).collect();
         let mut windows = BTreeMap::new();
         for (_, renderer) in state.windows.values() {
             *windows.entry(renderer.word()).or_insert(0) += 1;
@@ -302,7 +310,7 @@ impl Recorder {
             "e": "minute", "t": epoch(), "awake_ms": millis(awake), "asleep_ms": millis(asleep),
             "cpu_ms": millis(now.processor.saturating_sub(last.processor)),
             "rss_kib": memory(&status, "VmRSS"), "swap_kib": memory(&status, "VmSwap"),
-            "frames": self.0.frames.swap(0, Ordering::Relaxed), "windows": windows,
+            "frames": self.0.frames.swap(0, Ordering::Relaxed), "windows": windows, "drawn_ms": drawn,
         });
         if let Some(record) = record.as_object_mut() {
             std::mem::take(&mut state.counts).fill(record);
@@ -310,8 +318,8 @@ impl Recorder {
         record
     }
 
-    fn write(&self, store: &mut Store, lines: &[Value]) {
-        if let Err(e) = store.write(lines, epoch())
+    fn write(&self, lines: &[Value]) {
+        if let Err(e) = locked(&self.0.store).write(lines, epoch())
             && self.0.complained.set(()).is_ok()
         {
             logging::warning(&format!("can't write diagnostics: {}", crate::os_message(&e)));
@@ -332,32 +340,30 @@ impl Recorder {
         millis(self.0.began.elapsed())
     }
 
+    /// The thread that writes does so now too, so that a disk that hangs can't hold up the end of the program.
     fn finish(&self, end: End) {
         let mut state = locked(&self.0.state);
-        if std::mem::replace(&mut state.finished, true) {
+        if state.end.is_some() {
             return;
         }
-        let mut lines = self.take(&mut state, true);
-        drop(state);
-        self.0.news.notify_one();
-        lines.push(match end {
-            End::Status(status) => json!({ "e": "end", "t": epoch(), "status": status }),
-            End::Early => json!({ "e": "end", "t": epoch(), "early": true }),
-        });
-        let began = Instant::now();
-        loop {
-            match self.0.store.try_lock() {
-                Ok(mut store) => return self.write(&mut store, &lines),
-                Err(std::sync::TryLockError::Poisoned(store)) => return self.write(&mut store.into_inner(), &lines),
-                // The disk hangs. The end of the program doesn't wait for it.
-                Err(std::sync::TryLockError::WouldBlock) if began.elapsed() > LAST_WAIT => return,
-                Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
-            }
-        }
+        state.end = Some(end);
+        self.0.news.notify_all();
+        let waited = self.0.news.wait_timeout_while(state, LAST_WAIT, |state| !state.is_written);
+        drop(waited.unwrap_or_else(PoisonError::into_inner));
     }
 }
 
 impl State {
+    /// Call it before a window comes, goes or changes.
+    fn count_drawn(&mut self) {
+        let now = Instant::now();
+        let time = self.counted.replace(now).map_or(Duration::ZERO, |then| now.saturating_duration_since(then));
+        for (_, renderer) in self.windows.values() {
+            *self.drawn.entry(*renderer).or_default() += time;
+        }
+    }
+
+    /// For what can come in floods.
     fn event(&mut self, event: Value) {
         if self.counts.events < MOST_EVENTS {
             self.counts.events += 1;
@@ -469,7 +475,11 @@ pub fn stall_ended(phase: &'static str, took: Duration) {
 
 impl Recorder {
     fn stall_began(&self, phase: &'static str) {
-        self.change(|state| state.event(json!({ "e": "stalling", "t": epoch(), "phase": phase })));
+        self.change(|state| {
+            let before = state.events.len();
+            state.event(json!({ "e": "stalling", "t": epoch(), "phase": phase }));
+            state.notes_stall = state.events.len() > before;
+        });
     }
 
     fn stall_ended(&self, phase: &'static str, took: Duration) {
@@ -478,15 +488,17 @@ impl Recorder {
             state.counts.stalls += 1;
             state.counts.stalled_ms += ms;
             state.counts.longest_stall = state.counts.longest_stall.max(ms);
-            state.event(json!({ "e": "stall", "t": epoch(), "phase": phase, "ms": ms, "up_ms": up }));
+            if std::mem::take(&mut state.notes_stall) {
+                state.events.push(json!({ "e": "stall", "t": epoch(), "phase": phase, "ms": ms, "up_ms": up }));
+            }
         });
     }
 }
 
-/// Rune reported a problem with drawing, by a name fixed in Rune. It repeats each only so often.
+/// Rune reported a problem with drawing, by a name fixed in Rune. It repeats each only so often, so all are written.
 pub fn drawing_problem(code: &'static str, severity: &'static str) {
     if let Some(recorder) = RECORDER.get() {
-        recorder.change(|state| state.event(json!({ "e": "drawing", "t": epoch(), "code": code, "severity": severity })));
+        recorder.change(|state| state.events.push(json!({ "e": "drawing", "t": epoch(), "code": code, "severity": severity })));
     }
 }
 
@@ -515,6 +527,7 @@ pub fn window(kind: WindowKind) -> Option<Window> {
 impl Recorder {
     fn window(&self, kind: WindowKind) -> Window {
         let mut state = locked(&self.0.state);
+        state.count_drawn();
         state.last_window += 1;
         let number = state.last_window;
         state.windows.insert(number, (kind, Renderer::Unknown));
@@ -533,10 +546,11 @@ impl Window {
             return;
         }
         self.recorder.change(|state| {
+            state.count_drawn();
             let Some((kind, now)) = state.windows.get_mut(&self.number) else { return };
             *now = renderer;
             let window = kind.word();
-            state.event(json!({
+            state.events.push(json!({
                 "e": "renderer", "t": epoch(), "window": window, "from": before.word(), "to": renderer.word(),
             }));
         });
@@ -545,7 +559,9 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        locked(&self.recorder.0.state).windows.remove(&self.number);
+        let mut state = locked(&self.recorder.0.state);
+        state.count_drawn();
+        state.windows.remove(&self.number);
     }
 }
 
@@ -625,13 +641,17 @@ mod tests {
     #[test]
     fn a_flood_of_events_is_only_counted() {
         let root = tempfile::tempdir().unwrap();
-        let recorder = Recorder::new(root.path().into(), Mode::Window, MINUTE);
+        let recorder = Recorder::start(root.path().into(), Mode::Window, MINUTE).unwrap();
         for _ in 0..1000 {
+            recorder.stall_began("view");
             recorder.stall_ended("view", Duration::from_millis(150));
         }
+        let mut window = recorder.window(WindowKind::Files);
+        window.drew(Renderer::Processor);
         recorder.finish(End::Status(0));
         let all = records(root.path());
-        assert_eq!(of_kind(&all, "stall").len(), MOST_EVENTS);
+        assert_eq!((of_kind(&all, "stalling").len(), of_kind(&all, "stall").len()), (MOST_EVENTS, MOST_EVENTS));
+        assert_eq!(of_kind(&all, "renderer").len(), 1, "what draws the window is always there");
         let minute = of_kind(&all, "minute")[0];
         assert_eq!((&minute["stalls"]["n"], &minute["more"]), (&json!(1000), &json!(1000 - MOST_EVENTS)));
     }
@@ -639,14 +659,17 @@ mod tests {
     #[test]
     fn windows_say_what_draws_them() {
         let root = tempfile::tempdir().unwrap();
-        let recorder = Recorder::new(root.path().into(), Mode::Service, MINUTE);
+        let recorder = Recorder::start(root.path().into(), Mode::Service, MINUTE).unwrap();
         let (mut first, second) = (recorder.window(WindowKind::Files), recorder.window(WindowKind::Dialog));
         for renderer in [Renderer::Processor, Renderer::Processor, Renderer::Gpu] {
             first.drew(renderer);
+            std::thread::sleep(Duration::from_millis(if renderer == Renderer::Processor { 50 } else { 1 }));
         }
         let sample = recorder.sample(&mut locked(&recorder.0.state));
         assert_eq!(sample["windows"], json!({ "gpu": 1, "unknown": 1 }));
         assert_eq!((&sample["frames"], &sample["opened"]), (&json!(3), &json!({ "files": 1, "dialog": 1 })));
+        let drawn = |by: &str| sample["drawn_ms"][by].as_u64().unwrap();
+        assert!(drawn("processor") >= 100 && drawn("gpu") < drawn("processor") && drawn("unknown") >= 101, "{sample}");
         drop((first, second));
         recorder.finish(End::Status(0));
         let all = records(root.path());
@@ -679,12 +702,14 @@ mod tests {
     #[test]
     fn the_end_does_not_wait_for_a_disk_that_hangs() {
         let root = tempfile::tempdir().unwrap();
-        let recorder = Recorder::new(root.path().into(), Mode::Window, MINUTE);
+        let recorder = Recorder::start(root.path().into(), Mode::Window, MINUTE).unwrap();
+        // The thread that writes waits for this as it would for the disk.
         let writing = locked(&recorder.0.store);
         let began = Instant::now();
         recorder.finish(End::Status(0));
         assert!((LAST_WAIT..LAST_WAIT * 10).contains(&began.elapsed()));
         drop(writing);
+        until("the end after all", || of_kind(&records(root.path()), "end").len() == 1);
     }
 
     #[test]
