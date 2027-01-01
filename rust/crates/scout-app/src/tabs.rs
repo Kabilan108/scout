@@ -210,6 +210,8 @@ impl Scout {
         let stays = self.current.path == path;
         let went = self.cd(path, None, false, tx);
         if stays {
+            // `cd` does it for another folder. Pictures still loading are of the tab left.
+            self.preview.stop();
             self.list(Slot::Current);
         }
         self.last_row = last_row;

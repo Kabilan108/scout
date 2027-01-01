@@ -510,6 +510,9 @@ bool MainWindow::cd(const QString &path, const QString &selectName, bool recordH
     m_cwd = target;
     m_pendingSelect = selectName;
     m_lastRow = 0;
+    // Pictures still loading are of the folder or tab left.
+    m_previewTimer.stop();
+    m_preview->stopImageLoads();
     // Switching tabs can land on the folder the model already shows.
     const bool alreadyLoaded = m_currentModel->path() == target && m_currentModel->isLoaded();
     m_currentModel->setPath(target);

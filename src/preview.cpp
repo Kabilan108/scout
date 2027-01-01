@@ -23,12 +23,17 @@
 #include <archive.h>
 #include <archive_entry.h>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+
 namespace {
 
 constexpr qint64 kTextBytes = 128 * 1024;
 constexpr int kTextLines = 3000;
 constexpr int kHexBytes = 4096;
 constexpr int kArchiveEntries = 2000;
+constexpr int kSlowMs = 150;
 
 QString formatTime(qint64 secs) {
     return QDateTime::fromSecsSinceEpoch(secs).toString(QStringLiteral("yyyy-MM-dd HH:mm"));
@@ -178,7 +183,118 @@ QString pageCaption(int page, int pages) {
     return pages > 0 ? QStringLiteral("page %1 of %2").arg(page).arg(pages) : QStringLiteral("page %1").arg(page);
 }
 
+std::atomic<preview::LoadHook> &loadHook() {
+    static std::atomic<preview::LoadHook> hook = nullptr;
+    return hook;
+}
+
+QStringView folderOf(const QString &path) { return QStringView(path).left(path.lastIndexOf(u'/')); }
+
+qint64 monotonicMs() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
 } // namespace
+
+void preview::setLoadHook(LoadHook hook) { loadHook() = hook; }
+
+ImageLoads::ImageLoads(std::function<void(const Load &)> begin, std::function<qint64()> clock)
+    : m_begin(std::move(begin)), m_clock(std::move(clock)) {}
+
+QStringList ImageLoads::kept() const {
+    QStringList paths;
+    for (const Load &load : m_passed)
+        paths << load.entry.path;
+    if (m_wanted)
+        paths << m_wanted->entry.path;
+    return paths;
+}
+
+void ImageLoads::start(Load load) {
+    // Files passed in another folder aren't on the way to this one.
+    const QStringView folder = folderOf(load.entry.path);
+    if ((m_wanted && folderOf(m_wanted->entry.path) != folder) ||
+        (!m_passed.empty() && folderOf(m_passed.front().entry.path) != folder))
+        stop();
+    pass();
+    load.id = ++m_lastId;
+    load.begun = false;
+    m_wanted = std::move(load);
+    beginWaiting();
+}
+
+void ImageLoads::pass() {
+    if (!m_wanted)
+        return;
+    Load left = std::move(*m_wanted);
+    m_wanted.reset();
+    // One that hasn't begun loses nothing.
+    if (!left.begun)
+        return;
+    const bool full = int(m_passed.size()) == kPassed;
+    if (!m_passed.empty() && m_clock() - m_passed.front().begunAt < (full ? kEnough : kPatience))
+        return;
+    if (full)
+        m_passed.erase(m_passed.begin());
+    m_passed.push_back(std::move(left));
+}
+
+bool ImageLoads::comeBack(const QString &path) {
+    const auto it = std::find_if(m_passed.begin(), m_passed.end(), [&](const Load &load) { return load.entry.path == path; });
+    if (it == m_passed.end())
+        return false;
+    Load back = std::move(*it);
+    stop();
+    m_wanted = std::move(back);
+    return true;
+}
+
+void ImageLoads::stopPassed() { m_passed.clear(); }
+
+void ImageLoads::stop() {
+    m_passed.clear();
+    m_wanted.reset();
+}
+
+ImageLoads::Arrived ImageLoads::ended(quint64 id, Load *load) {
+    m_running.remove(id);
+    Arrived arrived = Arrived::Nothing;
+    const auto it = std::find_if(m_passed.begin(), m_passed.end(), [id](const Load &l) { return l.id == id; });
+    if (m_wanted && m_wanted->id == id) {
+        *load = std::move(*m_wanted);
+        stop();
+        arrived = Arrived::Wanted;
+    } else if (it != m_passed.end()) {
+        *load = std::move(*it);
+        // Older ones would replace it.
+        m_passed.erase(m_passed.begin(), it + 1);
+        arrived = Arrived::Passed;
+    }
+    beginWaiting();
+    return arrived;
+}
+
+void ImageLoads::hurry() {
+    if (!m_wanted || m_wanted->begun)
+        return;
+    m_running.removeIf([this](quint64 id) {
+        return std::none_of(m_passed.begin(), m_passed.end(), [id](const Load &load) { return load.id == id; });
+    });
+    begin(*m_wanted);
+}
+
+void ImageLoads::beginWaiting() {
+    if (m_wanted && !m_wanted->begun && m_running.size() < kRunning)
+        begin(*m_wanted);
+}
+
+void ImageLoads::begin(Load &load) {
+    load.begun = true;
+    load.begunAt = m_clock();
+    m_running.insert(load.id);
+    m_begin(load);
+}
 
 void ImageView::setImage(const QImage &image, const QString &path, const QString &caption) {
     m_image = image;
@@ -283,7 +399,11 @@ void InfoView::paintEvent(QPaintEvent *) {
     }
 }
 
-Preview::Preview(Marks *marks, QWidget *parent) : QStackedWidget(parent) {
+Preview::Preview(Marks *marks, QWidget *parent)
+    : QStackedWidget(parent), m_loads([this](const ImageLoads::Load &load) { beginImageLoad(load); }, monotonicMs) {
+    m_slow.setSingleShot(true);
+    m_slow.setInterval(kSlowMs);
+    connect(&m_slow, &QTimer::timeout, this, &Preview::showWaiting);
     m_dirModel = new DirModel(marks, this);
     m_dirView = new ColumnView(m_dirModel, ColumnView::Role::Preview, this);
 
@@ -397,8 +517,17 @@ void Preview::hideEvent(QHideEvent *event) {
         m_movie->setPaused(true);
 }
 
+void Preview::stopImageLoads() {
+    // What was to show never will, so showEntry loads it again.
+    if (m_loads.isWanted(m_path))
+        m_path.clear();
+    m_loads.stop();
+    m_slow.stop();
+}
+
 void Preview::clear() {
     stopBackgroundWork();
+    stopImageLoads();
     m_kind = Kind::None;
     m_path.clear();
     m_dirModel->clearPath();
@@ -415,7 +544,13 @@ void Preview::showEntry(const FileEntry &entry) {
     }
     stopBackgroundWork();
     m_path = entry.path;
+    showFile(entry);
+    // Pictures still loading are of files before this one, and would replace it.
+    if (!m_loads.isWanted(entry.path))
+        stopImageLoads();
+}
 
+void Preview::showFile(const FileEntry &entry) {
     if (entry.isDir) {
         m_kind = Kind::Directory;
         m_dirView->setShowCursor(false);
@@ -531,29 +666,67 @@ void Preview::showInfo(const FileEntry &entry, const QString &note) {
 
 void Preview::showImageAsync(const FileEntry &entry) {
     m_kind = Kind::Image;
-    const quint64 generation = m_generation;
-    const QString path = entry.path;
-    const QString captionBase = QStringLiteral("%1 · %2 · %3").arg(entry.name, humanSize(entry.size), formatTime(entry.mtime));
-    m_image->setImage({}, path, captionBase);
-    setCurrentWidget(m_image);
+    const QString caption = QStringLiteral("%1 · %2 · %3").arg(entry.name, humanSize(entry.size), formatTime(entry.mtime));
+    // A picture shown stays until the next in its folder is ready, or until showWaiting.
+    const bool pictureShown =
+        currentWidget() == m_image && m_image->hasImage() && folderOf(m_image->path()) == folderOf(entry.path);
+    if (pictureShown && m_image->path() == entry.path)
+        m_loads.stop(); // what else arrives is older than this picture
+    if (!m_loads.comeBack(entry.path))
+        m_loads.start({.entry = entry, .caption = caption, .target = imageTargetSize()});
+    if (!pictureShown) {
+        m_image->setImage({}, entry.path, caption);
+        setCurrentWidget(m_image);
+    }
+    m_slow.start();
+}
+
+void Preview::beginImageLoad(const ImageLoads::Load &load) {
     QPointer<Preview> self(this);
-    QtConcurrent::run([path, target = imageTargetSize()] { return loadImage(path, target); })
-        .then(this, [self, generation, path, captionBase, entry](LoadedImage loaded) {
-            if (!self || generation != self->m_generation)
-                return;
-            if (loaded.image.isNull()) {
-                self->showInfo(entry, loaded.error);
-                return;
-            }
-            QString caption = loaded.original.isValid()
-                                  ? QStringLiteral("%1 · %2×%3").arg(captionBase).arg(loaded.original.width()).arg(loaded.original.height())
-                                  : captionBase;
-            if (loaded.frames > 1)
-                caption += QStringLiteral(" · %1 frames").arg(loaded.frames);
-            self->m_image->setImage(loaded.image, path, caption);
-            if (loaded.frames > 1)
-                self->startAnimation(path, loaded.image.size());
-        });
+    QtConcurrent::run([path = load.entry.path, target = load.target] {
+        if (const preview::LoadHook hook = loadHook())
+            hook(path);
+        return loadImage(path, target);
+    }).then(this, [self, id = load.id](LoadedImage loaded) {
+        if (self)
+            self->imageArrived(id, loaded.image, loaded.original, loaded.frames, loaded.error);
+    });
+}
+
+void Preview::imageArrived(quint64 id, const QImage &image, QSize original, int frames, const QString &error) {
+    ImageLoads::Load load;
+    const ImageLoads::Arrived arrived = m_loads.ended(id, &load);
+    if (arrived == ImageLoads::Arrived::Nothing)
+        return;
+    const bool wanted = arrived == ImageLoads::Arrived::Wanted;
+    if (wanted)
+        m_slow.stop();
+    if (image.isNull()) {
+        // A file passed that can't be shown is skipped.
+        if (wanted)
+            showInfo(load.entry, error);
+        return;
+    }
+    QString caption = original.isValid() ? QStringLiteral("%1 · %2×%3").arg(load.caption).arg(original.width()).arg(original.height())
+                                         : load.caption;
+    if (frames > 1)
+        caption += QStringLiteral(" · %1 frames").arg(frames);
+    m_image->setImage(image, load.entry.path, caption);
+    if (wanted && frames > 1)
+        startAnimation(load.entry.path, image.size());
+}
+
+void Preview::showWaiting() {
+    const ImageLoads::Load *wanted = m_loads.wanted();
+    if (!wanted)
+        return;
+    const QString path = wanted->entry.path;
+    const QString caption = wanted->caption;
+    m_loads.hurry();
+    // The cursor rests, so nobody looks for the files it passed.
+    m_loads.stopPassed();
+    if (m_image->path() != path)
+        m_image->setImage({}, path, caption);
 }
 
 void Preview::startAnimation(const QString &path, QSize scaledSize) {

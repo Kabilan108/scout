@@ -513,6 +513,86 @@ fn a_file_passed_never_replaces_the_one_come_back_to() {
     assert!(w.rt.state.is_idle());
 }
 
+/// Passes one picture and stops on the next, with both still loading.
+fn pass_a_picture(w: &mut Window) {
+    for _ in 0..2 {
+        type_keys(w, "j");
+        w.wait(0.03);
+    }
+}
+
+/// The pictures shown from here on, until nothing loads any more.
+fn shown_until_idle(w: &mut Window) -> Vec<usize> {
+    let mut seen = Vec::new();
+    while !w.rt.state.is_idle() {
+        w.frame();
+        seen.extend(picture_shown(w));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    seen.dedup();
+    seen
+}
+
+#[test]
+fn pictures_of_a_tab_left_show_in_no_other() {
+    for other in ["home", "elsewhere"] {
+        let root = root();
+        pictures(&root, 6);
+        fs::create_dir(root.path().join("elsewhere")).unwrap();
+        fs::copy(root.path().join("home/05.png"), root.path().join("elsewhere/05.png")).unwrap();
+        let mut w = Window::open(root, &format!("{other}/05.png"));
+        assert_eq!(picture_shown(&w), Some(5));
+        let home = w.path("home");
+        w.run(&format!("new-tab {}", home.display()));
+        w.go("home/00.png");
+        assert_eq!(picture_shown(&w), Some(0));
+        pass_a_picture(&mut w);
+        let before = picture_shown(&w);
+        w.run_now("close-tab");
+        let seen = shown_until_idle(&mut w);
+        assert!(seen.iter().all(|&shown| shown == 5 || Some(shown) == before), "{seen:?} after {before:?} in {other}");
+        assert_eq!((w.under_cursor().as_str(), picture_shown(&w)), ("05.png", Some(5)));
+    }
+}
+
+#[test]
+fn pictures_that_change_or_go_while_they_load_are_safe() {
+    let root = root();
+    pictures(&root, 5);
+    let mut w = Window::open(root, "home");
+    pass_a_picture(&mut w);
+    // The one passed goes, and the one under the cursor becomes another picture.
+    fs::remove_file(w.path("home/01.png")).unwrap();
+    fs::copy(w.path("home/04.png"), w.path("home/.new")).unwrap();
+    fs::rename(w.path("home/.new"), w.path("home/02.png")).unwrap();
+    w.wait_for("the new picture", |w| center_is(w, color_of(4)));
+    assert_eq!(w.under_cursor(), "02.png");
+    w.wait_for("the shorter list", |w| w.names().len() == 4);
+
+    // The one under the cursor goes while it loads, and the cursor is on the next.
+    type_keys(&mut w, "j");
+    w.wait(0.03);
+    fs::remove_file(w.path("home/03.png")).unwrap();
+    w.wait_for("the next one", |w| w.under_cursor() == "04.png");
+    w.settle();
+    assert_eq!(picture_shown(&w), Some(4));
+
+    // The window closes with pictures on their way.
+    w.keys("gg");
+    pass_a_picture(&mut w);
+    drop(w);
+}
+
+#[test]
+fn a_tab_opened_on_a_loading_picture_shows_it() {
+    let root = root();
+    pictures(&root, 3);
+    let mut w = Window::open(root, "home");
+    pass_a_picture(&mut w);
+    w.run("new-tab");
+    assert_eq!((w.under_cursor().as_str(), picture_shown(&w)), ("02.png", Some(2)));
+}
+
 #[test]
 fn keys_for_the_preview_wait_for_the_file_under_the_cursor() {
     if !has("pdftoppm") || !has("pdfinfo") {
