@@ -811,6 +811,41 @@ fn long_alpha_webp() -> Vec<u8> {
     webp_of(Some(1 << 4), (1024, 1024), &[(b"ALPH", &alpha), (kind, data)])
 }
 
+/// 1024×1024 frames, each of these chunks.
+fn moving_webp(frames: usize, chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    // At the top left, whole, for 100 ms.
+    let header = [&[0; 6][..], &[0xFF, 3, 0, 0xFF, 3, 0], &[100, 0, 0, 0]].concat();
+    let frame = [&header[..], &webp_of(None, (0, 0), chunks)[12..]].concat();
+    let all: Vec<(&[u8; 4], &[u8])> =
+        std::iter::once((b"ANIM", &[0; 6][..])).chain(std::iter::repeat_n((b"ANMF", &frame[..]), frames)).collect();
+    webp_of(Some(1 << 1), (1024, 1024), &all)
+}
+
+fn greedy_animations() -> Vec<(&'static str, Vec<u8>)> {
+    let flat = fs::read(fixture("flat.webp")).expect("the fixture");
+    let (kind, data) = webp_picture(&flat);
+    let codes = many_codes(true);
+    let alpha = [&[1][..], &codes].concat();
+    let lossless = lossless_webp((1024, 1024), false, &codes);
+    let (both, one) = ([(b"ALPH", &alpha[..]), (kind, data)], [webp_picture(&lossless)]);
+    vec![
+        ("one-frame.webp", moving_webp(1, &one)),
+        ("one-clear-frame.webp", moving_webp(1, &both)),
+        ("frames.webp", moving_webp(3, &one)),
+        ("clear-frames.webp", moving_webp(3, &both)),
+    ]
+}
+
+#[test]
+fn an_animation_of_one_frame_is_a_still() {
+    let flat = fs::read(fixture("flat.webp")).expect("the fixture");
+    let still = picture(&fixture("flat.webp"));
+    let moving = picture(&write(&folder(), "one.webp", moving_webp(1, &[webp_picture(&flat)])));
+    assert!(moving.frames.len() == 1 && moving.caption.ends_with(" · 1024×1024"), "{}", moving.caption);
+    let (mean, most) = difference(&moving.frames[0], &still.frames[0]);
+    assert!(mean < 2.0 && most < 24, "{mean:.2}, {most}");
+}
+
 /// As much of both kinds as Rune reads.
 fn webp_with_much_metadata() -> Vec<u8> {
     let photo = fs::read(fixture("photo.webp")).expect("the fixture");
@@ -866,7 +901,13 @@ fn webps_take_no_more_memory_than_they_state() {
     let dir = folder();
     let plain = ["photo.webp", "clear.webp", "clear-lossless.webp", "flat.webp"].map(fixture);
     let large = [("long-alpha.webp", long_alpha_webp()), ("metadata.webp", webp_with_much_metadata())];
-    for path in greedy_webps().into_iter().chain(large).map(|(name, data)| write(&dir, name, data)).chain(plain) {
+    for path in greedy_webps()
+        .into_iter()
+        .chain(greedy_animations())
+        .chain(large)
+        .map(|(name, data)| write(&dir, name, data))
+        .chain(plain)
+    {
         let child = std::process::Command::new(std::env::current_exe().expect("this test"))
             .args(["--exact", "--nocapture", "tests::webps_take_no_more_memory_than_they_state"])
             .env(NAME, &path)
@@ -1027,7 +1068,7 @@ fn a_webp_header_tells_whether_it_moves() {
 
 #[test]
 fn long_animations_shrink_then_skip_frames() {
-    let info = |frame_count| Info { width: 600, height: 400, frame_count, repeat: None };
+    let info = |frame_count| Info { width: 600, height: 400, frame_count, repeat: None, most_kept: MOST_KEPT };
     assert_eq!(Plan::new(&info(200), 600), Plan { side: 600, every: 1 });
     let shrunk = Plan::new(&info(400), 600);
     assert!(shrunk.side < 600 && shrunk.side >= 300 && shrunk.every == 1, "{shrunk:?}");
@@ -1036,7 +1077,7 @@ fn long_animations_shrink_then_skip_frames() {
 
     let none = Cancel::default();
     // 12 frames of a million: every 6th is kept, for as long as the six took.
-    let small = Info { width: 40, height: 30, frame_count: 1_000_000, repeat: None };
+    let small = Info { width: 40, height: 30, frame_count: 1_000_000, repeat: None, most_kept: MOST_KEPT };
     let canvas = vec![9; 40 * 30 * 4];
     let mut left = 12;
     let next = |show: &mut dyn FnMut(&[u8], u32)| {
@@ -1049,7 +1090,7 @@ fn long_animations_shrink_then_skip_frames() {
     assert_eq!(played.frames[0].width, 20);
 
     // More frames than the file admits to stop at the limit.
-    let lying = Info { width: 1000, height: 1000, frame_count: 2, repeat: None };
+    let lying = Info { width: 1000, height: 1000, frame_count: 2, repeat: None, most_kept: MOST_KEPT };
     let canvas = vec![9; 4_000_000];
     let endless = |show: &mut dyn FnMut(&[u8], u32)| {
         show(&canvas, 10);

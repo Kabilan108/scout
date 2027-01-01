@@ -1,14 +1,15 @@
-//! Still WebP pictures. Rune's parser and its lossless decoder are safe Rust, and count what they take. libwebp decodes
+//! Still WebP pictures, and animations as their first frame. Rune's parser and its lossless decoder are safe Rust, and count what they take. libwebp decodes
 //! lossy pictures, which are most, in less than half the time.
 //!
 //! It never gets anything else. A lossless picture, or the alpha channel of a lossy one, can ask for 65,536 sets of
 //! codes in 300 kB. libwebp makes room for them all, and reads them again whenever it gets more of the file.
 
 use image::metadata::Orientation;
-use rune_webp::{DecodeLimits, decode_info, decode_rgba8_pixels};
+use rune_webp::{DecodeLimits, decode_first_frame_rgba8, decode_info, decode_rgba8_pixels};
 use scout_core::Cancel;
 
 use crate::Frame;
+use crate::animation::{is_animated_webp, webp_bytes};
 use crate::images::{Loaded, MOST_DECODED, MOST_PIXELS, MOST_SIDE, result_bytes, upright, within_limits};
 use crate::libwebp::{Decoder, Progress};
 use crate::raster::{ROWS, recolored};
@@ -17,16 +18,24 @@ use crate::worker::SMALL;
 
 /// What decoding for a square of `side` takes besides the file.
 pub fn decoding_bytes(file: &[u8], size: (u32, u32), side: u32) -> u64 {
-    let pixels = u64::from(size.0) * u64::from(size.1);
-    let length = |kind| chunk(file, kind).map_or(0, |chunk| chunk.len() as u64);
-    let profile = length(b"ICCP");
-    // Rune copies both while it looks for the size. Later each strip of the result has the profile in it.
-    let finished = pixels * 4 + result_bytes(size, side) + profile * 4;
-    pixel_bytes(file, pixels).max(finished).max(profile + length(b"EXIF") + SMALL / 4)
+    // Each strip of the result has the profile in it while its colors are converted.
+    let profile = chunk(file, b"ICCP").map_or(0, |chunk| chunk.len() as u64);
+    let finished = u64::from(size.0) * u64::from(size.1) * 4 + result_bytes(size, side) + profile * 4;
+    // Rune copies the metadata while it looks for the size.
+    pixel_bytes(file, size).max(finished).max(metadata_bytes(file) + SMALL / 4)
+}
+
+pub fn metadata_bytes(file: &[u8]) -> u64 {
+    [b"ICCP", b"EXIF"].into_iter().filter_map(|kind| chunk(file, kind)).map(|chunk| chunk.len() as u64).sum()
 }
 
 /// Until the pixels are there. For the codes of lossless pictures and channels, encoders need up to half of [`SMALL`].
-fn pixel_bytes(file: &[u8], pixels: u64) -> u64 {
+fn pixel_bytes(file: &[u8], size: (u32, u32)) -> u64 {
+    let pixels = u64::from(size.0) * u64::from(size.1);
+    if is_animated_webp(file) {
+        // Played, or only its first frame.
+        return webp_bytes(file, size).max(pixels * 9 + SMALL / 4);
+    }
     let is_lossy = chunk(file, b"VP8 ").is_some();
     match chunk(file, b"ALPH") {
         None if is_lossy => pixels * 4 + SMALL / 4,
@@ -43,14 +52,20 @@ pub fn decode(file: &[u8], side: u32, cancel: &Cancel) -> Option<Loaded> {
     let (is_animated, has_profile) = (info.is_animated, info.icc_profile.is_some());
     // The copies it holds of the metadata can be as large as a picture.
     drop(info);
-    let needed = pixel_bytes(file, u64::from(width) * u64::from(height));
-    if is_animated || !within_limits(width, height) || needed > MOST_DECODED {
+    let needed = pixel_bytes(file, (width, height));
+    if !within_limits(width, height) || needed > MOST_DECODED {
         return None;
     }
     // Less than was stated, for what Rune holds without counting it.
-    let most = needed - SMALL / 8;
+    let most = needed - SMALL / 4;
     // Room for the result is only made once the codes are gone.
     let small = match chunk(file, b"VP8 ") {
+        _ if is_animated => {
+            // A lossy frame with an alpha channel is there twice, and counted once.
+            let most = most - u64::from(width) * u64::from(height) * 4;
+            let rgba = decode_first_frame_rgba8(file, [0; 4], budget(most)?).ok()?;
+            shrunk(&rgba, width, Shrinker::new(width, height, side)?, cancel)?
+        }
         Some(picture) => {
             let alpha = match chunk(file, b"ALPH") {
                 Some(alpha) => Some(alpha_channel(&alpha[8..], (width, height), budget(most - alpha.len() as u64)?)?),
@@ -60,7 +75,7 @@ pub fn decode(file: &[u8], side: u32, cancel: &Cancel) -> Option<Loaded> {
         }
         None => {
             let rgba = decode_rgba8_pixels(file, budget(most)?).ok()?;
-            lossless(&rgba, width, Shrinker::new(width, height, side)?, cancel)?
+            shrunk(&rgba, width, Shrinker::new(width, height, side)?, cancel)?
         }
     };
     let profile = chunk(file, b"ICCP").filter(|_| has_profile).map(|chunk| &chunk[8..]);
@@ -114,7 +129,7 @@ fn lossy(
 }
 
 /// Decoded in one call that can't be stopped. The header may say that there is no alpha, but only the pixels know.
-fn lossless(rgba: &[u8], width: u32, mut shrinker: Shrinker, cancel: &Cancel) -> Option<Frame> {
+fn shrunk(rgba: &[u8], width: u32, mut shrinker: Shrinker, cancel: &Cancel) -> Option<Frame> {
     for (y, row) in rgba.chunks_exact(width as usize * 4).enumerate() {
         if y % ROWS == 0 && cancel.is_cancelled() {
             return None;

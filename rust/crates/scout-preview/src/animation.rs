@@ -11,7 +11,9 @@ use rune_webp::{AlphaMode, AnimDecoder, LoopCount};
 use scout_core::Cancel;
 
 use crate::Frame;
-use crate::images::{Loaded, MOST_SIDE, contained, shrink, within_limits};
+use crate::images::{Loaded, MOST_DECODED, MOST_SIDE, contained, shrink, stated_size, within_limits};
+use crate::webp;
+use crate::worker::SMALL;
 
 pub const MOST_KEPT: u64 = 192 * 1024 * 1024;
 const MOST_TIME: Duration = Duration::from_secs(5);
@@ -26,32 +28,54 @@ pub struct Info {
     pub height: u32,
     pub frame_count: u32,
     pub repeat: Option<u32>,
+    /// What the frames may take together.
+    pub most_kept: u64,
 }
 
-/// What playing an animation of this size may take.
-pub fn decoding_bytes((width, height): (u32, u32)) -> u64 {
+/// What playing a GIF of this size may take.
+pub fn gif_bytes((width, height): (u32, u32)) -> u64 {
     let pixels = u64::from(width) * u64::from(height);
     pixels.min(MOST_PIXELS) * 4 * CANVASES + MOST_KEPT
+}
+
+/// What playing a WebP may take.
+pub fn webp_bytes(file: &[u8], size: (u32, u32)) -> u64 {
+    let (decoding, kept) = webp_shares(file, size);
+    decoding + kept
+}
+
+/// What decoding the frames of a WebP may take, and what is left for the ones that are kept.
+fn webp_shares(file: &[u8], (width, height): (u32, u32)) -> (u64, u64) {
+    let pixels = (u64::from(width) * u64::from(height)).min(MOST_PIXELS);
+    // Rune holds copies of the metadata, and some things it doesn't count.
+    let decoding = pixels * 4 * CANVASES + webp_frame_bytes(pixels) + webp::metadata_bytes(file) + SMALL / 4;
+    (decoding, MOST_DECODED.saturating_sub(decoding).min(MOST_KEPT))
+}
+
+/// One frame besides the canvases: the picture that an alpha channel comes in, and codes.
+fn webp_frame_bytes(pixels: u64) -> u64 {
+    pixels * 4 + SMALL / 2
 }
 
 /// `None` when this isn't an animation, or not one that can be played: the caller shows it as a still.
 /// `Some(None)` when no frame could be decoded, or once cancelled.
 pub fn load(bytes: &[u8], side: u32, cancel: &Cancel, early: &mut dyn FnMut(Loaded)) -> Option<Option<Loaded>> {
-    let most_bytes = MOST_PIXELS as usize * 4;
     if bytes.starts_with(b"GIF8") {
-        let limits = rune_codecs::DecodeLimits::new(MOST_SIDE, MOST_SIDE, MOST_PIXELS, most_bytes);
+        let limits = rune_codecs::DecodeLimits::new(MOST_SIDE, MOST_SIDE, MOST_PIXELS, MOST_PIXELS as usize * 4);
         let decoder = GifDecoder::new(bytes, limits).ok()?;
         let repeat = match decoder.repeat() {
             Repeat::Infinite => None,
             Repeat::Finite(times) => Some(u32::from(times)),
         };
         let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
-        let info = Info { width, height, frame_count: gif_frame_count(bytes), repeat };
+        let info = Info { width, height, frame_count: gif_frame_count(bytes), repeat, most_kept: MOST_KEPT };
         let mut gif = Gif { decoder, width: width as usize, height: height as usize, canvas: Vec::new(), frame: Vec::new() };
         return play(&info, side, cancel, early, |show| gif.next(show));
     }
     if is_animated_webp(bytes) {
-        let limits = rune_webp::DecodeLimits::new(MOST_SIDE, MOST_SIDE, MOST_PIXELS, most_bytes);
+        let size = stated_size(bytes)?;
+        let most = webp_frame_bytes(u64::from(size.0) * u64::from(size.1));
+        let limits = rune_webp::DecodeLimits::new(MOST_SIDE, MOST_SIDE, MOST_PIXELS, usize::try_from(most).ok()?);
         let mut decoder = AnimDecoder::new(bytes, limits).ok()?;
         decoder.set_background_color([0; 4]);
         let webp = decoder.info();
@@ -59,7 +83,8 @@ pub fn load(bytes: &[u8], side: u32, cancel: &Cancel, early: &mut dyn FnMut(Load
             LoopCount::Forever => None,
             LoopCount::Times(times) => Some(u32::from(times.get()) - 1),
         };
-        let info = Info { width: webp.width, height: webp.height, frame_count: webp.num_frames, repeat };
+        let most_kept = webp_shares(bytes, size).1;
+        let info = Info { width: webp.width, height: webp.height, frame_count: webp.num_frames, repeat, most_kept };
         let mut canvas = Vec::new();
         return play(&info, side, cancel, early, |show| {
             canvas.resize(info.width as usize * info.height as usize * 4, 0);
@@ -109,7 +134,7 @@ pub fn play(
             Some(shown) if index % plan.every != 0 => shown.delay_ms = shown.delay_ms.saturating_add(delay_ms),
             _ => match shrink(info.width, info.height, rgba, plan.side) {
                 // The file may hold more frames than were counted.
-                Some(frame) if kept + frame.rgba.len() as u64 <= MOST_KEPT => {
+                Some(frame) if kept + frame.rgba.len() as u64 <= info.most_kept => {
                     kept += frame.rgba.len() as u64;
                     frames.push(Frame { delay_ms, ..frame });
                 }
@@ -143,12 +168,12 @@ impl Plan {
         };
         let side = side.min(info.width.max(info.height));
         let whole = bytes(side) * u64::from(info.frame_count);
-        if whole <= MOST_KEPT {
+        if whole <= info.most_kept {
             return Self { side, every: 1 };
         }
-        let shrunk = (MOST_KEPT as f64 / whole as f64).sqrt().max(0.5);
+        let shrunk = (info.most_kept as f64 / whole as f64).sqrt().max(0.5);
         let side = ((f64::from(side) * shrunk) as u32).max(1);
-        let kept = (MOST_KEPT / bytes(side)).max(1);
+        let kept = (info.most_kept / bytes(side)).max(1);
         Self { side, every: u32::try_from(u64::from(info.frame_count).div_ceil(kept)).unwrap_or(u32::MAX) }
     }
 }

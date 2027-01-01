@@ -156,3 +156,25 @@ fn a_held_key_opens_no_file_that_a_move_is_about_to_reach() {
         assert!(answers.try_recv().is_err(), "{key:?} chose a file");
     }
 }
+
+/// Until a paste has read the clipboard, or for a second, other keys wait.
+#[test]
+fn a_held_key_opens_no_file_that_a_waiting_move_leads_to() {
+    let request = ChooserRequest { mode: ChooserMode::Open, ..ChooserRequest::default() };
+    for key in [text("l"), Key::Right] {
+        let root = tree();
+        let (send, answers) = channel();
+        let request = ChooserRequest { current_folder: root.path().join("home"), ..request.clone() };
+        let app = dialog_app(places(root.path()), request, Reply::new(move |answer| send.send(answer).unwrap()), None);
+        let mut w = Window::of(root, app);
+        w.keys("gg");
+        for c in ["p", "p", "j"] {
+            w.rt.key(KeyEvent { key: text(c), mods: NONE });
+        }
+        assert_eq!(w.under_cursor(), "alpha", "the move waits for a clipboard that never answers");
+        w.rt.repeat_key(KeyEvent { key: key.clone(), mods: NONE });
+        w.wait(1.5);
+        assert_eq!(w.under_cursor(), "b", "{key:?}");
+        assert!(answers.try_recv().is_err(), "{key:?} chose a file");
+    }
+}
