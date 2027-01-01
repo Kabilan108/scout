@@ -439,7 +439,11 @@ private:
             text = QStringLiteral("\x7f");
         else if (k > Qt::Key_Space && k < 0x7f)
             text = QString(QChar(char16_t(k)));
-        QWidget *target = w.prompt()->isOpen() ? static_cast<QWidget *>(w.prompt()->edit()) : &w;
+        QWidget *target = &w;
+        if (w.prompt()->isOpen())
+            target = w.prompt()->edit();
+        else if (w.chooserBar() && w.chooserBar()->nameEdit() && w.chooserBar()->nameEdit()->hasFocus())
+            target = w.chooserBar()->nameEdit();
         QKeyEvent event(type, k, mods, text, repeat);
         QApplication::sendEvent(target, &event);
     }
@@ -3710,6 +3714,53 @@ private slots:
         }
     }
 
+    void aHeldKeyNeverAnswersTheSaveDialog() {
+        const QString home = heldTree();
+        ChooserRequest request;
+        request.mode = ChooserRequest::Mode::Save;
+        request.currentName = QStringLiteral("report.pdf");
+        request.currentFolder = home;
+        int answers = 0;
+        QStringList saved;
+        MainWindow w(home, false);
+        w.setChooser(request, [&](const ChooserResult &r) {
+            ++answers;
+            saved = r.paths;
+        });
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        QLineEdit *name = w.chooserBar()->nameEdit();
+        QTRY_VERIFY(name->hasFocus());
+
+        // Enter on a folder's name goes into it and puts the suggested name back, which a repeat would then save.
+        name->setText(QStringLiteral("alpha"));
+        hold(w, Qt::Key_Return, 2);
+        QCOMPARE(w.cwd(), home + QStringLiteral("/alpha"));
+        QCOMPARE(name->text(), QStringLiteral("report.pdf"));
+        QCOMPARE(answers, 0);
+
+        // Esc cancels the question about replacing a file, and its repeats don't go on to cancel the dialog.
+        name->setText(QStringLiteral("../b"));
+        hold(w, Qt::Key_Return, 0);
+        QVERIFY(w.prompt()->isOpen());
+        hold(w, Qt::Key_Escape, 2);
+        QVERIFY(!w.prompt()->isOpen());
+        QCOMPARE(answers, 0);
+        QVERIFY(w.isVisible());
+
+        // Tab goes to the list once, rather than back and forth.
+        name->setFocus(Qt::OtherFocusReason);
+        QTRY_VERIFY(name->hasFocus());
+        hold(w, Qt::Key_Tab, 2);
+        QVERIFY(!name->hasFocus());
+
+        name->setFocus(Qt::OtherFocusReason);
+        name->setText(QStringLiteral("new.txt"));
+        hold(w, Qt::Key_Return, 0);
+        QCOMPARE(answers, 1);
+        QCOMPARE(saved, QStringList{home + QStringLiteral("/alpha/new.txt")});
+    }
+
     void textPromptsKeepTheirRepeat() {
         const QString home = heldTree();
         MainWindow w(home, false);
@@ -3791,10 +3842,11 @@ private slots:
         keys(w, QStringLiteral("gg"));
         QTRY_COMPARE(shown(), 0);
 
-        // Holds a key for 30 rows at 30 repeats a second, or three a load if that is slower. Gives the pictures shown.
+        // Holds a key for 30 rows at 30 repeats a second, or one a load if that is slower: a picture still loading when
+        // the cursor moves on is dropped. Gives the pictures shown.
         auto held = [&](Qt::Key k) {
             QList<int> seen{shown()};
-            const int slice = int(std::max<qint64>(33, takes / 3) / 4);
+            const int slice = int(std::max<qint64>(33, takes) / 4);
             for (int move = 0; move < 30; ++move) {
                 if (move > 0)
                     sendHeld(w, QEvent::KeyRelease, k, Qt::NoModifier, true);
