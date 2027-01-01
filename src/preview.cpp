@@ -664,8 +664,9 @@ void Preview::showInfo(const FileEntry &entry, const QString &note) {
 void Preview::showImageAsync(const FileEntry &entry) {
     m_kind = Kind::Image;
     const QString caption = QStringLiteral("%1 · %2 · %3").arg(entry.name, humanSize(entry.size), formatTime(entry.mtime));
-    // The picture shown stays until the next is ready, or until showWaiting.
-    const bool pictureShown = currentWidget() == m_image && m_image->hasImage();
+    // A picture shown stays until the next in its folder is ready, or until showWaiting.
+    const bool pictureShown =
+        currentWidget() == m_image && m_image->hasImage() && folderOf(m_image->path()) == folderOf(entry.path);
     if (pictureShown && m_image->path() == entry.path)
         m_loads.stop(); // what else arrives is older than this picture
     if (!m_loads.comeBack(entry.path))
@@ -718,9 +719,9 @@ void Preview::showWaiting() {
         return;
     const QString path = wanted->entry.path;
     const QString caption = wanted->caption;
+    m_loads.hurry();
     // The cursor rests, so nobody looks for the files it passed.
     m_loads.stopPassed();
-    m_loads.hurry();
     if (m_image->path() != path)
         m_image->setImage({}, path, caption);
 }

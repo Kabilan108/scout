@@ -89,6 +89,8 @@ struct Gate {
 Gate copyGate, unlinkGate;
 // Holds lstat() of paths in a folder named "stalled" on other threads, as a dead network mount would.
 Gate lookupGate;
+// Holds reading folders named "unlisted" on other threads, as a slow disk would.
+Gate listingGate;
 std::function<int()> syncHook; // returns an errno
 std::atomic_int fileSyncs = 0; // fsync() and fdatasync() calls
 std::function<int(const char *name)> setxattrHook; // the errno for an attribute a copy can't get, or 0
@@ -259,13 +261,16 @@ extern "C" int statx(int dir, const char *path, int flags, unsigned int mask, st
 
 extern "C" dirent *readdir(DIR *dir) {
     static const auto real = reinterpret_cast<dirent *(*)(DIR *)>(dlsym(RTLD_NEXT, "readdir"));
-    if (breakReaddir) {
+    if (breakReaddir || listingGate.closed) {
         char path[4096];
         const ssize_t n = readlink(qPrintable(QStringLiteral("/proc/self/fd/%1").arg(dirfd(dir))), path, sizeof path);
-        if (n > 0 && QByteArray(path, n).endsWith("/broken") && telldir(dir) != 0) {
+        const QByteArray folder(path, std::max<ssize_t>(n, 0));
+        if (breakReaddir && folder.endsWith("/broken") && telldir(dir) != 0) {
             errno = EIO;
             return nullptr;
         }
+        if (folder.endsWith("/unlisted") && gettid() != getpid())
+            listingGate.pass();
     }
     return real(dir);
 }
@@ -4346,8 +4351,36 @@ private slots:
             waitForPreviewLoads();
         }
         {
-            // A tab closes while pictures load, and the picture in the tab it goes back to loads too.
-            const QString other = m_root.path() + QStringLiteral("/slow-other-") + QString::number(++m_trees);
+            // A tab in the same folder closes while pictures load. The ones it passed don't show in the tab left.
+            const QString same = slowPictures(5);
+            MainWindow w(same, false);
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            w.cd(same + u'/' + pictureName(4));
+            QTRY_COMPARE(pictureShown(w), 4);
+            w.runCommandLine(QStringLiteral("new-tab"));
+            QTRY_VERIFY(w.isIdle());
+            w.cd(same + u'/' + pictureName(0));
+            QTRY_COMPARE(pictureShown(w), 0);
+            loadGate.hold({pictureName(1), pictureName(2), pictureName(4)});
+            move(w, "j");
+            move(w, "j");
+            const int before = loadGate.begun;
+            w.runCommandLine(QStringLiteral("close-tab"));
+            QTRY_COMPARE(loadGate.begun.load(), before + 1);
+            QCOMPARE(currentName(w), pictureName(4));
+            loadGate.release(pictureName(1));
+            loadGate.release(pictureName(2));
+            waitForPreviewLoads(1);
+            QVERIFY2(picturePixels(w) != 1 && picturePixels(w) != 2, qPrintable(QString::number(picturePixels(w))));
+            loadGate.release(pictureName(4));
+            QTRY_COMPARE(pictureShown(w), 4);
+            waitForPreviewLoads();
+            QCOMPARE(pictureShown(w), 4);
+        }
+        {
+            // A tab closes while pictures load, and the folder of the tab left is still being listed.
+            const QString other = m_root.path() + QStringLiteral("/slow-other-") + QString::number(++m_trees) + QStringLiteral("/unlisted");
             QDir().mkpath(other);
             writePicture(other + QStringLiteral("/slow-20.png"), 20);
             MainWindow w(other, false);
@@ -4360,15 +4393,21 @@ private slots:
             loadGate.hold({pictureName(2), pictureName(4), QStringLiteral("slow-20.png")});
             move(w, "j");
             move(w, "j");
-            const int before = loadGate.begun;
+            const auto reopen = qScopeGuard([] { listingGate.closed = false; });
+            listingGate.closed = true;
             w.runCommandLine(QStringLiteral("close-tab"));
-            QTRY_COMPARE(loadGate.begun.load(), before + 1);
+            QTRY_COMPARE(listingGate.waiting.load(), 1);
             QCOMPARE(w.cwd(), other);
-            // Nothing from the tab closed shows in the one left.
+            // Nothing the tab closed was loading shows in the one left.
             loadGate.release(pictureName(2));
             loadGate.release(pictureName(4));
-            waitForPreviewLoads(1);
+            waitForPreviewLoads();
             QVERIFY2(picturePixels(w) != 2 && picturePixels(w) != 4, qPrintable(QString::number(picturePixels(w))));
+            const int before = loadGate.begun;
+            listingGate.closed = false;
+            QTRY_COMPARE(loadGate.begun.load(), before + 1);
+            // Nor does its picture stay while the one in this folder loads.
+            QCOMPARE(picturePixels(w), -1);
             loadGate.release(QStringLiteral("slow-20.png"));
             QTRY_COMPARE(pictureShown(w), 20);
             waitForPreviewLoads();

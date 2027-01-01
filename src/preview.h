@@ -160,6 +160,8 @@ public:
 
     void showEntry(const FileEntry &entry);
     void clear();
+    // Gives up the pictures still loading. What is shown stays.
+    void stopImageLoads();
     void setOptions(const ViewOptions &options);
     // Line numbers for text files; never for hex dumps or archive listings.
     void setLineNumbers(bool on);
@@ -196,7 +198,6 @@ private:
     void beginImageLoad(const ImageLoads::Load &load);
     void imageArrived(quint64 id, const QImage &image, QSize original, int frames, const QString &error);
     void showWaiting();
-    void stopImageLoads();
     void showArchiveAsync(const FileEntry &entry);
     void showProcessImage(const FileEntry &entry, const QString &program, const QStringList &args);
     void startAnimation(const QString &path, QSize scaledSize);
