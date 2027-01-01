@@ -1782,7 +1782,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "scout-app"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "landlock",
@@ -1801,7 +1801,7 @@ dependencies = [
 
 [[package]]
 name = "scout-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "icu_casemap",
  "icu_properties",
@@ -1817,7 +1817,7 @@ dependencies = [
 
 [[package]]
 name = "scout-preview"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "image",
  "jiff",
@@ -1840,7 +1840,7 @@ dependencies = [
 
 [[package]]
 name = "scout-service"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "scout-core",
  "serde",

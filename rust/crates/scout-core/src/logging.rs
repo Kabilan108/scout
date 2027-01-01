@@ -161,7 +161,7 @@ pub fn log_exit(status: i32) {
     info(&format!("exit status {status}"));
 }
 
-/// "0.5.0 (abc1234)"
+/// "0.6.0 (abc1234)"
 pub fn version() -> String {
     format!("{} ({})", env!("CARGO_PKG_VERSION"), env!("SCOUT_COMMIT"))
 }
@@ -233,7 +233,8 @@ mod tests {
     #[test]
     fn the_version_names_the_commit() {
         let version = version();
-        let commit = version.strip_prefix("0.5.0 (").and_then(|v| v.strip_suffix(')')).expect(&version);
+        let commit =
+            version.strip_prefix(concat!(env!("CARGO_PKG_VERSION"), " (")).and_then(|v| v.strip_suffix(')')).expect(&version);
         assert!(!commit.is_empty() && !commit.contains(' '), "{version}");
     }
 }
