@@ -83,7 +83,7 @@ fn every_end_is_told_apart_and_the_log_keeps_its_backtrace() {
         assert!(!summary.contains("Missing"), "{what}: {summary}");
         assert!(!records(root.path()).contains("secret"), "{what}");
         assert_eq!(log.contains("F crash: signal 11 (SIGSEGV), backtrace follows\n"), what == "segv", "{log}");
-        assert_eq!(log.contains("logging::crash") || log.contains("(diagnostics::child"), what == "segv", "{log}");
+        assert_eq!(log.contains("diagnostics::child"), what == "segv", "{log}");
     }
 }
 
