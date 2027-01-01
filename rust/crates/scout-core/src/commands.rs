@@ -322,6 +322,37 @@ pub(crate) fn xdg_dir(value: Option<OsString>, home: &Path, fallback: &str) -> P
 mod tests {
     use super::*;
 
+    /// The Qt build's list, without `enter`, which depends on what is under the cursor.
+    #[test]
+    fn only_moving_scrolling_zooming_and_marking_run_while_a_key_is_held() {
+        let mut held: Vec<_> = COMMANDS.iter().map(|command| command.name).filter(|name| runs_while_held(name)).collect();
+        held.sort_unstable();
+        let expected = [
+            "back",
+            "bottom",
+            "down",
+            "forward",
+            "half-page-down",
+            "half-page-up",
+            "leave",
+            "next-tab",
+            "page-down",
+            "page-up",
+            "prev-tab",
+            "preview-down",
+            "preview-up",
+            "search-next",
+            "search-prev",
+            "toggle-mark",
+            "top",
+            "up",
+            "zoom-in",
+            "zoom-out",
+        ];
+        assert_eq!(held, expected);
+        assert!(!runs_while_held("down 2") && !runs_while_held("cd ~"), "one with arguments needs a press each time");
+    }
+
     #[test]
     fn splits_command_lines() {
         assert_eq!(split("cd \"my dir\""), ["cd", "my dir"]);

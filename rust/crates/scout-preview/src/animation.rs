@@ -47,8 +47,10 @@ pub fn webp_bytes(file: &[u8], size: (u32, u32)) -> u64 {
 /// What decoding the frames of a WebP may take, and what is left for the ones that are kept.
 fn webp_shares(file: &[u8], (width, height): (u32, u32)) -> (u64, u64) {
     let pixels = (u64::from(width) * u64::from(height)).min(MOST_PIXELS);
-    // Rune holds copies of the metadata, and some things it doesn't count.
-    let decoding = pixels * 4 * CANVASES + webp_frame_bytes(pixels) + webp::metadata_bytes(file) + SMALL / 4;
+    // Besides what its limit is for, Rune holds a lossy frame's brightness and colors while it reads the alpha channel,
+    // copies of the metadata, and some small things.
+    let uncounted = pixels * 3 / 2 + webp::metadata_bytes(file) + SMALL / 4;
+    let decoding = pixels * 4 * CANVASES + webp_frame_bytes(pixels) + uncounted;
     (decoding, MOST_DECODED.saturating_sub(decoding).min(MOST_KEPT))
 }
 

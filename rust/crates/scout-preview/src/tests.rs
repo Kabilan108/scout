@@ -755,9 +755,9 @@ impl Bits {
     }
 }
 
-/// The stream of a 1024×1024 lossless picture without its header. Each 4×4 pixels have codes of their own, in as many
-/// bytes as `large` ones take or as few as can be.
-fn many_codes(large: bool) -> Vec<u8> {
+/// The stream of a lossless picture without its header. Of these, each 4×4 pixels have codes of their own or share them, in
+/// as few bytes as can be, except for the first `large` of the four colors.
+fn with_codes((width, height): (u32, u32), groups: u32, large: usize) -> Vec<u8> {
     let mut bits = Bits::default();
     // No transforms, no color cache, but a picture that says which codes are used where.
     bits.put(0, 1);
@@ -768,19 +768,24 @@ fn many_codes(large: bool) -> Vec<u8> {
     bits.code_for_bytes();
     bits.code_for_bytes();
     (0..3).for_each(|_| bits.code_for_zero());
-    for group in 0..65_536 {
+    for group in (0..width.div_ceil(4) * height.div_ceil(4)).map(|block| block % groups) {
         bits.byte(group & 0xFF);
         bits.byte(group >> 8);
     }
-    for _ in 0..65_536 {
-        for _ in 0..4 {
-            if large { bits.code_for_bytes() } else { bits.code_for_zero() }
+    for _ in 0..groups {
+        for color in 0..4 {
+            if color < large { bits.code_for_bytes() } else { bits.code_for_zero() }
         }
         bits.code_for_zero();
     }
     // The pixels take no bits, or are missing.
     bits.bytes.extend([0; 16]);
     bits.bytes
+}
+
+/// For 1024×1024 pixels, all of them different.
+fn many_codes(large: bool) -> Vec<u8> {
+    with_codes((1024, 1024), 65_536, if large { 4 } else { 0 })
 }
 
 fn lossless_webp((width, height): (u32, u32), alpha: bool, stream: &[u8]) -> Vec<u8> {
@@ -811,14 +816,36 @@ fn long_alpha_webp() -> Vec<u8> {
     webp_of(Some(1 << 4), (1024, 1024), &[(b"ALPH", &alpha), (kind, data)])
 }
 
+/// One frame at the top left, whole, for 100 ms.
+fn webp_frame((width, height): (u32, u32), chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let size = [width - 1, height - 1].map(u32::to_le_bytes);
+    [&[0; 6][..], &size[0][..3], &size[1][..3], &[100, 0, 0, 0], &webp_of(None, (0, 0), chunks)[12..]].concat()
+}
+
 /// 1024×1024 frames, each of these chunks.
 fn moving_webp(frames: usize, chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
-    // At the top left, whole, for 100 ms.
-    let header = [&[0; 6][..], &[0xFF, 3, 0, 0xFF, 3, 0], &[100, 0, 0, 0]].concat();
-    let frame = [&header[..], &webp_of(None, (0, 0), chunks)[12..]].concat();
+    let frame = webp_frame((1024, 1024), chunks);
     let all: Vec<(&[u8; 4], &[u8])> =
         std::iter::once((b"ANIM", &[0; 6][..])).chain(std::iter::repeat_n((b"ANMF", &frame[..]), frames)).collect();
     webp_of(Some(1 << 1), (1024, 1024), &all)
+}
+
+/// Of 24 million pixels, for a large pane. Frames that are kept, and then a lossy one with many codes in its alpha channel,
+/// too large for the room of those before it, which Rune gives back only afterwards.
+fn growing_webp() -> Vec<u8> {
+    let (size, smaller, tiny) = ((4000, 6000), (3998, 6000), (2, 2));
+    let flat = fs::read(fixture("flat-large.webp")).expect("the fixture");
+    let (kind, data) = webp_picture(&flat);
+    let plain = |size| lossless_webp(size, false, &with_codes(size, 1, 0));
+    let (first, next) = (plain(smaller), plain(tiny));
+    // A byte for each pixel.
+    let alpha = [&[1][..], &with_codes(size, 24_000, 1), &vec![0; 24_000_000]].concat();
+    let mut frames = vec![webp_frame(smaller, &[webp_picture(&first)])];
+    frames.extend(std::iter::repeat_n(webp_frame(tiny, &[webp_picture(&next)]), 21));
+    frames.push(webp_frame(size, &[(b"ALPH", &alpha), (kind, data)]));
+    let mut all: Vec<(&[u8; 4], &[u8])> = vec![(b"ANIM", &[0; 6])];
+    all.extend(frames.iter().map(|frame| (b"ANMF", &frame[..])));
+    webp_of(Some(1 << 1), size, &all)
 }
 
 fn greedy_animations() -> Vec<(&'static str, Vec<u8>)> {
@@ -876,53 +903,61 @@ fn nothing_after_the_end_of_a_webp_counts() {
     }
 }
 
+const LARGE_PANE: &str = "growing.webp";
+
+const MEASURED: &str = "SCOUT_TEST_WEBP";
+
+/// In a process of its own, which [`measure_webp`] runs in.
+fn webp_stays_within_what_it_states(path: &Path) {
+    let child = std::process::Command::new(std::env::current_exe().expect("this test"))
+        .args(["--exact", "--nocapture", "tests::webps_take_no_more_memory_than_they_state"])
+        .env(MEASURED, path)
+        .output()
+        .expect("run this test on one file");
+    let said = String::from_utf8_lossy(&child.stdout);
+    print!("{}", said.lines().filter(|line| line.contains(" MB of ")).map(|line| format!("{line}\n")).collect::<String>());
+    assert!(child.status.success(), "{said}{}", String::from_utf8_lossy(&child.stderr));
+}
+
+fn measure_webp(file: &Path) {
+    let data: Arc<[u8]> = fs::read(file).expect("the parent's file").into();
+    let (format, size) = (images::Format::Webp, images::stated_size(&data));
+    let side = if file.ends_with(LARGE_PANE) { 2560 } else { 600 };
+    let (before, started) = (memory("VmRSS:"), Instant::now());
+    let fit = images::Fit::Square(side);
+    let shown = images::decode_here(&data, format, fit, None, size, &Cancel::default(), &mut |_| {});
+    let (taken, frames) = (memory("VmHWM:") - before, shown.map_or(0, |shown| shown.frames.len()));
+    let stated = images::decoding_bytes(&data, format, size, side).expect("within the limits");
+    let (file, size, time) = (file.display(), data.len() >> 10, started.elapsed());
+    println!("{file}, {size} kB, {frames} frames: {} MB of {} in {time:?}", taken >> 20, stated >> 20);
+    assert!(taken <= stated && stated <= images::MOST_DECODED, "{taken} of {stated}");
+    assert!(time < Duration::from_secs(10), "{time:?}");
+}
+
 #[test]
 fn webps_take_no_more_memory_than_they_state() {
-    const NAME: &str = "SCOUT_TEST_WEBP";
-    if let Some(file) = std::env::var_os(NAME) {
-        let data: Arc<[u8]> = fs::read(&file).expect("the parent's file").into();
-        let before = peak_memory();
-        let started = Instant::now();
-        let shown = decode_now(&data, images::Format::Webp, &Cancel::default()).is_some();
-        let taken = peak_memory() - before;
-        let stated =
-            images::decoding_bytes(&data, images::Format::Webp, images::stated_size(&data), 600).expect("within the limits");
-        println!(
-            "{file:?}, {} kB, shown={shown}: {} MB of {} in {:?}",
-            data.len() >> 10,
-            taken >> 20,
-            stated >> 20,
-            started.elapsed()
-        );
-        assert!(taken <= stated && stated < images::MOST_DECODED, "{taken} of {stated}");
-        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
-        return;
+    if let Some(file) = std::env::var_os(MEASURED) {
+        return measure_webp(Path::new(&file));
     }
     let dir = folder();
     let plain = ["photo.webp", "clear.webp", "clear-lossless.webp", "flat.webp"].map(fixture);
     let large = [("long-alpha.webp", long_alpha_webp()), ("metadata.webp", webp_with_much_metadata())];
-    for path in greedy_webps()
-        .into_iter()
-        .chain(greedy_animations())
-        .chain(large)
-        .map(|(name, data)| write(&dir, name, data))
-        .chain(plain)
-    {
-        let child = std::process::Command::new(std::env::current_exe().expect("this test"))
-            .args(["--exact", "--nocapture", "tests::webps_take_no_more_memory_than_they_state"])
-            .env(NAME, &path)
-            .output()
-            .expect("run this test on one file");
-        let said = String::from_utf8_lossy(&child.stdout);
-        print!("{}", said.lines().filter(|line| line.contains(" MB of ")).map(|line| format!("{line}\n")).collect::<String>());
-        assert!(child.status.success(), "{said}{}", String::from_utf8_lossy(&child.stderr));
-    }
+    let hostile = greedy_webps().into_iter().chain(greedy_animations()).chain(large);
+    hostile.map(|(name, data)| write(&dir, name, data)).chain(plain).for_each(|path| webp_stays_within_what_it_states(&path));
 }
 
-fn peak_memory() -> u64 {
+/// Needs a release build: a debug build takes longer than an animation may before it is at the last frame.
+#[test]
+#[ignore = "slow without optimization"]
+fn a_large_animation_takes_no_more_memory_than_it_states() {
+    webp_stays_within_what_it_states(&write(&folder(), LARGE_PANE, growing_webp()));
+}
+
+/// What this process has in memory (`VmRSS:`), or the most it ever had (`VmHWM:`).
+fn memory(which: &str) -> u64 {
     let status = fs::read_to_string("/proc/self/status").expect("Linux");
-    let peak = status.lines().find_map(|line| line.strip_prefix("VmHWM:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok());
-    peak.expect("a peak") * 1024
+    let kilobytes = status.lines().find_map(|line| line.strip_prefix(which)?.trim().strip_suffix(" kB")?.parse::<u64>().ok());
+    kilobytes.expect("a number") * 1024
 }
 
 #[test]

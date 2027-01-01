@@ -119,6 +119,26 @@ fn a_question_takes_no_repeated_answer() {
 }
 
 #[test]
+fn text_prompts_keep_their_repeat() {
+    let mut w = open();
+    w.keys("a");
+    w.hold(text("x"), NONE, 3);
+    assert_eq!(w.rt.state.prompt.as_ref().unwrap().edit.text, "xxxx");
+    w.press(Key::Escape, NONE);
+    w.ctrl('k');
+    let at = |w: &Window| w.rt.state.prompt.as_ref().unwrap().picker.selected_row();
+    let before = at(&w);
+    w.hold(Key::Down, NONE, 3);
+    assert_eq!(at(&w), before + 4);
+    w.press(Key::Escape, NONE);
+    w.keys("gg");
+    w.keys("f");
+    w.hold(Key::Enter, NONE, 3);
+    assert!(w.rt.state.prompt.is_none());
+    assert_eq!(w.rt.state.current.path, w.path("home"), "the Enter that closes the filter enters nothing");
+}
+
+#[test]
 fn a_held_backspace_empties_a_prompt_and_stays() {
     let mut w = open();
     w.keys("/ab");
@@ -147,6 +167,43 @@ fn a_held_tab_leaves_the_name_once() {
     assert_ne!(naming(&w), before);
     w.hold(Key::Tab, NONE, 1);
     assert_eq!(naming(&w), before);
+}
+
+#[test]
+fn a_held_key_never_answers_the_save_dialog() {
+    let root = tree();
+    let (send, answers) = channel();
+    let folder = root.path().join("home");
+    let request = ChooserRequest {
+        mode: ChooserMode::Save,
+        current_name: "report.pdf".into(),
+        current_folder: folder,
+        ..ChooserRequest::default()
+    };
+    let app = dialog_app(places(root.path()), request, Reply::new(move |answer| send.send(answer).unwrap()), None);
+    let mut w = Window::of(root, app);
+    let name = |w: &Window| w.rt.state.dialog.as_ref().unwrap().name.as_ref().unwrap().text.clone();
+    let replace = |w: &mut Window, by: &str| {
+        w.ctrl('a');
+        w.keys(by);
+        assert_eq!(name(w), by);
+    };
+    assert!(w.rt.state.dialog.as_ref().unwrap().naming);
+    // Enter on a folder's name goes into it and puts the suggested name back, which a repeat would then save.
+    replace(&mut w, "alpha");
+    w.hold(Key::Enter, NONE, 2);
+    assert_eq!((w.rt.state.current.path.clone(), name(&w)), (w.path("home/alpha"), "report.pdf".to_owned()));
+    // Escape calls off the question about replacing a file, and not the dialog too.
+    replace(&mut w, "../b");
+    w.press(Key::Enter, NONE);
+    assert!(w.rt.state.prompt.is_some());
+    w.hold(Key::Escape, NONE, 2);
+    assert!(w.rt.state.prompt.is_none());
+    assert!(answers.try_recv().is_err());
+    w.press(Key::Tab, NONE);
+    replace(&mut w, "new.txt");
+    w.press(Key::Enter, NONE);
+    assert!(answers.try_recv().is_ok(), "a press saves");
 }
 
 /// Entering a folder must not go on to the first file in it.
@@ -192,7 +249,7 @@ fn a_held_key_opens_no_file_that_a_move_is_about_to_reach() {
 #[test]
 fn a_held_key_opens_no_file_that_a_waiting_move_leads_to() {
     let request = ChooserRequest { mode: ChooserMode::Open, ..ChooserRequest::default() };
-    for key in [text("l"), Key::Right] {
+    for key in [text("l"), Key::Right, Key::Enter] {
         let root = tree();
         let (send, answers) = channel();
         let request = ChooserRequest { current_folder: root.path().join("home"), ..request.clone() };
