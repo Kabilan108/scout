@@ -272,7 +272,7 @@ fn within(waits: &Waits, share: f64) -> String {
     for (most, n) in GROUPS.iter().zip(&waits.groups) {
         sum += n;
         if sum >= wanted {
-            return format!("{:.0}% within {most} ms", share * 100.0);
+            return format!("{:.0}% within {} ms", share * 100.0, waits.longest.min(*most));
         }
     }
     format!("{:.0}% within {} ms", share * 100.0, waits.longest)
@@ -487,7 +487,7 @@ impl Total {
         }
         for (what, waits) in &self.waits {
             let n: u64 = waits.groups.iter().sum();
-            let name = what.replace('-', " of: ");
+            let name = what.strip_prefix("preview-").map_or_else(|| what.clone(), |kind| format!("preview of {kind}"));
             let times = if n == 0 {
                 "none finished".into()
             } else {
@@ -599,7 +599,7 @@ mod tests {
             "error: gpu_device_lost, at least 1 times",
             "4 (1 in the first 5 s of a session), 1 s in all, the longest 400 ms",
             "busy with: layout 1, present 1",
-            "preview of: image: 40 done (50% within 16 ms, 95% within 250 ms, the longest 3100 ms), 4 failed, 10 left",
+            "preview of image: 40 done (50% within 16 ms, 95% within 250 ms, the longest 3100 ms), 4 failed, 10 left",
             "copy: 6 done, 2 failed",
         ] {
             has(&text, words);
