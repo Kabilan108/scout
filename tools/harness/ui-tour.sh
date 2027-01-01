@@ -40,6 +40,15 @@ printf '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="
 # Two 8x8 frames, red then blue, looping.
 printf '\x47\x49\x46\x38\x39\x61\x08\x00\x08\x00\xf0\x00\x00\xff\x00\x00\x00\x00\x00\x21\xff\x0b\x4e\x45\x54\x53\x43\x41\x50\x45\x32\x2e\x30\x03\x01\x00\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x21\xf9\x04\x00\x05\x00\x00\x00\x2c\x00\x00\x00\x00\x08\x00\x08\x00\x80\x00\x00\xff\x00\x00\x00\x02\x07\x84\x8f\xa9\xcb\xed\x5d\x00\x00\x3b' > "$TREE/blink.gif"
 
+# Pictures of one color each, to hold j over. PPMs, which Qt reads without a plugin.
+PICTURES=$HARNESS/pictures
+rm -rf "$PICTURES"
+mkdir -p "$PICTURES"
+for i in $(seq 0 29); do
+    rgb=$(printf '\\x%02x\\x%02x\\x%02x' $((40 + i % 4 * 60)) $((40 + i / 4 % 4 * 60)) $((220 - i * 6)))
+    { printf 'P6\n1000 1000\n255\n'; LC_ALL=C yes "$(printf "$rgb")" | LC_ALL=C tr -d '\n' | head -c 3000000; } > "$PICTURES/$(printf '%02d' "$i").ppm"
+done
+
 printf '#!/bin/sh\nsleep 3\necho https://example.com/shared\n' > "$HARNESS/share-ok"
 printf '#!/bin/sh\necho "connecting to nas.example" >&2\necho "upload failed: connection to nas.example timed out after 30 seconds, check that the server is reachable" >&2\nexit 1\n' > "$HARNESS/share-fail"
 chmod +x "$HARNESS/share-ok" "$HARNESS/share-fail"
@@ -86,6 +95,16 @@ tour() {
     launch "$BIN" "$TREE/blink.gif"
     shot "$theme-16-gif-frame-a" 0.1
     shot "$theme-17-gif-frame-b" 0.05
+    quit_scout
+    # j held down: pictures follow the cursor, and the last one stays until the next is there.
+    launch "$BIN" "$PICTURES/00.ppm"
+    wtype -P j -s 1600 -p j &
+    local holding=$!
+    shot "$theme-21-held-j-a" 0.9
+    shot "$theme-22-held-j-b" 0.25
+    shot "$theme-23-held-j-c" 0.25
+    wait "$holding"
+    shot "$theme-24-held-j-released" 1
     quit_scout
     cat >> "$XDG_CONFIG_HOME/scout/scout.conf" <<EOF
 action share 'Share on PageBin' --files-only --copy-output $HARNESS/share-ok

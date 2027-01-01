@@ -41,6 +41,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QtEndian>
@@ -88,6 +89,8 @@ struct Gate {
 Gate copyGate, unlinkGate;
 // Holds lstat() of paths in a folder named "stalled" on other threads, as a dead network mount would.
 Gate lookupGate;
+// Holds reading folders named "unlisted" on other threads, as a slow disk would.
+Gate listingGate;
 std::function<int()> syncHook; // returns an errno
 std::atomic_int fileSyncs = 0; // fsync() and fdatasync() calls
 std::function<int(const char *name)> setxattrHook; // the errno for an attribute a copy can't get, or 0
@@ -105,6 +108,46 @@ std::function<int(const QString &from, const QString &to)> renameFault;
 std::atomic_bool reverseAttributeLists = false;
 std::atomic_int attributeLists = 0;
 std::atomic_bool hideBirthTimes = false; // statx() answers as on a file system without birth times
+
+// Image previews of files named slow-*: each takes `delay` ms longer to load, as a large photo does, and waits while
+// its name is held.
+struct LoadGate {
+    std::atomic_int delay = 0;
+    std::atomic_int begun = 0;
+    std::mutex mutex;
+    QSet<QString> held;
+
+    void hold(const QStringList &names) {
+        const std::lock_guard lock(mutex);
+        for (const QString &name : names)
+            held.insert(name);
+    }
+    void release(const QString &name) {
+        const std::lock_guard lock(mutex);
+        held.remove(name);
+    }
+    void releaseAll() {
+        const std::lock_guard lock(mutex);
+        held.clear();
+    }
+    bool isHeld(const QString &name) {
+        const std::lock_guard lock(mutex);
+        return held.contains(name);
+    }
+    static void pass(const QString &path);
+};
+LoadGate loadGate;
+
+void LoadGate::pass(const QString &path) {
+    const QString name = QFileInfo(path).fileName();
+    if (!name.startsWith(QLatin1String("slow-")))
+        return;
+    ++loadGate.begun;
+    if (const int ms = loadGate.delay)
+        usleep(useconds_t(ms) * 1000);
+    while (loadGate.isHeld(name))
+        usleep(1000);
+}
 
 } // namespace
 
@@ -218,13 +261,16 @@ extern "C" int statx(int dir, const char *path, int flags, unsigned int mask, st
 
 extern "C" dirent *readdir(DIR *dir) {
     static const auto real = reinterpret_cast<dirent *(*)(DIR *)>(dlsym(RTLD_NEXT, "readdir"));
-    if (breakReaddir) {
+    if (breakReaddir || listingGate.closed) {
         char path[4096];
         const ssize_t n = readlink(qPrintable(QStringLiteral("/proc/self/fd/%1").arg(dirfd(dir))), path, sizeof path);
-        if (n > 0 && QByteArray(path, n).endsWith("/broken") && telldir(dir) != 0) {
+        const QByteArray folder(path, std::max<ssize_t>(n, 0));
+        if (breakReaddir && folder.endsWith("/broken") && telldir(dir) != 0) {
             errno = EIO;
             return nullptr;
         }
+        if (folder.endsWith("/unlisted") && gettid() != getpid())
+            listingGate.pass();
     }
     return real(dir);
 }
@@ -592,6 +638,7 @@ private slots:
             m_launches << (QStringList{program} + args);
             return program.startsWith(m_root.path() + u'/');
         });
+        preview::setLoadHook(&LoadGate::pass);
     }
 
     void cleanupTestCase() {
@@ -3910,6 +3957,481 @@ private slots:
         QVERIFY2(up.size() >= 5, qPrintable(listed(up)));
         QVERIFY2(std::is_sorted(up.rbegin(), up.rend()) && !up.contains(-2), qPrintable(listed(up)));
         QTRY_COMPARE(shown(), 0);
+    }
+
+    // A color for each number under 64, far from every other, as in the Rust port's tests.
+    static QRgb pictureColor(int number) {
+        return qRgb(40 + 60 * (number % 4), 40 + 60 * (number / 4 % 4), 40 + 60 * (number / 16));
+    }
+
+    static QString pictureName(int number) { return QStringLiteral("slow-%1.png").arg(number, 2, 10, QChar(u'0')); }
+
+    static void writePicture(const QString &path, int number) {
+        QImage image(64, 64, QImage::Format_RGB32);
+        image.fill(pictureColor(number));
+        QVERIFY(image.save(path, "PNG"));
+    }
+
+    // A folder of pictures slow-00.png and on, each of its own color. Their previews wait on loadGate.
+    QString slowPictures(int count) {
+        const QString home = m_root.path() + QStringLiteral("/slow-pictures-") + QString::number(++m_trees);
+        QDir().mkpath(home);
+        for (int number = 0; number < count; ++number)
+            writePicture(home + u'/' + pictureName(number), number);
+        return home;
+    }
+
+    // The number of the picture the preview shows, told by its pixels: -1 for no picture.
+    static int picturePixels(MainWindow &w) {
+        const ImageView *view = w.preview()->imageView();
+        if (w.preview()->currentWidget() != view || !view->hasImage())
+            return -1;
+        const QImage image = view->image();
+        const QRgb c = image.pixel(image.width() / 2, image.height() / 2);
+        for (int number = 0; number < 64; ++number)
+            if ((c & 0xffffff) == (pictureColor(number) & 0xffffff))
+                return number;
+        return -2;
+    }
+
+    // As picturePixels, or -3 when the path and caption shown with the picture are of another one.
+    static int pictureShown(MainWindow &w) {
+        const int number = picturePixels(w);
+        if (number < 0)
+            return number;
+        const ImageView *view = w.preview()->imageView();
+        const QString name = pictureName(number);
+        return QFileInfo(view->path()).fileName() == name && view->caption().startsWith(name + u' ') ? number : -3;
+    }
+
+    // Waits until the only preview loads left are `held` ones waiting on loadGate, and what the others found has
+    // reached the window.
+    static void waitForPreviewLoads(int held = 0) {
+        const QThreadPool *pool = QThreadPool::globalInstance();
+        do {
+            QTRY_VERIFY_WITH_TIMEOUT(pool->activeThreadCount() <= held, 10000);
+            QTest::qWait(30);
+        } while (pool->activeThreadCount() > held);
+    }
+
+    static QString listed(const QList<int> &numbers) {
+        QStringList out;
+        for (const int n : numbers)
+            out << QString::number(n);
+        return out.join(u' ');
+    }
+
+    void slowPicturesFollowAHeldKey_data() {
+        QTest::addColumn<bool>("down");
+        QTest::newRow("j") << true;
+        QTest::newRow("k") << false;
+    }
+
+    // j or k held at 30 repeats a second over pictures that take 0.1 seconds each to load, as 2500-pixel photos do.
+    void slowPicturesFollowAHeldKey() {
+        QFETCH(bool, down);
+        constexpr int count = 24;
+        const QString home = slowPictures(count);
+        const int first = down ? 0 : count - 1, last = down ? count - 1 : 0;
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        w.cd(home + u'/' + pictureName(first));
+        QTRY_COMPARE(pictureShown(w), first);
+        loadGate.delay = 100;
+        auto fast = qScopeGuard([] { loadGate.delay = 0; });
+
+        const Qt::Key k = down ? Qt::Key_J : Qt::Key_K;
+        QList<int> seen{first};
+        QStringList wrong;
+        qint64 longestGap = 0, lastSample = 0;
+        QElapsedTimer clock;
+        clock.start();
+        for (int move = 0; move < count - 1; ++move) {
+            if (move > 0)
+                sendHeld(w, QEvent::KeyRelease, k, Qt::NoModifier, true);
+            sendHeld(w, QEvent::KeyPress, k, Qt::NoModifier, move > 0);
+            while (clock.elapsed() < (move + 1) * 33) {
+                QTest::qWait(4);
+                longestGap = std::max(longestGap, clock.elapsed() - lastSample);
+                lastSample = clock.elapsed();
+                const int now = pictureShown(w);
+                if (now < 0)
+                    wrong << QStringLiteral("%1 at %2 ms").arg(now).arg(lastSample);
+                else if (now != seen.last())
+                    seen << now;
+            }
+        }
+        sendHeld(w, QEvent::KeyRelease, k, Qt::NoModifier, false);
+        QCOMPARE(currentName(w), pictureName(last));
+        qInfo("shown while held: %s", qPrintable(listed(seen)));
+
+        // Several pictures showed on the way, not only the last, and never one the cursor had passed after a later one.
+        QVERIFY2(seen.size() >= 6, qPrintable(listed(seen)));
+        QVERIFY2(down ? std::is_sorted(seen.begin(), seen.end()) : std::is_sorted(seen.rbegin(), seen.rend()),
+                 qPrintable(listed(seen)));
+        // Between them the last picture stayed: the pane was never blank, nor showed a picture with another's caption.
+        // A stall longer than the wait for a late picture excuses a blank.
+        if (longestGap < 120)
+            QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(QStringLiteral(", "))));
+        else if (!wrong.isEmpty())
+            qWarning("a stall of %lld ms: %s", longestGap, qPrintable(wrong.join(QStringLiteral(", "))));
+
+        // After the key is up, the picture under the cursor shows, and no load that is still on its way replaces it.
+        QTRY_COMPARE(pictureShown(w), last);
+        waitForPreviewLoads();
+        QCOMPARE(pictureShown(w), last);
+        QCOMPARE(w.preview()->imageView()->path(), home + u'/' + pictureName(last));
+    }
+
+    // ImageLoads on a clock of its own, with the cases of the Rust port's loads.rs.
+    void imageLoadsKeepUpWithTheCursor() {
+        using Arrived = ImageLoads::Arrived;
+        using Numbers = QList<int>;
+        qint64 now = 0;
+        QList<quint64> begun;
+        auto make = [&] {
+            begun.clear();
+            return std::make_unique<ImageLoads>([&](const ImageLoads::Load &load) { begun << load.id; }, [&] { return now; });
+        };
+        auto at = [&](ImageLoads &loads, qint64 ms, const QString &path) {
+            now = ms;
+            ImageLoads::Load load;
+            load.entry.path = path;
+            loads.start(load);
+        };
+        auto p = [](int number) { return QStringLiteral("/p/%1").arg(number); };
+        auto kept = [](const ImageLoads &loads) {
+            Numbers numbers;
+            for (const QString &path : loads.kept())
+                numbers << path.section(u'/', -1).toInt();
+            return numbers;
+        };
+        ImageLoads::Load out;
+        {
+            // A load that was passed is finished and shown, and later ones make way for it.
+            auto loads = make();
+            at(*loads, 0, p(1));
+            at(*loads, 30, p(2));
+            QCOMPARE(kept(*loads), (Numbers{1, 2}));
+            at(*loads, 60, p(3));
+            QCOMPARE(kept(*loads), (Numbers{1, 3})); // one passed load at a time
+            QCOMPARE(loads->ended(1, &out), Arrived::Passed);
+            QCOMPARE(out.entry.path, p(1));
+            // The next one kept is where the cursor is by now.
+            at(*loads, 100, p(4));
+            QCOMPARE(kept(*loads), (Numbers{3, 4}));
+            QCOMPARE(loads->ended(2, &out), Arrived::Nothing);
+            QCOMPARE(loads->ended(3, &out), Arrived::Passed);
+            QCOMPARE(loads->ended(4, &out), Arrived::Wanted);
+            QCOMPARE(loads->running(), 0);
+            QCOMPARE(begun, (QList<quint64>{1, 2, 3, 4}));
+        }
+        {
+            // A slow load doesn't hold up the ones after it.
+            auto loads = make();
+            at(*loads, 0, p(1));
+            at(*loads, ImageLoads::kPatience, p(2));
+            at(*loads, ImageLoads::kPatience + 10, p(3));
+            QCOMPARE(kept(*loads), (Numbers{1, 2, 3})); // the first took too long, so another is kept as well
+            QCOMPARE(loads->ended(2, &out), Arrived::Passed);
+            QCOMPARE(kept(*loads), (Numbers{3})); // the first would now replace a newer one
+            QCOMPARE(loads->ended(1, &out), Arrived::Nothing);
+        }
+        {
+            // Two slow ones are left to finish, but not for ever. What runs on after it is given up keeps the one
+            // under the cursor waiting, until it has waited too long.
+            auto loads = make();
+            at(*loads, 0, p(1));
+            at(*loads, ImageLoads::kPatience, p(2));
+            at(*loads, ImageLoads::kPatience + 10, p(3));
+            at(*loads, 400, p(4));
+            QCOMPARE(kept(*loads), (Numbers{1, 2, 4}));
+            QCOMPARE(loads->running(), ImageLoads::kRunning);
+            QCOMPARE(begun, (QList<quint64>{1, 2, 3}));
+            at(*loads, ImageLoads::kEnough, p(5)); // 4 never began, so it is dropped
+            QCOMPARE(kept(*loads), (Numbers{1, 2, 5}));
+            QCOMPARE(loads->ended(3, &out), Arrived::Nothing);
+            QCOMPARE(begun.last(), quint64(5));
+            at(*loads, ImageLoads::kEnough + 10, p(6));
+            QCOMPARE(kept(*loads), (Numbers{2, 5, 6}));
+            QCOMPARE(begun.last(), quint64(5));
+            // 1 was given up and may hang: it no longer counts.
+            loads->hurry();
+            QCOMPARE(begun.last(), quint64(6));
+            QCOMPARE(loads->running(), ImageLoads::kRunning);
+            QCOMPARE(loads->ended(1, &out), Arrived::Nothing);
+            QCOMPARE(loads->running(), ImageLoads::kRunning);
+        }
+        {
+            // The file under the cursor ends what was passed.
+            auto loads = make();
+            at(*loads, 0, p(1));
+            at(*loads, 30, p(2));
+            QCOMPARE(loads->ended(2, &out), Arrived::Wanted);
+            QCOMPARE(kept(*loads), Numbers{});
+            QCOMPARE(loads->ended(1, &out), Arrived::Nothing);
+            QCOMPARE(loads->running(), 0);
+        }
+        {
+            // Coming back takes up the load and drops the others.
+            auto loads = make();
+            at(*loads, 0, p(1));
+            at(*loads, 30, p(2));
+            QVERIFY(loads->comeBack(p(1)));
+            QVERIFY(loads->isWanted(p(1)));
+            QCOMPARE(kept(*loads), (Numbers{1}));
+            QVERIFY(!loads->comeBack(p(2)));
+            QCOMPARE(loads->ended(2, &out), Arrived::Nothing);
+            QCOMPARE(loads->ended(1, &out), Arrived::Wanted);
+            QCOMPARE(begun, (QList<quint64>{1, 2}));
+        }
+        {
+            // Files passed in another folder aren't on the way to this one.
+            auto loads = make();
+            at(*loads, 0, QStringLiteral("/a/1"));
+            at(*loads, 30, QStringLiteral("/a/2"));
+            at(*loads, 60, QStringLiteral("/b/3"));
+            QCOMPARE(loads->kept(), QStringList{QStringLiteral("/b/3")});
+        }
+        {
+            // j held at 30 repeats a second over pictures that take 0.1 seconds each.
+            std::vector<std::pair<quint64, qint64>> running; // id, when it ends
+            ImageLoads loads([&](const ImageLoads::Load &load) { running.emplace_back(load.id, now + 100); }, [&] { return now; });
+            Numbers shown;
+            int most = 0;
+            for (now = 0; now < 2000; ++now) {
+                QList<quint64> ended;
+                std::erase_if(running, [&](const auto &load) {
+                    if (load.second > now)
+                        return false;
+                    ended << load.first;
+                    return true;
+                });
+                for (const quint64 id : ended)
+                    if (loads.ended(id, &out) != Arrived::Nothing)
+                        shown << out.entry.path.section(u'/', -1).toInt();
+                if (now % 33 == 0 && now / 33 < 30) {
+                    ImageLoads::Load load;
+                    load.entry.path = p(int(now / 33));
+                    loads.start(load);
+                }
+                most = std::max(most, loads.running());
+            }
+            QVERIFY2(shown.size() >= 10 && std::is_sorted(shown.begin(), shown.end()) && shown.last() == 29,
+                     qPrintable(listed(shown)));
+            QCOMPARE(most, ImageLoads::kRunning);
+            QVERIFY(loads.kept().isEmpty());
+            QCOMPARE(loads.running(), 0);
+        }
+    }
+
+    void passedPicturesNeverReplaceANewerOne() {
+        const QString home = slowPictures(6);
+        MainWindow w(home, false);
+        w.show();
+        QTRY_VERIFY(w.isIdle());
+        QTRY_COMPARE(pictureShown(w), 0);
+        auto letGo = qScopeGuard([] { loadGate.releaseAll(); });
+        // Moves once, and waits until a load has begun, or for a while if none is to.
+        auto move = [&](const char *key, int loads = 1) {
+            const int before = loadGate.begun;
+            keys(w, QLatin1String(key));
+            if (loads > 0)
+                QTRY_COMPARE(loadGate.begun.load(), before + loads);
+            else
+                QTest::qWait(60);
+            QCOMPARE(loadGate.begun.load(), before + loads);
+        };
+
+        // The picture shown stays while the next loads.
+        loadGate.hold({pictureName(1), pictureName(2)});
+        move("j");
+        QCOMPARE(pictureShown(w), 0);
+        move("j");
+        QCOMPARE(pictureShown(w), 0);
+        // The file under the cursor comes first. The one passed on the way can't replace it after.
+        loadGate.release(pictureName(2));
+        QTRY_COMPARE(pictureShown(w), 2);
+        loadGate.release(pictureName(1));
+        waitForPreviewLoads();
+        QCOMPARE(pictureShown(w), 2);
+
+        // Back on a passed file whose load goes on, that load is taken up, and the one after it given up.
+        loadGate.hold({pictureName(3), pictureName(4)});
+        move("j");
+        move("j");
+        move("k", 0);
+        loadGate.release(pictureName(4));
+        waitForPreviewLoads(1);
+        // The last picture stays, or, once the cursor has rested, the name of the file under it.
+        QVERIFY2(pictureShown(w) == 2 || (pictureShown(w) == -1 && w.preview()->imageView()->caption().startsWith(pictureName(3) + u' ')),
+                 qPrintable(QString::number(picturePixels(w))));
+        loadGate.release(pictureName(3));
+        QTRY_COMPARE(pictureShown(w), 3);
+        waitForPreviewLoads();
+        QCOMPARE(pictureShown(w), 3);
+
+        // Back on the picture shown, nothing passed replaces it.
+        loadGate.hold({pictureName(4)});
+        move("j");
+        move("k");
+        loadGate.release(pictureName(4));
+        waitForPreviewLoads();
+        QCOMPARE(pictureShown(w), 3);
+        QCOMPARE(currentName(w), pictureName(3));
+
+        // When the file under the cursor takes long, its name shows instead of the last picture.
+        loadGate.hold({pictureName(4)});
+        move("j");
+        QCOMPARE(pictureShown(w), 3);
+        QTRY_COMPARE(w.preview()->imageView()->caption().section(u' ', 0, 0), pictureName(4));
+        QCOMPARE(pictureShown(w), -1);
+        loadGate.release(pictureName(4));
+        QTRY_COMPARE(pictureShown(w), 4);
+    }
+
+    void picturesChangedOrClosedMidLoadAreSafe() {
+        const QString home = slowPictures(5);
+        auto letGo = qScopeGuard([] { loadGate.releaseAll(); });
+        auto move = [](MainWindow &w, const char *key) {
+            const int before = loadGate.begun;
+            keys(w, QLatin1String(key));
+            QTRY_COMPARE(loadGate.begun.load(), before + 1);
+        };
+        auto path = [&home](int number) { return home + u'/' + pictureName(number); };
+        {
+            MainWindow w(home, false);
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            QTRY_COMPARE(pictureShown(w), 0);
+            // Before either is read, the file passed is deleted and the one under the cursor replaced by another picture.
+            loadGate.hold({pictureName(1), pictureName(2)});
+            move(w, "j");
+            move(w, "j");
+            QVERIFY(QFile::remove(path(1)));
+            const QString replacement = home + QStringLiteral("/.replacement.png");
+            writePicture(replacement, 40);
+            QVERIFY(::rename(QFile::encodeName(replacement).constData(), QFile::encodeName(path(2)).constData()) == 0);
+            loadGate.release(pictureName(1));
+            waitForPreviewLoads(1);
+            // Nothing of the file gone shows: the last picture stays, or, once the cursor has rested, the name of the
+            // file under it.
+            const int shown = pictureShown(w);
+            const QString caption = w.preview()->imageView()->caption();
+            QVERIFY2(shown == 0 || (shown == -1 && caption.startsWith(pictureName(2) + u' ')), qPrintable(caption));
+            QCOMPARE(w.preview()->kind(), Preview::Kind::Image);
+            QTRY_COMPARE(w.cursorRow(), 1);
+            settle(w);
+            loadGate.release(pictureName(2));
+            QTRY_COMPARE(picturePixels(w), 40);
+            QCOMPARE(w.preview()->imageView()->path(), path(2));
+
+            // The file under the cursor is deleted while it loads. The cursor goes on to the next, and its picture shows.
+            loadGate.hold({pictureName(3)});
+            move(w, "j");
+            QVERIFY(QFile::remove(path(3)));
+            QTRY_COMPARE(currentName(w), pictureName(4));
+            loadGate.release(pictureName(3));
+            QTRY_COMPARE(pictureShown(w), 4);
+            waitForPreviewLoads();
+            QCOMPARE(pictureShown(w), 4);
+        }
+        {
+            // The window closes while pictures load.
+            auto *w = new MainWindow(home, false);
+            w->show();
+            QTRY_VERIFY(w->isIdle());
+            QTRY_COMPARE(pictureShown(*w), 0);
+            loadGate.hold({pictureName(2), pictureName(4)});
+            move(*w, "j");
+            move(*w, "j");
+            delete w;
+            loadGate.releaseAll();
+            waitForPreviewLoads();
+        }
+        {
+            // A tab opens on the file still loading, and its picture still comes.
+            MainWindow w(home, false);
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            QTRY_COMPARE(pictureShown(w), 0);
+            loadGate.hold({pictureName(2)});
+            move(w, "j");
+            const int before = loadGate.begun;
+            w.runCommandLine(QStringLiteral("new-tab"));
+            QTRY_COMPARE(loadGate.begun.load(), before + 1);
+            QCOMPARE(currentName(w), pictureName(2));
+            loadGate.release(pictureName(2));
+            // slow-02.png holds picture 40 since the first part.
+            QTRY_COMPARE(picturePixels(w), 40);
+            QCOMPARE(w.preview()->imageView()->path(), path(2));
+            waitForPreviewLoads();
+            QCOMPARE(picturePixels(w), 40);
+        }
+        {
+            // A tab in the same folder closes while pictures load. The ones it passed don't show in the tab left.
+            const QString same = slowPictures(5);
+            MainWindow w(same, false);
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            w.cd(same + u'/' + pictureName(4));
+            QTRY_COMPARE(pictureShown(w), 4);
+            w.runCommandLine(QStringLiteral("new-tab"));
+            QTRY_VERIFY(w.isIdle());
+            w.cd(same + u'/' + pictureName(0));
+            QTRY_COMPARE(pictureShown(w), 0);
+            loadGate.hold({pictureName(1), pictureName(2), pictureName(4)});
+            move(w, "j");
+            move(w, "j");
+            const int before = loadGate.begun;
+            w.runCommandLine(QStringLiteral("close-tab"));
+            QTRY_COMPARE(loadGate.begun.load(), before + 1);
+            QCOMPARE(currentName(w), pictureName(4));
+            loadGate.release(pictureName(1));
+            loadGate.release(pictureName(2));
+            waitForPreviewLoads(1);
+            QVERIFY2(picturePixels(w) != 1 && picturePixels(w) != 2, qPrintable(QString::number(picturePixels(w))));
+            loadGate.release(pictureName(4));
+            QTRY_COMPARE(pictureShown(w), 4);
+            waitForPreviewLoads();
+            QCOMPARE(pictureShown(w), 4);
+        }
+        {
+            // A tab closes while pictures load, and the folder of the tab left is still being listed.
+            const QString other = m_root.path() + QStringLiteral("/slow-other-") + QString::number(++m_trees) + QStringLiteral("/unlisted");
+            QDir().mkpath(other);
+            writePicture(other + QStringLiteral("/slow-20.png"), 20);
+            MainWindow w(other, false);
+            w.show();
+            QTRY_VERIFY(w.isIdle());
+            QTRY_COMPARE(pictureShown(w), 20);
+            w.runCommandLine(QStringLiteral("new-tab ") + home);
+            QTRY_VERIFY(w.isIdle());
+            QTRY_COMPARE(pictureShown(w), 0);
+            loadGate.hold({pictureName(2), pictureName(4), QStringLiteral("slow-20.png")});
+            move(w, "j");
+            move(w, "j");
+            const auto reopen = qScopeGuard([] { listingGate.closed = false; });
+            listingGate.closed = true;
+            w.runCommandLine(QStringLiteral("close-tab"));
+            QTRY_COMPARE(listingGate.waiting.load(), 1);
+            QCOMPARE(w.cwd(), other);
+            // Nothing the tab closed was loading shows in the one left.
+            loadGate.release(pictureName(2));
+            loadGate.release(pictureName(4));
+            waitForPreviewLoads();
+            QVERIFY2(picturePixels(w) != 2 && picturePixels(w) != 4, qPrintable(QString::number(picturePixels(w))));
+            const int before = loadGate.begun;
+            listingGate.closed = false;
+            QTRY_COMPARE(loadGate.begun.load(), before + 1);
+            // Nor does its picture stay while the one in this folder loads.
+            QCOMPARE(picturePixels(w), -1);
+            loadGate.release(QStringLiteral("slow-20.png"));
+            QTRY_COMPARE(pictureShown(w), 20);
+            waitForPreviewLoads();
+            QCOMPARE(pictureShown(w), 20);
+        }
     }
 
     void configCheckFindsErrorsAndOverrides() {

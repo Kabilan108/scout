@@ -189,6 +189,9 @@ else.
   JPEG XL, SVG and more. Animated WebP and GIF play while they're previewed.
 - SVGs render at the size of the pane, so small icons come out sharp.
 - A checkerboard shows through transparent images.
+- With `j` or `k` held down, pictures show as fast as they load, a little
+  behind the cursor. Each stays until the next is ready; once the cursor
+  stops, for 0.15 seconds at most.
 - PDFs open on the first page; `J` and `K` turn pages, and the caption shows
   the page and the count (from `pdfinfo`).
 

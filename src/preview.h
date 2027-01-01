@@ -6,8 +6,13 @@
 #include <QPointer>
 #include <QProcess>
 #include <QStackedWidget>
+#include <QTimer>
 
 #include <KSyntaxHighlighting/Repository>
+
+#include <functional>
+#include <optional>
+#include <vector>
 
 #include "columnview.h"
 #include "dirmodel.h"
@@ -15,6 +20,73 @@
 namespace KSyntaxHighlighting {
 class SyntaxHighlighter;
 }
+
+namespace preview {
+// Runs on the loading thread before each image preview is read. Tests slow loads down with it.
+using LoadHook = void (*)(const QString &path);
+void setLoadHook(LoadHook hook);
+} // namespace preview
+
+// The image previews being loaded: of the file under the cursor, and of files it passed.
+//
+// With j held down the cursor is on a file for less time than a photo takes to
+// load. Dropping each load for the next would show nothing until the key goes
+// up. So a load that has begun is finished and shown, and the next one kept is
+// that of the file the cursor is on by then: pictures follow a little behind the
+// cursor. The file under the cursor always loads beside those. A load can't be
+// stopped once it has begun, so one given up runs on, but nothing it finds shows.
+class ImageLoads {
+public:
+    struct Load {
+        quint64 id = 0;
+        FileEntry entry;
+        QString caption;
+        QSize target;
+        qint64 begunAt = 0; // ms
+        bool begun = false;
+    };
+    enum class Arrived { Nothing, Wanted, Passed };
+
+    // A passed load that takes longer lets another one load beside it.
+    static constexpr qint64 kPatience = 300;
+    // When both take long, the older one is given up after this. A photo is done by then.
+    static constexpr qint64 kEnough = 1000;
+    static constexpr int kPassed = 2;
+    // Loads that run at once, given up or not, unless the wanted one has waited too long.
+    static constexpr int kRunning = kPassed + 1;
+
+    ImageLoads(std::function<void(const Load &)> begin, std::function<qint64()> clock);
+
+    bool isWanted(const QString &path) const { return m_wanted && m_wanted->entry.path == path; }
+    const Load *wanted() const { return m_wanted ? &*m_wanted : nullptr; }
+    // The files whose pictures are still to show, oldest first.
+    QStringList kept() const;
+    int running() const { return int(m_running.size()); }
+
+    // Loads the file under the cursor. The load before it is passed on, or given up.
+    void start(Load load);
+    // The cursor came back to a file it passed that still loads: that load is wanted again, the others given up.
+    bool comeBack(const QString &path);
+    void stopPassed();
+    void stop();
+    // A load that began has ended. Fills in `load` when its picture is to show.
+    Arrived ended(quint64 id, Load *load);
+    // Begins the wanted load now if it still waits for others, which may hang, as on a dead network mount. Those
+    // given up are forgotten: they end whenever they can.
+    void hurry();
+
+private:
+    void pass();
+    void beginWaiting();
+    void begin(Load &load);
+
+    std::function<void(const Load &)> m_begin;
+    std::function<qint64()> m_clock;
+    std::optional<Load> m_wanted;
+    std::vector<Load> m_passed; // oldest first, each begun
+    QSet<quint64> m_running; // begun and not ended, given up or not
+    quint64 m_lastId = 0;
+};
 
 class ImageView : public QWidget {
     Q_OBJECT
@@ -88,6 +160,8 @@ public:
 
     void showEntry(const FileEntry &entry);
     void clear();
+    // Gives up the pictures still loading. What is shown stays.
+    void stopImageLoads();
     void setOptions(const ViewOptions &options);
     // Line numbers for text files; never for hex dumps or archive listings.
     void setLineNumbers(bool on);
@@ -117,9 +191,13 @@ protected:
 
 private:
     void stopBackgroundWork();
+    void showFile(const FileEntry &entry);
     void showText(const QString &text, const QString &path, bool highlight);
     void replaceText(const QString &text, const KSyntaxHighlighting::Definition &def);
     void showImageAsync(const FileEntry &entry);
+    void beginImageLoad(const ImageLoads::Load &load);
+    void imageArrived(quint64 id, const QImage &image, QSize original, int frames, const QString &error);
+    void showWaiting();
     void showArchiveAsync(const FileEntry &entry);
     void showProcessImage(const FileEntry &entry, const QString &program, const QStringList &args);
     void startAnimation(const QString &path, QSize scaledSize);
@@ -148,4 +226,7 @@ private:
     QString m_path;
     QString m_dirCursorHint;
     quint64 m_generation = 0;
+    ImageLoads m_loads;
+    // Once the file under the cursor has taken this long, its name replaces the last picture.
+    QTimer m_slow;
 };
