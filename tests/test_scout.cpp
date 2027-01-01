@@ -88,6 +88,7 @@ Gate copyGate, unlinkGate;
 // Holds lstat() of paths in a folder named "stalled" on other threads, as a dead network mount would.
 Gate lookupGate;
 std::function<int()> syncHook; // returns an errno
+std::atomic_int fileSyncs = 0; // fsync() and fdatasync() calls
 std::function<int(const char *name)> setxattrHook; // the errno for an attribute a copy can't get, or 0
 std::function<int(gid_t group)> chownHook; // the errno for a group a copy can't get, or 0
 std::atomic_bool breakReaddir = false; // reading any folder named "broken" fails after one entry
@@ -131,10 +132,20 @@ extern "C" int renameat2(int fromDir, const char *from, int toDir, const char *t
     return int(syscall(SYS_renameat2, fromDir, from, toDir, to, flags));
 }
 
-// Never syncs: on a busy machine that takes minutes, and no test cuts the power.
+// These never sync: on a busy machine that takes minutes, and no test cuts the power.
 extern "C" int syncfs(int) noexcept {
     errno = syncHook ? syncHook() : 0;
     return errno == 0 ? 0 : -1;
+}
+
+extern "C" int fsync(int) noexcept {
+    ++fileSyncs;
+    return 0;
+}
+
+extern "C" int fdatasync(int) noexcept {
+    ++fileSyncs;
+    return 0;
 }
 
 extern "C" int fsetxattr(int fd, const char *name, const void *value, size_t size, int flags) noexcept {
@@ -3281,6 +3292,71 @@ private slots:
         }
         QVERIFY(QFile::remove(conf));
         theme.setFontSize(systemSize, true);
+    }
+
+    // On a busy disk a sync takes seconds, and a window that is closing or zooming hangs for them.
+    void savingStateNeverWaitsForTheDisk() {
+        const QString base = makeTree();
+        const int before = fileSyncs;
+        state::setFontSize(12.0);
+        {
+            MainWindow w(base, false);
+            w.show();
+            w.close();
+        }
+        QCOMPARE(fileSyncs.load(), before);
+        QCOMPARE(state::fontSize(), std::optional<double>(12.0));
+        QCOMPARE(state::session()->tabs, QStringList{base});
+        state::setFontSize(std::nullopt);
+    }
+
+    void stateFileKeepsItsLinkAndMode() {
+        const QByteArray xdgState = qgetenv("XDG_STATE_HOME");
+        const auto restore = qScopeGuard([xdgState] { qputenv("XDG_STATE_HOME", xdgState); });
+        const QString root = m_root.path() + QStringLiteral("/state-link");
+        qputenv("XDG_STATE_HOME", QFile::encodeName(root));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/scout")));
+        const QByteArray real = QFile::encodeName(root + QStringLiteral("/real.json"));
+        QCOMPARE(symlink("../real.json", QFile::encodeName(state::path()).constData()), 0);
+        state::setFontSize(9.0);
+        QCOMPARE(chmod(real.constData(), 0640), 0);
+        state::setFontSize(8.0);
+        QVERIFY(QFileInfo(state::path()).isSymLink());
+        struct stat st {};
+        QCOMPARE(stat(real.constData(), &st), 0);
+        QCOMPARE(st.st_mode & 07777, mode_t(0640));
+        QCOMPARE(state::fontSize(), std::optional<double>(8.0));
+
+        QCOMPARE(chmod(real.constData(), 0440), 0);
+        if (access(real.constData(), W_OK) == 0)
+            QSKIP("running as root, so a read-only file can't be tested");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("^could not write ")));
+        state::setFontSize(7.0);
+        QCOMPARE(state::fontSize(), std::optional<double>(8.0));
+        // No temporary file stays behind.
+        const QDir::Filters all = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
+        QCOMPARE(QDir(root).entryList(all, QDir::Name), (QStringList{QStringLiteral("real.json"), QStringLiteral("scout")}));
+        QCOMPARE(QDir(root + QStringLiteral("/scout")).entryList(all, QDir::Name),
+                 (QStringList{QStringLiteral("state.json"), QStringLiteral("state.json.lock")}));
+    }
+
+    // scout -> elsewhere/folder and state.json -> ../real.json: the kernel reads
+    // elsewhere/real.json, and folding ".." away would write xdg/real.json instead.
+    void stateFileFollowsLinksAsTheKernelDoes() {
+        const QByteArray xdgState = qgetenv("XDG_STATE_HOME");
+        const auto restore = qScopeGuard([xdgState] { qputenv("XDG_STATE_HOME", xdgState); });
+        const QString root = m_root.path() + QStringLiteral("/state-folder-link");
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/xdg")));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/elsewhere/folder")));
+        qputenv("XDG_STATE_HOME", QFile::encodeName(root + QStringLiteral("/xdg")));
+        QCOMPARE(symlink("../elsewhere/folder", QFile::encodeName(root + QStringLiteral("/xdg/scout")).constData()), 0);
+        QCOMPARE(symlink("../real.json", QFile::encodeName(state::path()).constData()), 0);
+        writeFile(root + QStringLiteral("/xdg/real.json"), "someone else's\n");
+        state::setFontSize(6.5);
+        QCOMPARE(state::fontSize(), std::optional<double>(6.5));
+        QVERIFY(QFileInfo(state::path()).isSymLink());
+        QVERIFY(readAll(root + QStringLiteral("/elsewhere/real.json")).contains(QStringLiteral("6.5")));
+        QCOMPARE(readAll(root + QStringLiteral("/xdg/real.json")), QStringLiteral("someone else's\n"));
     }
 
     void tabsRestoredOnlyWithoutAPath() {
