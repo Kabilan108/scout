@@ -19,6 +19,9 @@ struct CommandDef {
     QString usage;            // argument hint, e.g. "<path>"; empty for no arguments
     bool requiresArgs = false;
     std::function<void(const CommandContext &)> run;
+    // Set only for commands a held key runs again and again, and then says whether it may now. The rest need a
+    // fresh press: after a stall the release can reach the window late, and one tap then comes as several.
+    std::function<bool()> runsWhileHeld;
 };
 
 class CommandRegistry {
