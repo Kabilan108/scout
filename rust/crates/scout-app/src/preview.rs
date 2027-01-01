@@ -204,12 +204,6 @@ impl Pane {
         matches!(&self.shown, Shown::Image(Image { pdf: Some(pdf), drawn, .. }) if *drawn != pdf.page)
     }
 
-    /// Looks after a load for the file under the cursor from now on: whether it begins at all, and whether it takes long.
-    fn mind_the_load(&mut self, now: f64, tx: &mut Tx) {
-        self.begun.set(now + SLOW, tx);
-        self.slow.set(now + SLOW, tx);
-    }
-
     /// Forgets all loads, also a planned one. What is shown stays.
     pub(crate) fn stop(&mut self) {
         self.loads.stop();
@@ -288,7 +282,11 @@ impl Scout {
             pane.slow.clear();
             pane.begun.clear();
             if pane.loads.cursor_moved(under.map(|e| e.path.as_path()), is_shown, now) {
-                pane.mind_the_load(now, tx);
+                pane.begun.set(now + SLOW, tx);
+                // Another page of the file shown takes as long as it needs.
+                if !is_shown {
+                    pane.slow.set(now + SLOW, tx);
+                }
             }
         }
         let rested = now + DELAY;
@@ -433,6 +431,11 @@ impl Scout {
                 let same = self.is_shown(&entry);
                 self.replace_shown(Shown::Folder, entry, None);
                 let path = self.preview.entry.path.clone();
+                if self.preview.inside_watched && self.inside.path != path {
+                    // Or coming back to the old one before the new one is watched would add nothing, and report nothing.
+                    self.inside.close();
+                    self.watch();
+                }
                 self.inside.open(&path);
                 self.inside.fill_sorted(listed, sorted_by, options);
                 // Watching it begins later, and the first report then says nothing else. What happened meanwhile is known.

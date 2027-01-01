@@ -794,6 +794,23 @@ fn a_previewed_folder_is_listed_once_and_then_watched() {
 }
 
 #[test]
+fn a_folder_come_back_to_is_watched_from_its_new_listing() {
+    let root = tree();
+    fs::create_dir(root.path().join("home/beta")).unwrap();
+    let mut w = Window::open(root, "home");
+    let (alpha, beta) = (w.path("home/alpha"), w.path("home/beta"));
+    let is_in = |w: &Window, path: &Path| w.rt.state.inside.path == path && w.rt.state.inside.loaded;
+    let real = std::time::Instant::now();
+    w.wait_for("the watch", |_| real.elapsed().as_millis() > 700);
+    type_keys(&mut w, "j");
+    w.wait_for("the other folder", |w| is_in(w, &beta));
+    type_keys(&mut w, "k");
+    w.wait_for("the first folder", |w| is_in(w, &alpha));
+    let listed = w.rt.state.inside.asked;
+    w.wait_for("a look at what changed before the watch", |w| w.rt.state.inside.asked > listed);
+}
+
+#[test]
 fn j_and_k_scroll_a_folder_and_leave_the_one_before_alone() {
     let root = tree();
     for i in 0..200 {

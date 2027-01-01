@@ -802,6 +802,45 @@ fn greedy_webps() -> Vec<(&'static str, Vec<u8>)> {
     found
 }
 
+/// An alpha channel with many codes, and much after them that nobody reads.
+fn long_alpha_webp() -> Vec<u8> {
+    let flat = fs::read(fixture("flat.webp")).expect("the fixture");
+    let (kind, data) = webp_picture(&flat);
+    let mut alpha = [&[1][..], &many_codes(true)].concat();
+    alpha.resize(alpha.len() + (100 << 20), 0);
+    webp_of(Some(1 << 4), (1024, 1024), &[(b"ALPH", &alpha), (kind, data)])
+}
+
+/// As much of both kinds as Rune reads.
+fn webp_with_much_metadata() -> Vec<u8> {
+    let photo = fs::read(fixture("photo.webp")).expect("the fixture");
+    let (kind, data) = webp_picture(&photo);
+    let most = vec![0; 16 << 20];
+    webp_of(Some(1 << 5 | 1 << 3), (97, 71), &[(b"ICCP", &most), (kind, data), (b"EXIF", &most)])
+}
+
+#[test]
+fn nothing_after_the_end_of_a_webp_counts() {
+    let none = Cancel::default();
+    let read = |name: &str| fs::read(fixture(name)).expect("the fixture");
+    let chunk =
+        |name: &[u8; 4], data: &[u8]| [&name[..], &(data.len() as u32).to_le_bytes(), data, &[0][..data.len() % 2]].concat();
+    let (photo, flat) = (read("photo.webp"), read("flat.webp"));
+    let (small, large) = (webp_picture(&photo), webp_picture(&flat));
+    let clear = chunk(b"ALPH", &vec![0; 1 + 97 * 71]);
+    for (file, after) in [
+        (read("clear-lossless.webp"), chunk(small.0, small.1)),
+        (read("clear-lossless.webp"), chunk(large.0, large.1)),
+        (photo.clone(), clear),
+    ] {
+        let longer = [&file[..], &after].concat();
+        let [as_is, with_more] = [&file, &longer].map(|file| webp::decode(file, 600, &none).expect("decodes").frames.remove(0));
+        assert!(as_is.rgba == with_more.rgba);
+        let size = images::stated_size(&file).expect("a size");
+        assert_eq!(webp::decoding_bytes(&file, size, 600), webp::decoding_bytes(&longer, size, 600));
+    }
+}
+
 #[test]
 fn webps_take_no_more_memory_than_they_state() {
     const NAME: &str = "SCOUT_TEST_WEBP";
@@ -826,7 +865,8 @@ fn webps_take_no_more_memory_than_they_state() {
     }
     let dir = folder();
     let plain = ["photo.webp", "clear.webp", "clear-lossless.webp", "flat.webp"].map(fixture);
-    for path in greedy_webps().into_iter().map(|(name, data)| write(&dir, name, data)).chain(plain) {
+    let large = [("long-alpha.webp", long_alpha_webp()), ("metadata.webp", webp_with_much_metadata())];
+    for path in greedy_webps().into_iter().chain(large).map(|(name, data)| write(&dir, name, data)).chain(plain) {
         let child = std::process::Command::new(std::env::current_exe().expect("this test"))
             .args(["--exact", "--nocapture", "tests::webps_take_no_more_memory_than_they_state"])
             .env(NAME, &path)

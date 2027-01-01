@@ -372,7 +372,11 @@ pub fn decode_here(
         Format::Webp if !animation::is_animated_webp(bytes) => webp::decode(bytes, side, cancel),
         Format::Gif | Format::Webp => match animation::load(bytes, side, cancel, early) {
             Some(animated) => animated,
-            None => contain(bytes, side, size, limits()),
+            None => {
+                // No more than was stated, less what Rune holds without counting it.
+                let most = decoding_bytes(bytes, format, size, side)? - worker::SMALL / 8;
+                contain(bytes, side, size, limits().with_max_source_alloc(most.min(MOST_DECODED)))
+            }
         },
         Format::Bmp | Format::Avif | Format::Heif => contain(bytes, side, size, limits()),
     }
@@ -420,11 +424,7 @@ pub fn decoding_bytes(bytes: &[u8], format: Format, size: Option<(u32, u32)>, si
         Format::Jpeg => jpeg::decoding_bytes(bytes, side),
         Format::Png if raster::is_interlaced(bytes) => whole(8),
         Format::Png => Some(result_bytes(size?, side)),
-        Format::Webp if !animation::is_animated_webp(bytes) => {
-            let size = size?;
-            let pixels = u64::from(size.0) * u64::from(size.1);
-            Some(webp::decoding_bytes(bytes, pixels).max(pixels * 4 + result_bytes(size, side)))
-        }
+        Format::Webp if !animation::is_animated_webp(bytes) => Some(webp::decoding_bytes(bytes, size?, side)),
         Format::Gif | Format::Webp => Some(animation::decoding_bytes(size?).max(whole(9)?)),
         Format::Bmp | Format::Heif => whole(9),
         Format::Avif => whole(12),
