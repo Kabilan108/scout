@@ -6019,6 +6019,63 @@ private slots:
         QVERIFY(!QFileInfo::exists(plain));
     }
 
+    // Only a group narrowed through the mode means nothing on a disk without
+    // modes. One narrowed through a list the disk keeps still counts.
+    void crossDeviceMoveToADiskWithoutModesReportsAGroupNarrowedThroughAList() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        const std::optional<gid_t> another = secondGroup();
+        if (!another)
+            QSKIP("needs a second group this user belongs to");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString from = makeTree() + QStringLiteral("/from"), into = other.path();
+        const QString listed = from + QStringLiteral("/listed.txt"), team = from + QStringLiteral("/team"),
+                      plain = from + QStringLiteral("/plain.txt");
+        writeFile(listed);
+        writeFile(plain);
+        QVERIFY(QDir().mkpath(team));
+        // The rights of the owner, of nobody, of the group, the most of these, and of others.
+        const QList<std::tuple<QString, mode_t, const char *, QByteArray>> items = {
+            {listed, 0660, kAccessList, accessList(65534, {6, 6, 6, 6, 0})},
+            // Its mode gives the group no more than others; its default list does.
+            {team, 0755, kDefaultList, accessList(65534, {7, 5, 7, 7, 0})},
+            {plain, 0640, nullptr, {}},
+        };
+        for (const auto &[path, mode, list, value] : items) {
+            QVERIFY(setGroup(path, *another));
+            QCOMPARE(chmod(QFile::encodeName(path).constData(), mode), 0);
+            if (list) {
+                if (const int error = setAttribute(path, list, value))
+                    QSKIP(qPrintable(QStringLiteral("no access control lists here: ") + QString::fromLocal8Bit(strerror(error))));
+            }
+            QCOMPARE(modeOf(path), mode);
+        }
+        const auto reset = qScopeGuard([] {
+            chownHook = {};
+            chmodHook = {};
+        });
+        chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
+        chmodHook = [](mode_t) { return -1; };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {listed, team, plain}, into);
+        QTRY_COMPARE(finished.size(), 1);
+        const QString kept = QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata");
+        auto narrowed = [&](const QString &source) {
+            return QStringLiteral("%1: copied without its group %2, so group %3 gets only what others get (%4)")
+                .arg(source, groupName(*another), groupName(groupOf(into + u'/' + QFileInfo(source).fileName())),
+                     QString::fromLocal8Bit(strerror(EPERM)));
+        };
+        QCOMPARE(move->progress().errors, (QStringList{kept.arg(listed), narrowed(listed), kept.arg(team), narrowed(team)}));
+        QCOMPARE(move->progress().moved, (QList<QPair<QString, QString>>{{plain, into + QStringLiteral("/plain.txt")}}));
+        QCOMPARE(attribute(into + QStringLiteral("/listed.txt"), kAccessList), std::optional(accessList(65534, {6, 6, 0, 6, 0})));
+        QCOMPARE(attribute(into + QStringLiteral("/team"), kDefaultList), std::optional(accessList(65534, {7, 5, 0, 5, 0})));
+        QVERIFY(QFileInfo::exists(listed) && QFileInfo::exists(team));
+    }
+
     // ramfs holds neither attributes nor lists, and a child run can mount one
     // without root in its own user and mount namespace.
     void crossDeviceMoveToRamfsKeepsWhatItCannotHold() {

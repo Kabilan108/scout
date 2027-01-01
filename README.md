@@ -131,7 +131,8 @@ lists, and their group if you belong to it. If you don't, the copy's group gets
 no more access than everyone else, also through an access control list or, in
 what is made there later, a folder's default list; named users and groups keep theirs.
 On a disk that doesn't keep modes, such as a vfat USB stick, its mount options
-decide who gets in, so a group that can't stay isn't reported there. A file's
+decide who gets in, so a group that can't stay isn't reported there unless a
+list the disk keeps was narrowed for it. A file's
 setuid and setgid bits survive only a move, and only where the copy has the same
 owner or group. File capabilities never survive, so a move to another disk keeps
 the original of a file that has them. Nobody else can open a copy before it is

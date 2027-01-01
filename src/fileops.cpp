@@ -1044,7 +1044,7 @@ public:
         int why = 0;
         bool listLost = false;
         bool listed = false; // the mode's group bits go with the access list as set
-        bool groupNarrowed = false;
+        bool listNarrowed = false;
         for (const Attribute &a : attributes) {
             // In another group, its members get no more than everybody else, also
             // through a list, nor through a folder's default list in what is made
@@ -1054,7 +1054,7 @@ public:
             bool narrowed = false;
             const bool understood = !groupKept && isAccessList(a.name) && narrowGroupEntry(&value, &groupBits, &narrowed);
             if (fsetxattr(fd, a.name.constData(), value.constData(), size_t(value.size()), 0) == 0) {
-                groupNarrowed = groupNarrowed || narrowed;
+                listNarrowed = listNarrowed || narrowed;
                 if (understood && a.name == kAccessList) {
                     listed = true;
                     mode = (mode & ~mode_t(S_IRWXG)) | groupBits;
@@ -1075,10 +1075,9 @@ public:
             mode &= ~mode_t(S_IRWXG | S_IRWXO);
         // Otherwise through the mode, also without a list in a form this knows.
         const mode_t narrowed = (mode & ~mode_t(S_IRWXG)) | (mode & ((mode & S_IRWXO) << 3));
-        if (!groupKept && !listed && narrowed != mode) {
-            groupNarrowed = true;
+        const bool modeNarrowed = !groupKept && !listed && narrowed != mode;
+        if (modeNarrowed)
             mode = narrowed;
-        }
         const gid_t newGroup = made.st_gid;
         // A copy belongs to whoever made it, and must not lend that user's
         // rights to others. A move keeps them where the owner or group stays.
@@ -1103,12 +1102,12 @@ public:
             set = setMode(fd, asked);
         }
         // A disk that doesn't keep modes, such as vfat, gives every file the access
-        // its mount options give, so the group bits mean nothing there. The mode it
-        // shows may match the one asked for by chance, so the disk is then asked
-        // for one that differs in a read or execute bit and gives nobody more, and
-        // for the mode again.
+        // its mount options give, so the group bits mean nothing there, unlike a
+        // list it keeps. The mode it shows may match the one asked for by chance,
+        // so the disk is then asked for one that differs in a read or execute bit
+        // and gives nobody more, and for the mode again.
         int probed = 0, restored = 0;
-        if (groupNarrowed && set == 0) {
+        if (modeNarrowed && set == 0) {
             probed = setMode(fd, (asked & 0555) ? asked & S_IWUSR : (asked & S_IWUSR) | S_IRUSR);
             restored = setMode(fd, asked);
         }
@@ -1124,7 +1123,7 @@ public:
             why = why ? why : modeLost;
         }
         const bool doubtful = modeLost != 0 || (probed != 0 && !modesUnsupported(probed));
-        const bool modesIgnored = groupNarrowed && !doubtful && (modesUnsupported(set) || modesUnsupported(probed));
+        const bool modesIgnored = modeNarrowed && !doubtful && (modesUnsupported(set) || modesUnsupported(probed));
         // What a move had, or a copy was to get.
         if (const mode_t missing = (m_moving ? st.st_mode : mode) & 07000 & ~shown()) {
             if (missing & S_ISUID)
@@ -1141,7 +1140,7 @@ public:
                                listLost ? QStringLiteral(", so only its owner has access") : QString(),
                                QString::fromLocal8Bit(strerror(why)));
         // Looked up only now: until the mode is set, a list can still let the new group in.
-        if (groupNarrowed && !modesIgnored)
+        if (listNarrowed || (modeNarrowed && !modesIgnored))
             m_lost << QStringLiteral("%1: copied without its group %2, so %3 gets only what others get (%4)")
                           .arg(src, groupName(st.st_gid),
                                known ? QStringLiteral("group ") + groupName(newGroup) : QStringLiteral("its new group"),
