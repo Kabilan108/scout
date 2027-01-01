@@ -450,6 +450,55 @@ fn cross_device_move_keeps_what_the_destination_cannot_hold() {
     assert!(exists(&trashed) && trash_info_path(&trashed).is_some() && exists(into.join("back")));
 }
 
+/// On a real one, which has neither attributes nor access lists. Where a download came from counts like any other attribute.
+#[test]
+fn a_move_to_a_disk_without_attributes_keeps_what_has_any() {
+    let names = ["download", "listed", "pkg", "plain"];
+    if let Some(root) = child_root() {
+        let (from, bare) = (root.join("from"), root.join("bare"));
+        let p = run(move_to(&names.map(|name| from.join(name)), bare.clone()));
+        let kept = |name: &str, lost: &str, what: &str| {
+            let why = "copied, but the original was kept: the copy lacks some of its metadata";
+            let lost = from.join(lost).display().to_string();
+            [format!("{}: {why}", from.join(name).display()), format!("{lost}: copied without {what} (Operation not supported)")]
+        };
+        let expected = [
+            kept("download", "download", "user.xdg.origin.url, user.xdg.referrer.url"),
+            kept("listed", "listed", "its access control list, so only its owner has access"),
+            kept("pkg", "pkg/inner", "user.xdg.origin.url"),
+        ];
+        assert_eq!((p.state, p.errors), (TaskState::Failed, expected.concat()));
+        assert_eq!(p.moved, [(from.join("plain"), bare.join("plain"))]);
+        for name in ["download", "listed", "pkg/inner", "plain"] {
+            assert_eq!(read(bare.join(name)), name);
+        }
+        return;
+    }
+    let tree = tree();
+    let (base, from) = (tree.path(), tree.path().join("from"));
+    ["download", "listed", "pkg/inner", "plain"].iter().for_each(|name| write(from.join(name), name));
+    fs::create_dir(base.join("bare")).unwrap();
+    let (origin, referrer) = ("user.xdg.origin.url", "user.xdg.referrer.url");
+    let list = access_list(rustix::process::getuid().as_raw(), [6, 6, 0, 6, 0]);
+    let given = [("download", origin, &b"https://example.org/a"[..]), ("download", referrer, b"https://example.org/")]
+        .into_iter()
+        .chain([("pkg/inner", origin, &b"https://example.org/b"[..]), ("listed", ACCESS, &list)]);
+    for (name, attribute, value) in given.clone() {
+        if !give(&from.join(name), attribute, value) {
+            return;
+        }
+    }
+    let test = "across::a_move_to_a_disk_without_attributes_keeps_what_has_any";
+    if !with_mounts(test, base, &[(Mount::Bare, &base.join("bare"))]) {
+        return;
+    }
+    for (name, attribute_name, value) in given {
+        assert_eq!(read(from.join(name)), name);
+        assert_eq!(attribute(&from.join(name), attribute_name).unwrap(), value);
+    }
+    assert!(!exists(from.join("plain")));
+}
+
 #[test]
 fn cross_device_move_keeps_setuid_only_where_the_owner_stays() {
     let tree = tree();
