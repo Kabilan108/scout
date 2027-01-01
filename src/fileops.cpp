@@ -198,13 +198,10 @@ int readAttributes(int fd, Attributes *attributes, bool *capabilities = nullptr)
 
 // fchmod(), and then whether the disk took the mode: 0, the errno, or
 // EOPNOTSUPP where it reports success and shows another. vfat and exFAT make
-// modes up from how they were mounted. They quietly ignore what they can't
-// show, and refuse setuid, setgid and sticky bits, so the mode is then set without those.
+// modes up from how they were mounted, and quietly ignore what they can't show.
 int setMode(int fd, mode_t mode) {
-    if (fchmod(fd, mode) != 0) {
-        if ((mode & 07000) == 0 || (errno != EPERM && errno != EOPNOTSUPP) || fchmod(fd, mode & 0777) != 0)
-            return errno;
-    }
+    if (fchmod(fd, mode) != 0)
+        return errno;
     struct stat st {};
     return fstat(fd, &st) != 0 || (st.st_mode & 0777) == (mode & 0777) ? 0 : EOPNOTSUPP;
 }
@@ -1091,30 +1088,52 @@ public:
             mode &= ~mode_t(S_ISUID);
         if (!groupKept || (S_ISREG(st.st_mode) && !m_moving))
             mode &= ~mode_t(S_ISGID);
-        // A disk that doesn't keep modes, such as vfat, gives every file the access
-        // its mount options give, so the group bits mean nothing there. The mode
-        // it shows may happen to be the one asked for, so it is first asked for
-        // one that differs in a read or execute bit and gives nobody more.
-        const int probed = groupNarrowed ? setMode(fd, (mode & 0555) ? mode & S_IWUSR : (mode & S_IWUSR) | S_IRUSR) : 0;
+        auto shown = [&] { return fstat(fd, &made) == 0 ? made.st_mode : mode_t(0); };
         // After the list, whose write rewrites the mode. The mode agrees with the
         // list as set, so this changes the list only where the mode was narrowed
         // without a list this understands.
-        // Some file systems have no modes to set; the copy is complete without one.
-        const int set = setMode(fd, mode);
-        if (set != 0 && !modesUnsupported(set)) {
-            lost << QStringLiteral("its mode");
-            why = why ? why : set;
+        mode_t asked = mode;
+        int set = setMode(fd, asked);
+        // vfat and exFAT refuse setuid, setgid and sticky bits but may take the
+        // rest, and a disk may drop a sticky bit quietly. Without its sticky bit,
+        // a folder others may write to would let them remove what anyone put
+        // there, so they may not write to it then.
+        if ((mode & 07000) && (set == EPERM || set == EOPNOTSUPP || (set == 0 && (mode & S_ISVTX) && !(shown() & S_ISVTX)))) {
+            asked = mode & ((mode & S_ISVTX) ? 0755 : 0777);
+            set = setMode(fd, asked);
         }
-        const bool failed = (probed != 0 && !modesUnsupported(probed)) || (set != 0 && !modesUnsupported(set));
-        const bool modesIgnored = groupNarrowed && !failed && (modesUnsupported(probed) || modesUnsupported(set));
-        if (m_moving && (st.st_mode & (S_ISUID | S_ISGID))) {
-            const mode_t missing = st.st_mode & (S_ISUID | S_ISGID) & ~(fstat(fd, &made) == 0 ? made.st_mode : 0);
+        // A disk that doesn't keep modes, such as vfat, gives every file the access
+        // its mount options give, so the group bits mean nothing there. The mode it
+        // shows may match the one asked for by chance, so the disk is then asked
+        // for one that differs in a read or execute bit and gives nobody more, and
+        // for the mode again.
+        int probed = 0, restored = 0;
+        if (groupNarrowed && set == 0) {
+            probed = setMode(fd, (asked & 0555) ? asked & S_IWUSR : (asked & S_IWUSR) | S_IRUSR);
+            restored = setMode(fd, asked);
+        }
+        // Some file systems have no modes to set; the copy is complete without one.
+        int modeLost = 0;
+        if (set != 0 && !modesUnsupported(set))
+            modeLost = set;
+        // One that took the probe and then not the mode again is failing.
+        else if (set == 0 && restored != 0 && (probed == 0 || !modesUnsupported(restored)))
+            modeLost = restored;
+        if (modeLost != 0) {
+            lost << QStringLiteral("its mode");
+            why = why ? why : modeLost;
+        }
+        const bool doubtful = modeLost != 0 || (probed != 0 && !modesUnsupported(probed));
+        const bool modesIgnored = groupNarrowed && !doubtful && (modesUnsupported(set) || modesUnsupported(probed));
+        // What a move had, or a copy was to get.
+        if (const mode_t missing = (m_moving ? st.st_mode : mode) & 07000 & ~shown()) {
             if (missing & S_ISUID)
                 lost << QStringLiteral("its setuid bit");
             if (missing & S_ISGID)
                 lost << QStringLiteral("its setgid bit");
-            if (missing && why == 0)
-                why = EPERM;
+            if (missing & S_ISVTX)
+                lost << QStringLiteral("its sticky bit");
+            why = why ? why : EPERM;
         }
         if (!lost.isEmpty())
             m_lost << QStringLiteral("%1: copied without %2%3 (%4)")
@@ -1575,10 +1594,12 @@ private:
             return std::nullopt;
         struct stat opened {};
         Attributes attributes;
+        bool capabilities = false;
         const bool same = fstat(fd, &opened) == 0 && opened.st_dev == st.st_dev && opened.st_ino == st.st_ino;
-        const int err = same ? readAttributes(fd, &attributes) : EAGAIN;
+        const int err = same ? readAttributes(fd, &attributes, &capabilities) : EAGAIN;
         close(fd);
-        if (err != 0)
+        // A copy never has file capabilities, so it doesn't match an entry that has them.
+        if (err != 0 || capabilities)
             return std::nullopt;
         return attributes;
     }

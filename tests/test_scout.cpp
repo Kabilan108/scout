@@ -5802,6 +5802,21 @@ private slots:
         QCOMPARE(move->progress().moved, (QList<QPair<QString, QString>>{{plain, into + QStringLiteral("/plain")}}));
         QVERIFY(QFile::exists(capable));
         QVERIFY(QFile::exists(into + QStringLiteral("/capable")));
+        // Nor does one that gets them after it was copied.
+        const QString later = from + QStringLiteral("/later/capable");
+        writeFile(later);
+        QVERIFY(QDir().mkpath(into + QStringLiteral("/later")));
+        fakeCapabilities = false;
+        const auto resetSync = qScopeGuard([] { syncHook = {}; });
+        // Runs once everything is copied and before any original is removed.
+        syncHook = [] {
+            fakeCapabilities = true;
+            return 0;
+        };
+        move = tasks.start(Task::Move, {later}, into + QStringLiteral("/later"));
+        QTRY_COMPARE(finished.size(), 3);
+        QCOMPARE(move->progress().errors, QStringList{QStringLiteral("%1: copied, but the original was kept: it changed during the move").arg(later)});
+        QVERIFY(QFile::exists(later));
     }
 
     // On a disk that doesn't keep modes, such as vfat, every file gets the
@@ -5832,70 +5847,251 @@ private slots:
                 .arg(source, groupName(*another), groupName(groupOf(into + u'/' + QFileInfo(source).fileName())),
                      QString::fromLocal8Bit(strerror(EPERM)));
         };
-        enum Outcome { Moves, KeptForItsGroup, KeptForItsMode, KeptForItsSetuidBit };
+        enum Outcome { Moves, KeptForItsGroup, KeptForItsMode, KeptForItsSetuidBit, KeptForItsStickyBit };
         struct Item {
             const char *name;
+            bool folder;
             mode_t mode;
             std::function<int(mode_t)> chmod;
             Outcome outcome;
+            int err; // why the copy lacks its mode or a bit
+            mode_t copied;
         };
-        // Copies are made 0600, which 0640 narrows to, so a disk that ignores
-        // modes can show the one asked for.
+        // Takes the first `count` modes asked for, and then answers `then`.
+        auto takesFirst = [](int count, int then) {
+            return [count, then](mode_t) mutable { return count-- > 0 ? 0 : then; };
+        };
+        // Files are made 0600 and folders 0700, which 0640 and 0750 narrow to,
+        // so a disk that ignores modes can show the one asked for.
         const Item items[] = {
-            {"held", 0640, {}, KeptForItsGroup},
+            {"held", false, 0640, {}, KeptForItsGroup, 0, 0600},
+            {"folder", true, 0750, {}, KeptForItsGroup, 0, 0700},
             // vfat changes nothing for a mode it can't show and still reports success.
-            {"ignored", 0640, [](mode_t) { return -1; }, Moves},
-            {"shared", 0664, [](mode_t) { return -1; }, Moves},
-            {"unsupported", 0640, [](mode_t) { return EOPNOTSUPP; }, Moves},
-            // One mode taken doesn't make a disk keep them.
-            {"partly", 0640, [taken = false](mode_t) mutable { return std::exchange(taken, true) ? -1 : 0; }, Moves},
-            // vfat refuses setuid bits and the like, and takes the rest.
-            {"setuid", 04750, [](mode_t m) { return (m & 07000) ? EPERM : -1; }, KeptForItsSetuidBit},
+            {"ignored", false, 0640, [](mode_t) { return -1; }, Moves, 0, 0600},
+            {"shared", false, 0664, [](mode_t) { return -1; }, Moves, 0, 0600},
+            {"unsupported", false, 0640, [](mode_t) { return EOPNOTSUPP; }, Moves, 0, 0600},
+            // One that takes modes and then stops is failing, whatever it shows.
+            {"fickle", false, 0640, takesFirst(2, -1), KeptForItsMode, EOPNOTSUPP, 0200},
             // A disk that fails otherwise may keep modes.
-            {"refused", 0640, [](mode_t) { return EPERM; }, KeptForItsMode},
-            {"broken", 0640, [](mode_t) { return EIO; }, KeptForItsMode},
+            {"refused", false, 0640, [](mode_t) { return EPERM; }, KeptForItsMode, EPERM, 0600},
+            {"broken", false, 0640, [](mode_t) { return EIO; }, KeptForItsMode, EIO, 0600},
+            // And never leaves a folder so that its owner can't open it.
+            {"stuck", true, 0750, takesFirst(1, EIO), KeptForItsMode, EIO, 0700},
+            // A disk that refuses sticky bits doesn't get to let everyone write
+            // where anyone could then remove what others put there.
+            {"sticky", true, 01777, [](mode_t m) { return (m & 07000) ? EPERM : 0; }, KeptForItsStickyBit, EPERM, 0755},
+            // vfat refuses setuid bits and the like, and ignores the rest.
+            {"setuid", false, 04750, [](mode_t m) { return (m & 07000) ? EPERM : -1; }, KeptForItsSetuidBit, EPERM, 0600},
         };
+        // Finding out never gives anyone more than the copy gets, but the owner
+        // the right to read where it gets no right to read or run it.
+        std::mutex askedLock;
+        QList<mode_t> asked;
         TaskManager tasks;
         QSignalSpy finished(&tasks, &TaskManager::taskFinished);
         for (const Item &item : items) {
             const QString path = from + u'/' + QLatin1String(item.name);
-            writeFile(path);
-            setGroup(path, *another);
+            if (item.folder)
+                QVERIFY(QDir().mkpath(path));
+            else
+                writeFile(path);
+            QVERIFY(setGroup(path, *another));
             chmod(QFile::encodeName(path).constData(), item.mode);
             QCOMPARE(groupOf(path), *another);
             if (modeOf(path) != item.mode)
-                QSKIP("this file system refuses the modes these need");
-            // Finding out never gives anyone more than the copy gets, but the
-            // owner the right to read it.
-            std::mutex askedLock;
-            QList<mode_t> asked;
-            chmodHook = [&, hook = item.chmod](mode_t m) {
+                QSKIP(qPrintable(QStringLiteral("this file system refuses mode %1").arg(item.mode, 0, 8)));
+            {
+                const std::lock_guard lock(askedLock);
+                asked.clear();
+            }
+            chmodHook = [&askedLock, &asked, hook = item.chmod](mode_t m) mutable {
                 const std::lock_guard lock(askedLock);
                 asked << m;
                 return hook ? hook(m) : 0;
             };
             Task *move = tasks.start(Task::Move, {path}, into);
             QTRY_COMPARE(finished.size(), qsizetype(&item - items + 1));
+            chmodHook = {};
             QStringList errors;
             if (item.outcome == KeptForItsGroup)
                 errors = {kept.arg(path), narrowed(path)};
             else if (item.outcome == KeptForItsMode)
-                errors = {kept.arg(path), without(path, "its mode", item.chmod(item.mode)), narrowed(path)};
+                errors = {kept.arg(path), without(path, "its mode", item.err), narrowed(path)};
             else if (item.outcome == KeptForItsSetuidBit)
-                errors = {kept.arg(path), without(path, "its setuid bit", EPERM)};
+                errors = {kept.arg(path), without(path, "its setuid bit", item.err)};
+            else if (item.outcome == KeptForItsStickyBit)
+                errors = {kept.arg(path), without(path, "its sticky bit", item.err)};
             QVERIFY2(move->progress().errors == errors,
                      qPrintable(QStringLiteral("%1 gave: %2").arg(QLatin1String(item.name), move->progress().errors.join(u'|'))));
             QCOMPARE(QFileInfo::exists(path), item.outcome != Moves);
             if (item.outcome != Moves)
                 QCOMPARE(modeOf(path), item.mode);
-            const mode_t narrowedMode = (item.mode & ~mode_t(S_IRWXG)) | (item.mode & ((item.mode & S_IRWXO) << 3));
+            QVERIFY2(modeOf(into + u'/' + QLatin1String(item.name)) == item.copied,
+                     qPrintable(QStringLiteral("%1 copied as %2").arg(QLatin1String(item.name)).arg(modeOf(into + u'/' + QLatin1String(item.name)), 0, 8)));
+            const mode_t most = (item.mode & ~mode_t(S_IRWXG)) | (item.mode & ((item.mode & S_IRWXO) << 3));
+            const mode_t allowed = most | ((most & 0555) ? 0 : S_IRUSR);
             const std::lock_guard lock(askedLock);
             QVERIFY(!asked.isEmpty());
             for (const mode_t m : std::as_const(asked))
-                QVERIFY2((m & ~(narrowedMode | S_IRUSR)) == 0, qPrintable(QStringLiteral("%1 asked for %2").arg(QLatin1String(item.name)).arg(m, 0, 8)));
-            chmodHook = {};
+                QVERIFY2((m & ~allowed) == 0, qPrintable(QStringLiteral("%1 asked for %2").arg(QLatin1String(item.name)).arg(m, 0, 8)));
         }
-        QCOMPARE(modeOf(into + QStringLiteral("/held")), mode_t(0600));
+    }
+
+    // A copy gets no setuid bit, nor a setgid bit for another group, but a
+    // folder's setgid and sticky bits are its own, and a disk that refuses them says so.
+    void copiesSaySpecialBitsTheDiskRefuses() {
+        const QString base = makeTree(), src = base + QStringLiteral("/src"), beta = base + QStringLiteral("/beta");
+        const QString sticky = src + QStringLiteral("/sticky"), shared = src + QStringLiteral("/shared");
+        for (const QString &path : {sticky, shared})
+            QVERIFY(QDir().mkpath(path));
+        chmod(QFile::encodeName(sticky).constData(), 01777);
+        chmod(QFile::encodeName(shared).constData(), 02775);
+        if (modeOf(sticky) != 01777 || modeOf(shared) != 02775)
+            QSKIP("this file system refuses sticky or setgid bits on folders");
+        const auto reset = qScopeGuard([] { chmodHook = {}; });
+        chmodHook = [](mode_t m) { return (m & 07000) ? EPERM : 0; };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *copy = tasks.start(Task::Copy, {sticky, shared}, beta);
+        QTRY_COMPARE(finished.size(), 1);
+        const QString refused = QString::fromLocal8Bit(strerror(EPERM));
+        QCOMPARE(copy->progress().errors, (QStringList{QStringLiteral("%1: copied without its sticky bit (%2)").arg(sticky, refused),
+                                                       QStringLiteral("%1: copied without its setgid bit (%2)").arg(shared, refused)}));
+        QCOMPARE(modeOf(beta + QStringLiteral("/sticky")), mode_t(0755));
+        QCOMPARE(modeOf(beta + QStringLiteral("/shared")), mode_t(0775));
+    }
+
+    // On a disk without modes, a group that can't stay isn't lost, but the
+    // attributes and lists such a disk can't hold still are.
+    void crossDeviceMoveToADiskWithoutModesStillKeepsWhatItCannotHold() {
+        struct stat shm {}, root {};
+        if (stat("/dev/shm", &shm) != 0 || stat(QFile::encodeName(m_root.path()).constData(), &root) != 0 ||
+            shm.st_dev == root.st_dev || access("/dev/shm", W_OK) != 0)
+            QSKIP("needs /dev/shm on a separate, writable filesystem");
+        const std::optional<gid_t> another = secondGroup();
+        if (!another)
+            QSKIP("needs a second group this user belongs to");
+        QTemporaryDir other(QStringLiteral("/dev/shm/scout-test-XXXXXX"));
+        QVERIFY(other.isValid());
+        const QString from = makeTree() + QStringLiteral("/from"), into = other.path();
+        const QString tagged = from + QStringLiteral("/tagged.txt"), listed = from + QStringLiteral("/listed.txt"),
+                      plain = from + QStringLiteral("/plain.txt");
+        for (const QString &path : {tagged, listed, plain}) {
+            writeFile(path);
+            QVERIFY(setGroup(path, *another));
+            QCOMPARE(chmod(QFile::encodeName(path).constData(), 0640), 0);
+        }
+        const QByteArray origin = "https://example.org/download";
+        if (const int error = setAttribute(tagged, "user.xdg.origin.url", origin))
+            QSKIP(qPrintable(QStringLiteral("no extended attributes here: ") + QString::fromLocal8Bit(strerror(error))));
+        const QByteArray list = accessList(getuid(), {6, 4, 4, 4, 0});
+        const bool hasList = setAttribute(listed, kAccessList, list) == 0;
+        const auto reset = qScopeGuard([] {
+            chownHook = {};
+            chmodHook = {};
+            setxattrHook = {};
+        });
+        // As a vfat USB stick: one group, no modes, no attributes.
+        chownHook = [group = *another](gid_t g) { return g == group ? EPERM : 0; };
+        chmodHook = [](mode_t) { return -1; };
+        setxattrHook = [](const char *) { return EOPNOTSUPP; };
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {tagged, listed, plain}, into);
+        QTRY_COMPARE(finished.size(), 1);
+        const QString unsupported = QString::fromLocal8Bit(strerror(EOPNOTSUPP));
+        const QString kept = QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata");
+        QStringList expected = {kept.arg(tagged), QStringLiteral("%1: copied without user.xdg.origin.url (%2)").arg(tagged, unsupported)};
+        QList<QPair<QString, QString>> moved;
+        if (hasList)
+            expected << kept.arg(listed)
+                     << QStringLiteral("%1: copied without its access control list, so only its owner has access (%2)").arg(listed, unsupported);
+        else
+            moved.append({listed, into + QStringLiteral("/listed.txt")});
+        moved.append({plain, into + QStringLiteral("/plain.txt")});
+        QCOMPARE(move->progress().errors, expected);
+        QCOMPARE(move->progress().moved, moved);
+        QCOMPARE(attribute(tagged, "user.xdg.origin.url"), std::optional(origin));
+        if (hasList)
+            QCOMPARE(attribute(listed, kAccessList), std::optional(list));
+        QVERIFY(!QFileInfo::exists(plain));
+    }
+
+    // ramfs holds neither attributes nor lists, and a child run can mount one
+    // without root in its own user and mount namespace.
+    void crossDeviceMoveToRamfsKeepsWhatItCannotHold() {
+        if (!qEnvironmentVariableIsSet("SCOUT_RAMFS_CHILD")) {
+            const QString unshare = QStandardPaths::findExecutable(QStringLiteral("unshare"));
+            if (unshare.isEmpty())
+                QSKIP("needs unshare from util-linux");
+            const QString childTmp = m_root.path() + QStringLiteral("/ramfs-child");
+            QVERIFY(QDir().mkpath(childTmp));
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("SCOUT_RAMFS_CHILD"), QStringLiteral("1"));
+            env.insert(QStringLiteral("TMPDIR"), childTmp);
+            QProcess child;
+            child.setProcessEnvironment(env);
+            child.setProcessChannelMode(QProcess::MergedChannels);
+            child.start(unshare, {QStringLiteral("-rm"), QCoreApplication::applicationFilePath(),
+                                  QStringLiteral("crossDeviceMoveToRamfsKeepsWhatItCannotHold")});
+            QVERIFY(child.waitForFinished(2 * 60 * 1000));
+            const QString output = QString::fromLocal8Bit(child.readAll());
+            if (!output.contains(QLatin1String("Start testing")))
+                QSKIP(qPrintable(QStringLiteral("no user namespaces here: ") + output.trimmed()));
+            QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, qPrintable(output));
+            for (const QString &line : output.split(u'\n'))
+                if (line.startsWith(QLatin1String("SKIP   : ScoutTest::crossDeviceMoveToRamfsKeepsWhatItCannotHold")))
+                    QSKIP(qPrintable(QStringLiteral("child: ") + line.trimmed()));
+            return;
+        }
+        const QString into = m_root.path() + QStringLiteral("/ramfs");
+        QVERIFY(QDir().mkpath(into));
+        if (mount("none", QFile::encodeName(into).constData(), "ramfs", 0, nullptr) != 0)
+            QSKIP(qPrintable(QStringLiteral("can't mount ramfs: ") + QString::fromLocal8Bit(strerror(errno))));
+        const auto unmount = qScopeGuard([&] { umount2(QFile::encodeName(into).constData(), MNT_DETACH); });
+        const QString from = makeTree() + QStringLiteral("/from");
+        const QString tagged = from + QStringLiteral("/tagged.txt"), listed = from + QStringLiteral("/listed.txt"),
+                      plain = from + QStringLiteral("/plain.txt"), pkg = from + QStringLiteral("/pkg"),
+                      inner = pkg + QStringLiteral("/inner.txt");
+        for (const QString &path : {tagged, listed, plain, inner, pkg + QStringLiteral("/other.txt")})
+            writeFile(path);
+        const QByteArray origin = "https://example.org/download", referrer = "https://example.org/";
+        for (const QString &path : {tagged, inner}) {
+            for (const auto &[name, value] : {std::pair("user.xdg.origin.url", origin), std::pair("user.xdg.referrer.url", referrer)})
+                if (const int error = setAttribute(path, name, value))
+                    QSKIP(qPrintable(QStringLiteral("no extended attributes here: ") + QString::fromLocal8Bit(strerror(error))));
+        }
+        QCOMPARE(chmod(QFile::encodeName(listed).constData(), 0640), 0);
+        const QByteArray list = accessList(getuid(), {6, 4, 4, 4, 0});
+        const bool hasList = setAttribute(listed, kAccessList, list) == 0;
+        TaskManager tasks;
+        QSignalSpy finished(&tasks, &TaskManager::taskFinished);
+        Task *move = tasks.start(Task::Move, {tagged, listed, pkg, plain}, into);
+        QTRY_COMPARE(finished.size(), 1);
+        const QString unsupported = QString::fromLocal8Bit(strerror(EOPNOTSUPP));
+        const QString kept = QStringLiteral("%1: copied, but the original was kept: the copy lacks some of its metadata");
+        const QString lost = QStringLiteral("%1: copied without user.xdg.origin.url, user.xdg.referrer.url (%2)");
+        QStringList expected = {kept.arg(tagged), lost.arg(tagged, unsupported)};
+        QList<QPair<QString, QString>> moved;
+        if (hasList)
+            expected << kept.arg(listed)
+                     << QStringLiteral("%1: copied without its access control list, so only its owner has access (%2)").arg(listed, unsupported);
+        else
+            moved.append({listed, into + QStringLiteral("/listed.txt")});
+        expected << kept.arg(pkg) << lost.arg(inner, unsupported);
+        moved.append({plain, into + QStringLiteral("/plain.txt")});
+        QCOMPARE(move->progress().errors, expected);
+        QCOMPARE(move->progress().moved, moved);
+        for (const QString &path : {tagged, inner}) {
+            QCOMPARE(attribute(path, "user.xdg.origin.url"), std::optional(origin));
+            QCOMPARE(attribute(path, "user.xdg.referrer.url"), std::optional(referrer));
+        }
+        if (hasList)
+            QCOMPARE(attribute(listed, kAccessList), std::optional(list));
+        QVERIFY(QFileInfo::exists(pkg + QStringLiteral("/other.txt")));
+        QVERIFY(!QFileInfo::exists(plain));
+        for (const QString &name : {QStringLiteral("/tagged.txt"), QStringLiteral("/pkg/inner.txt"), QStringLiteral("/plain.txt")})
+            QVERIFY(QFileInfo::exists(into + name));
     }
 
     void partlyReadFoldersFailTheCopy() {
