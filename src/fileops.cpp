@@ -102,8 +102,9 @@ constexpr char kAccessList[] = "system.posix_acl_access";
 bool isAccessList(const QByteArray &name) { return name.startsWith("system.posix_acl_"); }
 
 // Gives the group's own entry in an access control list no more than others
-// get, and then lowers the most that anyone but the owner may do to what the
-// remaining entries need. Named users and groups keep their rights.
+// get. Where the group may then do less, it also lowers the most that anyone
+// but the owner may do to what the remaining entries need. Named users and
+// groups keep their rights.
 // `groupBits` gets the mode's group bits that go with the list, and `narrowed`
 // whether the group may now do less. False, and the list left as it is, for a
 // list in a form this doesn't know.
@@ -135,11 +136,10 @@ bool narrowGroupEntry(QByteArray *list, mode_t *groupBits, bool *narrowed) {
     const quint16 had = rights(group), allowed = rights(others), most = mask < 0 ? 07 : rights(mask);
     *narrowed = (had & most & ~allowed) != 0;
     // Also what the mask takes from the group for now, which a wider mask would give back.
-    if (had & ~allowed) {
+    if (had & ~allowed)
         setRights(group, had & allowed);
-        if (mask >= 0)
-            setRights(mask, most & (named | (had & allowed)));
-    }
+    if (*narrowed && mask >= 0)
+        setRights(mask, most & (named | (had & allowed)));
     *groupBits = mode_t(rights(mask < 0 ? group : mask) & 07) << 3;
     return true;
 }

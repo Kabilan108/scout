@@ -5223,6 +5223,8 @@ private slots:
             {QStringLiteral("nothing.txt"), 0660, kAccessList, groupNarrowed, groupNarrowed, 0660, false},
             // The mask takes from the group what others don't get, until it is widened.
             {QStringLiteral("masked.txt"), 0644, kAccessList, accessList(65534, {6, 4, 6, 4, 4}), accessList(65534, {6, 4, 4, 4, 4}), 0644, false},
+            // Then nobody may do less, so the mask and the mode stay.
+            {QStringLiteral("hidden.txt"), 0644, kAccessList, accessList(65534, {6, 0, 2, 4, 4}), accessList(65534, {6, 0, 0, 4, 4}), 0644, false},
             {QStringLiteral("team"), 02755, kDefaultList, later, laterNarrowed, 0755, true},
             {QStringLiteral("bare"), 02755, kDefaultList, listWithoutMask({7, 7, 0}), listWithoutMask({7, 0, 0}), 0755, true},
             {QStringLiteral("plain"), 0755, kDefaultList, later, laterNarrowed, 0755, true},
